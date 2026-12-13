@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Tests for the paths the file operations hand to the tools under them.
+#
+# A path is an operand, never an option: one that begins with `-` names a file
+# like any other, where a tool reading it as one of its own options would do
+# something else, print its help, or refuse it.
+
+use fs test
+
+_fo_in() {
+    local d; d="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-fs.XXXXXX")" || return 1
+    printf '%s' "$d"
+}
+
+#[test]
+it_makes_a_directory_whose_name_begins_with_a_dash() {
+    local d out; d="$(_fo_in)"
+    out="$(cd "$d" && fs_mkdir --help 2>&1)"
+    assert_eq "$?" "0" "$out"
+    assert_eq "$out" ""
+    [[ -d "$d/--help" ]]; assert_eq "$?" "0" "no directory --help was made"
+    rm -rf "$d"
+}
+
+#[test]
+it_removes_copies_and_moves_a_file_whose_name_begins_with_a_dash() {
+    local d out; d="$(_fo_in)"
+    printf 'x\n' > "$d/-f"
+    out="$(cd "$d" && fs_cp -f -c 2>&1)"; assert_eq "$?" "0" "cp: $out"
+    assert_eq "$(cat "$d/-c")" "x"
+    out="$(cd "$d" && fs_mv -c -m 2>&1)"; assert_eq "$?" "0" "mv: $out"
+    [[ -f "$d/-m" && ! -e "$d/-c" ]]; assert_eq "$?" "0" "-c was not moved to -m"
+    out="$(cd "$d" && fs_rm -m 2>&1)"; assert_eq "$?" "0" "rm: $out"
+    [[ ! -e "$d/-m" && -f "$d/-f" ]]; assert_eq "$?" "0" "rm took the wrong file"
+    rm -rf "$d"
+}

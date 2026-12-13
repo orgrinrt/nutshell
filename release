@@ -30,6 +30,15 @@ set -uo pipefail
 use log
 
 main() {
+    # It takes nothing, so anything given is refused before a release is cut.
+    case "${1-}" in
+        -h|--help) printf '%s\n' "Usage: ./release   gate, tag and publish; run on main"; return 0 ;;
+    esac
+    if [[ $# -gt 0 ]]; then
+        log_error "release takes no arguments and was given ${*}; ./release --help says what it does"
+        return 2
+    fi
+
     local branch
     branch="$(git rev-parse --abbrev-ref HEAD)"
     if [[ "$branch" != "main" ]]; then

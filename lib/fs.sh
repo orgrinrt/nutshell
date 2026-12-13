@@ -168,7 +168,7 @@ fs_cp() {
     local dst="${2:-}"
     { [ -z "$src" ] || [ -z "$dst" ]; } && return 1
     [ ! -e "$src" ] && return 1
-    cp -r -- "$src" "$dst"
+    cp -R -- "$src" "$dst"
 }
 
 #[pub]

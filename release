@@ -17,6 +17,7 @@
 #
 # Usage:
 #   ./release            # gate, tag, publish; run on main
+#   ./release --help     # this line; any other argument is refused
 # =============================================================================
 
 # Under a bash the library cannot run on, this moves to one that can, as the

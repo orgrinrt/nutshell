@@ -33,7 +33,7 @@ under it.
 The vocabulary is four attributes and nothing else:
 
     shell(bash)      the running shell is bash, any version
-    shell(bash4)     bash 4 or newer
+    shell(bash4)     a bash the bash halves run on: 4.3 or newer, for namerefs
     has(bin(grep))   that command is on PATH
     has(env(NAME))   that variable is set and not empty
 

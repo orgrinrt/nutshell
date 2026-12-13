@@ -4,7 +4,7 @@
 
 `nutshell` is one shared installation of a standard library for shell scripts, plus an interpreter on `PATH` that a script names in its shebang. A script says `#!/usr/bin/env nutshell`, pulls in modules with `use`, and gets them from the installation instead of from a copy in each project. A project that needs a particular version says so in `nut.toml` and the launcher fetches that one into a store shared by everything on the machine.
 
-It runs on bash 4.3 or newer. macOS ships 3.2 as `/bin/bash`, and a script started under a bash like that is moved by the interpreter to one that can run it: `NUTSHELL_BASH` where it is set, any other `bash` on `PATH`, then where Homebrew, MacPorts, Nix or pkgsrc put one, each asked for the features rather than taken by its name. Where there is none it says so in one line. What it produces does not have to be bash, because `nut-lower` resolves a script's modules ahead of time and writes the library half out as a single file, which with the right features turned off is POSIX `sh`.
+It runs on bash 4.3 or newer. macOS ships 3.2 as `/bin/bash`, and a script started under a bash like that is moved by the interpreter to one that can run it: `NUTSHELL_BASH` where it is set, any other `bash` on `PATH`, then where Homebrew, MacPorts, Nix or pkgsrc put one, `~/.local/bin`, `/usr/bin` and `/bin`, each asked for the features rather than taken by its name. Where there is none it says so in one line. What it produces does not have to be bash, because `nut-lower` resolves a script's modules ahead of time and writes the library half out as a single file, which with the right features turned off is POSIX `sh`.
 
 ## Usage
 

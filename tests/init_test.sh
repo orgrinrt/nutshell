@@ -120,6 +120,21 @@ it_loads_nothing_when_it_refuses() {
 }
 
 #[test]
+it_leaves_nothing_of_the_search_in_the_callers_shell() {
+    # The refusal looks for a bash to name with `lib/shell.sh`, sourced into the
+    # caller's shell. A refusal that leaves its functions and variables there
+    # leaves the caller holding a finder it never asked for.
+    local out
+    out="$(_as_bash3 '
+        . "$1" >/dev/null 2>&1
+        declare -F nut_shell_find nut_shell_ok _nut_shell_try >/dev/null && echo FUNCS
+        [ -n "${_nut_shell+x}${_nsf_seen+x}${NUT_SHELL_FLOOR+x}" ] && echo VARS
+        printf "done"
+    ' "$INIT")"
+    assert_eq "$out" "done"
+}
+
+#[test]
 it_loads_normally_on_the_bash_running_this() {
     # The control for the two above. The guard refusing everything would pass
     # both of them, and a floor that refuses every bash is not a floor.

@@ -94,8 +94,9 @@ it_reads_the_bash_floor_the_same_way_init_does() {
     # answers to it is how a floor drifts. `10.0.0` is the row worth having:
     # `1.*` is a prefix of `1.` rather than of `1`.
     local v want got
-    for v in '' 1.14.7 2.05b '3.2.57(1)-release' 4.0 '4.0.0-beta' 5.3 10.0.0; do
-        case "$v" in ''|1.*|2.*|3.*) want=no ;; *) want=yes ;; esac
+    for v in '' 1.14.7 2.05b '3.2.57(1)-release' 4.0 '4.0.0-beta' 4.2 '4.2.53(1)-release' \
+             '4.3.48(1)-release' 5.3 10.0.0 40.0; do
+        case "$v" in ''|1.*|2.*|3.*|4.0*|4.1*|4.2*) want=no ;; *) want=yes ;; esac
         got=no
         BASH_VERSION="$v" _nut_gate "shell(bash4)" && got=yes
         assert_eq "$got" "$want" "BASH_VERSION=[$v]"

@@ -28,7 +28,11 @@ two dozen files in each of eight checks.
 two probes behind items 1 and 2 were written read-only, so **commit them alongside the fix**: until then
 these are reproducible claims rather than repo evidence.
 
-- [ ] **`init:47`: bash 4+ is required, declared nowhere, and the failure is silent with exit 0.**
+- [x] **`init:47`: bash 4+ is required, declared nowhere, and the failure is silent with exit 0.**
+      Done further than planned below. The floor is bash 4.3, for the namerefs the bash halves use.
+      `bin/nutshell` does not stop at an older bash: it moves the script to one `lib/shell.sh` finds by
+      asking each candidate for the features, or says in one line that there is none. `init` refuses
+      in one line naming one, and every entry point that sources it moves the same way first.
       `declare -gA` needs bash 4.0. `bin/nutshell:1` is `#!/usr/bin/env bash`, which takes the first
       `bash` on `PATH`, and macOS ships 3.2 at `/bin/bash`. Under a default
       `PATH=/usr/bin:/bin` the script body never runs and the caller reads success:

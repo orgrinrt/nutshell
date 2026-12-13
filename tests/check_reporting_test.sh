@@ -202,7 +202,7 @@ exit_with_status')"
 
 # --- a gate that examined nothing has not passed -----------------------------
 #
-# `./check` sourced `init` unchecked. `init` refuses below bash 4 with a
+# `./check` sourced `init` unchecked. `init` refuses below bash 4.3 with a
 # `return`, and a `return` returns to whoever sourced it: it cannot stop them.
 # So on macOS under `/bin/bash` the gate printed the refusal, ran its whole
 # body with no modules loaded, found nothing to run, and reported
@@ -220,7 +220,7 @@ _crp_refusing_nutshell() {
     cp "$_CRP_NUT/check" "$d/check"
     # `init` that says no, the way it does on bash 3.
     {
-        printf 'printf "nutshell needs bash 4.0 or newer.\\n" >&2\n'
+        printf 'printf "nutshell needs bash 4.3 or newer.\\n" >&2\n'
         printf 'return 1 2>/dev/null || exit 1\n'
     } > "$d/init"
     chmod +x "$d/check"
@@ -256,7 +256,7 @@ it_fails_with_the_reason_rather_than_shell_noise() {
     local out
     out="$( (cd "$d" && ./check) 2>&1 )" || true
 
-    assert_contains "$out" "bash 4.0 or newer"
+    assert_contains "$out" "bash 4.3 or newer"
     assert_eq "${out#*unbound variable}" "$out" "it kept going with nothing loaded"
     assert_eq "${out#*command not found}" "$out" "it kept going with nothing loaded"
     assert_eq "${out#*checks passed}" "$out" "it reached a verdict with nothing loaded"

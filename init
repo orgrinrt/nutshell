@@ -47,6 +47,12 @@ _nutshell_refuse_old_bash() {
     else
         printf 'nutshell needs bash 4.3 or newer and this is %s%s\n' "${BASH_VERSION:+bash }" "${BASH_VERSION:-not bash}" >&2
     fi
+    # What the search left in the caller's shell, taken back out: the caller
+    # sourced a library, not a finder.
+    unset -f nut_shell_full nut_shell_ok nut_shell_find nut_shell_need nut_shell_ensure \
+        _nut_shell_places _nut_shell_try 2>/dev/null
+    unset _NUTSHELL_SHELL_SH NUT_SHELL_FLOOR _NUT_SHELL_PROBE _NUT_SHELL_TOKEN _nut_shell _nut_init \
+        _nsf_seen _nsf_d _nsf_ifs _nsf_ifs_set _nsf_rc _nsf_glob _nso_f _nso_p _nso_w _nso_out _nsn_this 2>/dev/null
 }
 
 # `return` here returns to whoever sourced this and cannot stop them, so the
@@ -453,8 +459,8 @@ _lib_nut_lookup_to() {
         # throws `unbound variable` and kills the shell, and `bin/nutshell` sets
         # `-u` before it sources this. Most rows in a `lib.nut` carry no third
         # field, so `rest` is empty on nearly all of them and the first `use`
-        # would die on bash 4.0 through 4.3, which is inside the 4.0 floor this
-        # library declares.
+        # would die on bash 4.3, which is inside the 4.3 floor this library
+        # declares.
         for word in ${rwords[@]+"${rwords[@]}"}; do
             # The retired form, refused loudly. Ignoring it is what made a
             # module load on a machine its predicate excluded.
@@ -574,7 +580,7 @@ _lib_nut_index() {
 # One attribute, in the shape the rest of the library already speaks:
 #
 #   shell(bash)      the running shell is bash, any version
-#   shell(bash4)     bash 4 or newer
+#   shell(bash4)     a bash the bash halves run on, 4.3 or newer
 #   has(bin(grep))   that command is on PATH
 #   has(env(NAME))   that variable is set and not empty
 #
@@ -594,8 +600,10 @@ _nut_gate() {
 
     case "$a" in
         shell\(bash4\))
+            # The floor's versions, as `nut_shell_full` and the guard above
+            # have them: the bash halves use namerefs, which came in 4.3.
             case "${BASH_VERSION:-}" in
-                ""|1.*|2.*|3.*) return 1 ;;
+                ""|[0-3].*|4.[0-2]|4.[0-2].*) return 1 ;;
             esac
             return 0 ;;
         shell\(bash\))

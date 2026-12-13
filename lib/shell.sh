@@ -92,8 +92,7 @@ nut_shell_find() {
     for _nsf_d in ${PATH:-}; do
         _nut_shell_try "${_nsf_d:-.}/bash" && { _nsf_rc=0; break; }
     done
-    IFS='
-'
+    unset IFS
     if [ "$_nsf_rc" = 1 ]; then
         for _nsf_d in $(_nut_shell_places); do
             _nut_shell_try "$_nsf_d/bash" && { _nsf_rc=0; break; }

@@ -202,6 +202,39 @@ it_refuses_a_named_bash_that_lacks_the_features() {
     _sh_end
 }
 
+#[test]
+# An entry point run by an old bash, `install` first since it is the first thing
+# a new machine runs, moves to a found bash as the interpreter does: it neither
+# runs on past `init`'s refusal nor stops where a bash is to be had.
+it_moves_an_entry_point_started_under_an_old_bash() {
+    local old p good out rc
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/install" --help 2>&1)"; rc=$?
+    assert_eq "$rc" "0" "$out"
+    assert_eq "${out#*command not found}" "$out" "it ran on past the refusal"
+    assert_eq "${out#*unbound variable}" "$out" "it ran on past the refusal"
+    _sh_end
+}
+
+#[test]
+# Every entry point that sources `init` moves to a found bash before it does,
+# so none of them is left to `init`'s refusal under a bash it could leave.
+it_moves_every_entry_point_before_it_sources_init() {
+    local f init_at move_at n=0
+    for f in "$_SH_ROOT"/* "$_SH_ROOT"/bin/*; do
+        [[ -f "$f" && -x "$f" ]] || continue
+        init_at="$(grep -n '^[.] .*/init"\|^source .*/init"' "$f" | head -1)"; init_at="${init_at%%:*}"
+        [[ -n "$init_at" ]] || continue
+        n=$((n + 1))
+        move_at="$(grep -n 'nut_shell_ensure' "$f" | head -1)"; move_at="${move_at%%:*}"
+        [[ -n "$move_at" && "$move_at" -lt "$init_at" ]]
+        assert_eq "$?" "0" "${f#"$_SH_ROOT"/} sources init at line $init_at with no move before it"
+    done
+    assert_ne "$n" "0"
+}
+
 # The modules of lib.nut a POSIX shell loads with nothing on standard error,
 # loaded under the given shell with a `use` that reads lib.nut, one line each:
 # `<module> <what it printed, on one line>`.

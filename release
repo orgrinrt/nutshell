@@ -19,9 +19,14 @@
 #   ./release            # gate, tag, publish; run on main
 # =============================================================================
 
+# Under a bash the library cannot run on, this moves to one that can, as the
+# interpreter moves a script (`lib/shell.sh`); POSIX up to here.
+case "$0" in */*) _nut_here="${0%/*}" ;; *) _nut_here=. ;; esac
+. "$_nut_here/lib/shell.sh" && nut_shell_ensure "$0" "$@"
+
 set -uo pipefail
 
-. "${BASH_SOURCE[0]%/*}/init"
+. "${BASH_SOURCE[0]%/*}/init" || exit 1
 use log
 
 main() {

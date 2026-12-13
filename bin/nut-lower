@@ -33,6 +33,11 @@
 #   nut-lower script.sh --list                     # what it would include
 # =============================================================================
 
+# Under a bash the library cannot run on, this moves to one that can, as the
+# interpreter moves a script (`lib/shell.sh`); POSIX up to here.
+case "$0" in */*) _nut_here="${0%/*}" ;; *) _nut_here=. ;; esac
+. "$_nut_here/../lib/shell.sh" && nut_shell_ensure "$0" "$@"
+
 set -uo pipefail
 
 _NL_SELF="${BASH_SOURCE[0]}"

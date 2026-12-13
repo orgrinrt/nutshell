@@ -34,3 +34,24 @@ it_removes_copies_and_moves_a_file_whose_name_begins_with_a_dash() {
     [[ ! -e "$d/-m" && -f "$d/-f" ]]; assert_eq "$?" "0" "rm took the wrong file"
     rm -rf "$d"
 }
+
+#[test]
+it_takes_apart_a_path_whose_name_begins_with_a_dash() {
+    local out
+    out="$(fs_dirname -z/x 2>&1)"; assert_eq "$out" "-z" "fs_dirname"
+    out="$(fs_dirname -z 2>&1)"; assert_eq "$out" "." "fs_dirname of a bare name"
+    out="$(fs_basename -z 2>&1)"; assert_eq "$out" "-z" "fs_basename"
+    out="$(fs_extension -a.txt 2>&1)"; assert_eq "$out" "txt" "fs_extension"
+    out="$(fs_basename_no_ext -a.txt 2>&1)"; assert_eq "$out" "-a" "fs_basename_no_ext"
+}
+
+#[test]
+it_resolves_a_path_whose_name_begins_with_a_dash() {
+    local d real out; d="$(_fo_in)"; real="$(cd "$d" && pwd -P)"
+    mkdir "$d/-z"; : > "$d/-a.txt"; : > "$d/-z/f"
+    out="$(cd "$d" && fs_realpath -z 2>&1)"; assert_eq "$out" "$real/-z" "a directory"
+    out="$(cd "$d" && fs_realpath -a.txt 2>&1)"; assert_eq "$out" "$real/-a.txt" "a file"
+    out="$(cd "$d" && fs_realpath -z/f 2>&1)"; assert_eq "$out" "$real/-z/f" "a file in a directory"
+    out="$(cd "$d" && fs_realpath -z/none 2>&1)"; assert_eq "$out" "$real/-z/none" "a path not there"
+    rm -rf "$d"
+}

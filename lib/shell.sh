@@ -42,10 +42,16 @@ _NUTSHELL_SHELL_SH=1
 # What the library needs of bash, as the oldest version that has all of it.
 NUT_SHELL_FLOOR="4.3"
 
-# Each feature in one line, so a bash missing any of them fails the probe.
+# Each feature in one line, so a bash missing any of them fails the probe, and
+# the answer is a word printed only once all of them have run: a candidate that
+# exits 0 without running it, `true` or a script that prints and exits, never
+# prints the word.
+_NUT_SHELL_TOKEN="nutshell-bash-ok"
 _NUT_SHELL_PROBE='declare -gA _p=([k]=v) || exit 1
 _f() { local -n _r=_p; [[ ${_r[k]} == v ]]; }
-_f'
+_f && printf "%s" "nutshell-bash-ok"'
+# Seconds a candidate is given to answer: one that hangs is given up on.
+: "${NUT_SHELL_PROBE_S:=5}"
 
 #[pub]
 # Whether the running shell is a bash the library can run on.
@@ -62,7 +68,20 @@ nut_shell_full() {
 # Usage: nut_shell_ok "/opt/homebrew/bin/bash" -> 0 or 1
 nut_shell_ok() {
     [ -n "${1:-}" ] && [ -f "$1" ] && [ -x "$1" ] || return 1
-    "$1" -c "$_NUT_SHELL_PROBE" >/dev/null 2>&1 </dev/null
+    # The candidate and a timer beside it, the timer stopping the candidate when
+    # the time is up; neither `timeout` nor a fraction of a second is POSIX. The
+    # answer goes to a file and not a pipe, since a hung candidate's own children
+    # would hold a pipe open after the candidate is stopped.
+    _nso_f="$(mktemp "${TMPDIR:-/tmp}/nutshell-probe.XXXXXX")" || return 1
+    "$1" -c "$_NUT_SHELL_PROBE" </dev/null >"$_nso_f" 2>/dev/null &
+    _nso_p=$!
+    ( sleep "$NUT_SHELL_PROBE_S"; kill "$_nso_p" 2>/dev/null ) >/dev/null 2>&1 </dev/null &
+    _nso_w=$!
+    wait "$_nso_p" 2>/dev/null
+    kill "$_nso_w" 2>/dev/null
+    wait "$_nso_w" 2>/dev/null
+    _nso_out="$(cat "$_nso_f")"; rm -f "$_nso_f"
+    [ "$_nso_out" = "$_NUT_SHELL_TOKEN" ]
 }
 
 # The places looked in after PATH, one line of directories.

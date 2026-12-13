@@ -23,10 +23,22 @@ _sh_old() {
     command -v dash 2>/dev/null
 }
 
+# Every file a test makes goes under one directory of its own, made on first
+# use and taken by `_sh_end`, so a run leaves nothing behind.
+_sh_dir() {
+    [[ -n "${_SH_T:-}" && -d "$_SH_T" ]] || _SH_T="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-shell.XXXXXX")" || return 1
+    printf '%s' "$_SH_T"
+}
+_sh_end() { [[ -n "${_SH_T:-}" ]] && rm -rf "$_SH_T"; _SH_T=""; }
+# Made in the test's own shell: the helpers run in substitutions, and a directory
+# one of them made would be known to nothing after it.
+_sh_begin() { _sh_end; _SH_T="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-shell.XXXXXX")"; }
+
 # A directory standing in for PATH: every command of this PATH but bash, and
-# `bash` as the shell lacking the features. Built once per run.
+# `bash` as the shell lacking the features.
 _sh_path() {
-    local d="${TMPDIR:-/tmp}/nutshell-shell-path.$$" dir f n
+    local d dir f n
+    d="$(_sh_dir)/path"
     [[ -d "$d" ]] && { printf '%s' "$d"; return 0; }
     mkdir -p "$d" || return 1
     local IFS=:
@@ -46,13 +58,20 @@ _sh_path() {
 
 # A directory holding only a `bash` that is the given shell.
 _sh_place() {
-    local d; d="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-shell-place.XXXXXX")" || return 1
+    local d; d="$(mktemp -d "$(_sh_dir)/place.XXXXXX")" || return 1
     [[ -n "${1:-}" ]] && ln -s "$1" "$d/bash"
     printf '%s' "$d"
 }
 
+# A directory holding only a `bash` that is a script with the given body.
+_sh_impostor() {
+    local d; d="$(mktemp -d "$(_sh_dir)/impostor.XXXXXX")" || return 1
+    printf '#!/bin/sh\n%s\n' "$1" > "$d/bash"; chmod +x "$d/bash"
+    printf '%s' "$d"
+}
+
 _sh_script() {
-    local f; f="$(mktemp "${TMPDIR:-/tmp}/nutshell-shell-script.XXXXXX")" || return 1
+    local f; f="$(mktemp "$(_sh_dir)/script.XXXXXX")" || return 1
     printf '#!/usr/bin/env nutshell\n%s\n' "$1" > "$f"
     chmod +x "$f"
     printf '%s' "$f"
@@ -64,10 +83,12 @@ _sh_script() {
 it_runs_a_script_under_a_found_bash_when_started_under_an_old_one() {
     local old p good s out
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
     p="$(_sh_path)"; good="$(_sh_place "$BASH")"
     s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
     out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
+    _sh_end
 }
 
 #[test]
@@ -76,10 +97,12 @@ it_runs_a_script_under_a_found_bash_when_started_under_an_old_one() {
 it_looks_in_each_of_several_places() {
     local old p good e1 e2 s out
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
     p="$(_sh_path)"; good="$(_sh_place "$BASH")"; e1="$(_sh_place)"; e2="$(_sh_place "$old")"
     s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
     out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$e1 $e2 $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
+    _sh_end
 }
 
 #[test]
@@ -88,11 +111,13 @@ it_looks_in_each_of_several_places() {
 it_carries_the_found_bash_to_a_child_script() {
     local old p good empty child s out
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
     p="$(_sh_path)"; good="$(_sh_place "$BASH")"; empty="$(_sh_place)"
     child="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
     s="$(_sh_script "NUT_SHELL_PLACES=$empty \"$child\"")"
     out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
+    _sh_end
 }
 
 #[test]
@@ -101,25 +126,62 @@ it_carries_the_found_bash_to_a_child_script() {
 it_says_in_one_line_what_is_missing_when_no_bash_is_found() {
     local old p empty s err rc
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
     p="$(_sh_path)"; empty="$(_sh_place)"
     s="$(_sh_script 'echo ran')"
     err="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$empty" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1 >/dev/null)"; rc=$?
     assert_eq "$rc" "1"
     assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1" "one line: [$err]"
     assert_contains "$err" "bash 4.3"
+    _sh_end
 }
 
 #[test]
 # A candidate is asked for the features, not taken by its name: a `bash` that
-# is an old shell is passed over, and with nothing else the run is refused.
+# is an old shell comes first and is passed over for the one after it.
 it_passes_over_a_bash_named_candidate_that_lacks_the_features() {
-    local old p fake s out rc
+    local old p fake good s out
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
-    p="$(_sh_path)"; fake="$(_sh_place "$old")"
-    s="$(_sh_script 'echo ran')"
-    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$fake" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>/dev/null)"; rc=$?
-    assert_eq "$rc" "1"
-    assert_eq "$out" ""
+    _sh_begin
+    p="$(_sh_path)"; fake="$(_sh_place "$old")"; good="$(_sh_place "$BASH")"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$fake $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+    _sh_end
+}
+
+#[test]
+# A candidate that exits 0 without running the probe is no bash: one that does
+# nothing, and one that prints and exits 0, each first, are passed over, on the
+# places as much as named in NUTSHELL_BASH.
+it_passes_over_a_candidate_that_exits_zero_without_running_the_probe() {
+    local old p good t1 t2 s out
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"
+    t1="$(_sh_impostor 'exit 0')"; t2="$(_sh_impostor 'echo hello; exit 0')"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$t1 $t2 $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}" "an impostor on the places was taken"
+    out="$(PATH="$p" NUTSHELL_BASH="$t2/bash" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}" "an impostor in NUTSHELL_BASH was taken"
+    _sh_end
+}
+
+#[test]
+# A candidate that does not answer is given up on after NUT_SHELL_PROBE_S
+# seconds, and the next one is asked.
+it_gives_up_on_a_candidate_that_does_not_answer() {
+    local old p good slow s out t0
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60')"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    t0=$SECONDS
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+    (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "the probe waited $(( SECONDS - t0 ))s on a candidate that never answers"
+    _sh_end
 }
 
 #[test]
@@ -128,11 +190,13 @@ it_passes_over_a_bash_named_candidate_that_lacks_the_features() {
 it_refuses_a_named_bash_that_lacks_the_features() {
     local old p empty s err rc
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
     p="$(_sh_path)"; empty="$(_sh_place)"
     s="$(_sh_script 'echo ran')"
     err="$(PATH="$p" NUTSHELL_BASH="$old" NUT_SHELL_PLACES="$empty" timeout 20 "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1 >/dev/null)"; rc=$?
     assert_eq "$rc" "1"
     assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1" "one line: [$err]"
+    _sh_end
 }
 
 # The modules of lib.nut a POSIX shell loads with nothing on standard error,

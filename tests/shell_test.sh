@@ -34,26 +34,40 @@ _sh_end() { [[ -n "${_SH_T:-}" ]] && rm -rf "$_SH_T"; _SH_T=""; }
 # one of them made would be known to nothing after it.
 _sh_begin() { _sh_end; _SH_T="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-shell.XXXXXX")"; }
 
-# A directory standing in for PATH: every command of this PATH but bash, and
-# `bash` as the shell lacking the features.
+# A PATH standing in for this one, with `bash` and `sh` as the shell lacking
+# the features and `nutshell` as this checkout's, first: a directory of this
+# PATH holding none of those three is kept as it is and in its place, and one
+# holding any is replaced there by a directory of links to the rest of its
+# commands. Its order is this PATH's, so a command that runs the next of its
+# name on PATH, found after its own directory, still finds one.
+# Usage: p="$(_sh_path)"; PATH="$p" ...
 _sh_path() {
-    local d dir f n
+    local d dir f n i=0 out
     d="$(_sh_dir)/path"
-    [[ -d "$d" ]] && { printf '%s' "$d"; return 0; }
-    mkdir -p "$d" || return 1
+    [[ -f "$d/PATH" ]] && { cat "$d/PATH"; return 0; }
+    mkdir -p "$d/0" || return 1
+    ln -s "$(_sh_old)" "$d/0/bash"
+    ln -s "$(_sh_old)" "$d/0/sh"
+    ln -s "$_SH_ROOT/bin/nutshell" "$d/0/nutshell"
+    out="$d/0"
     local IFS=:
     for dir in $PATH; do
         [[ -d "$dir" ]] || continue
+        if [[ ! -e "$dir/bash" && ! -e "$dir/sh" && ! -e "$dir/nutshell" ]]; then
+            out="$out:$dir"
+            continue
+        fi
+        i=$((i + 1))
+        mkdir -p "$d/$i" || return 1
         for f in "$dir"/*; do
             n="${f##*/}"
             case "$n" in bash|sh|nutshell) continue ;; esac
-            [[ -x "$f" && ! -e "$d/$n" ]] && ln -s "$f" "$d/$n"
+            [[ -x "$f" && ! -d "$f" ]] && ln -s "$f" "$d/$i/$n"
         done
+        out="$out:$d/$i"
     done
-    ln -s "$(_sh_old)" "$d/bash"
-    ln -s "$(_sh_old)" "$d/sh"
-    ln -s "$_SH_ROOT/bin/nutshell" "$d/nutshell"
-    printf '%s' "$d"
+    printf '%s' "$out" > "$d/PATH"
+    printf '%s' "$out"
 }
 
 # A directory holding only a `bash` that is the given shell.
@@ -75,6 +89,30 @@ _sh_script() {
     printf '#!/usr/bin/env nutshell\n%s\n' "$1" > "$f"
     chmod +x "$f"
     printf '%s' "$f"
+}
+
+#[test]
+# The PATH the tests stand in keeps a command that runs the next of its name on
+# PATH, found after its own directory, working: `rm` can be such a command, and
+# the interpreter's probe calls it.
+it_keeps_a_command_that_runs_the_next_of_its_name_on_the_stand_in_path() {
+    local old w r p out
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    w="$(_sh_place)"; r="$(_sh_place "$old")"
+    printf '%s\n' '#!/bin/sh' 'left="$PATH:" seen=' \
+        'while [ -n "$left" ]; do d="${left%%:*}"; left="${left#*:}"' \
+        '  if [ -n "$seen" ] && [ -x "$d/ns-next" ]; then exec "$d/ns-next"; fi' \
+        '  [ "$d/ns-next" -ef "$0" ] && seen=1' \
+        'done' 'echo "ns-next: none after $0" >&2; exit 127' > "$w/ns-next"
+    printf '#!/bin/sh\necho real\n' > "$r/ns-next"
+    chmod +x "$w/ns-next" "$r/ns-next"
+    p="$(PATH="$w:$r:$PATH" _sh_path)"
+    out="$(PATH="$p" ns-next 2>&1)"
+    assert_eq "$out" "real"
+    out="$(PATH="$p" command -v bash)"
+    assert_eq "$out" "$(_sh_dir)/path/0/bash" "the first bash is the old shell"
+    _sh_end
 }
 
 #[test]
@@ -213,6 +251,7 @@ it_moves_an_entry_point_started_under_an_old_bash() {
     p="$(_sh_path)"; good="$(_sh_place "$BASH")"
     out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/install" --help 2>&1)"; rc=$?
     assert_eq "$rc" "0" "$out"
+    assert_contains "$out" "./install --uninstall" "it did not reach its own help"
     assert_eq "${out#*command not found}" "$out" "it ran on past the refusal"
     assert_eq "${out#*unbound variable}" "$out" "it ran on past the refusal"
     _sh_end

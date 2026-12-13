@@ -494,3 +494,26 @@ it_takes_the_no_system_flag_wherever_it_is_written() {
     unset -f _ensure_sudo_finds_it
     rm -f "$marker"; rm -rf "$d"
 }
+
+# --- what it is asked --------------------------------------------------------
+
+#[test]
+it_prints_what_it_takes_and_links_nothing_when_asked_for_help() {
+    local d out rc; d="$(mktemp -d)"
+    out="$(cd "$d" && HOME="$d" _main --help 2>&1)"; rc=$?
+    assert_eq "$rc" "0" "$out"
+    assert_contains "$out" "./install --uninstall"
+    assert_eq "$(ls -A "$d")" "" "it made something while asked for help"
+    rm -rf "$d"
+}
+
+#[test]
+it_refuses_an_option_it_does_not_know_rather_than_take_it_for_a_directory() {
+    local d err rc; d="$(mktemp -d)"
+    err="$(cd "$d" && HOME="$d" _main --frobnicate 2>&1 >/dev/null)"; rc=$?
+    assert_eq "$rc" "2" "$err"
+    assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1" "one line: [$err]"
+    assert_contains "$err" "--frobnicate"
+    assert_eq "$(ls -A "$d")" "" "it made something for an option it does not know"
+    rm -rf "$d"
+}

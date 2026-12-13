@@ -13,7 +13,7 @@ git clone https://github.com/orgrinrt/nutshell.git
 ./nutshell/install
 ```
 
-The installer links the interpreter into `~/.local/bin` and a second time into a directory on sudo's own `secure_path`, which needs root once. Without the second link `sudo` can't find `nutshell` and any script run through it fails with `No such file or directory`. `./install ~/bin` picks another directory, `--no-system` skips the sudo link and `--uninstall` removes both.
+The installer links the interpreter into `~/.local/bin` and a second time into a directory on sudo's own `secure_path`, which needs root once. Without the second link `sudo` can't find `nutshell` and any script run through it fails with `No such file or directory`. `./install ~/bin` picks another directory, `--no-system` skips the sudo link, `--uninstall` removes both (with `--no-system`, only the first) and `--help` lists all of it; an option it does not know is refused.
 
 ```bash
 #!/usr/bin/env nutshell

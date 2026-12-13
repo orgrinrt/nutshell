@@ -17,8 +17,8 @@
 # The floor, before anything that needs it
 # =============================================================================
 #
-# Everything below this point needs bash 4: associative arrays, `declare -g`,
-# `[[ =~ ]]` with `BASH_REMATCH`. macOS ships 3.2 at `/bin/bash` and that is
+# Everything below this point needs bash 4.3: associative arrays, `declare -g`,
+# namerefs, `[[ =~ ]]` with `BASH_REMATCH`. macOS ships 3.2 at `/bin/bash` and that is
 # the machine this is most often reached from, so the refusal has to be here
 # and it has to be loud.
 #
@@ -30,18 +30,31 @@
 # Written so any shell can read it. `${BASH_VERSINFO...}` is a bash-only
 # expansion, so it is spelled through `case` on `$BASH_VERSION`, which is a
 # plain string, and the whole block parses under `sh` and under bash 3.
+#
+# A file that sources this cannot be moved to another bash from here, as the
+# interpreter moves a script, so it is told in one line where one is: the same
+# search `lib/shell.sh` makes for the interpreter, and its line where there is
+# none. Under a shell that does not say where this file is, the line alone.
 _nutshell_refuse_old_bash() {
-    printf 'nutshell needs bash 4.0 or newer.\n' >&2
-    printf '  this is: %s\n' "${BASH_VERSION:-not bash at all}" >&2
-    printf '  macOS ships 3.2 at /bin/bash. Install a current one and put it\n' >&2
-    printf '  first on PATH, or run this under it directly.\n' >&2
+    _nut_init="${BASH_SOURCE:-}"
+    if [ -n "$_nut_init" ] && . "$(cd "$(dirname "$_nut_init")" && pwd)/lib/shell.sh" 2>/dev/null; then
+        if nut_shell_find; then
+            printf 'nutshell needs bash %s or newer and this is %s; one is at %s: run this under it\n' \
+                "$NUT_SHELL_FLOOR" "${BASH_VERSION:+bash }${BASH_VERSION:-not bash}" "$_nut_shell" >&2
+        else
+            nut_shell_need >&2
+        fi
+    else
+        printf 'nutshell needs bash 4.3 or newer and this is %s%s\n' "${BASH_VERSION:+bash }" "${BASH_VERSION:-not bash}" >&2
+    fi
 }
 
 # `return` here returns to whoever sourced this and cannot stop them, so the
 # caller has to check. Every example in the readme ends its source line in
-# `|| exit 1` for that reason, and both consumers do the same.
+# `|| exit 1` for that reason, and both consumers do the same. The versions are
+# `nut_shell_full`'s, written out as the interpreter has them.
 case "${BASH_VERSION:-}" in
-    ""|1.*|2.*|3.*)
+    ""|[0-3].*|4.[0-2]|4.[0-2].*)
         _nutshell_refuse_old_bash
         return 1 2>/dev/null || exit 1 ;;
 esac

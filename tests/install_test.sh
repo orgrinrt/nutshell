@@ -517,3 +517,36 @@ it_refuses_an_option_it_does_not_know_rather_than_take_it_for_a_directory() {
     assert_eq "$(ls -A "$d")" "" "it made something for an option it does not know"
     rm -rf "$d"
 }
+
+#[test]
+it_takes_uninstall_in_any_position() {
+    local got="" out
+    _uninstall() { got="uninstall ${1:-1}"; }
+    out="$(_main --no-system --uninstall 2>&1; printf '\n%s|%s' "$?" "$got")"
+    unset -f _uninstall
+    assert_eq "${out##*$'\n'}" "0|uninstall 0" "$out"
+}
+
+#[test]
+it_refuses_an_unknown_option_beside_uninstall_and_takes_nothing_out() {
+    local got="none" err
+    _uninstall() { got="uninstall"; }
+    err="$(_main --uninstall --frob 2>&1 >/dev/null; printf '\n%s|%s' "$?" "$got")"
+    unset -f _uninstall
+    assert_eq "${err##*$'\n'}" "2|none" "$err"
+    assert_contains "$err" "--frob"
+}
+
+#[test]
+it_refuses_a_directory_beside_uninstall_and_a_second_directory() {
+    local got="none" err
+    _uninstall() { got="uninstall"; }
+    err="$(_main --uninstall /some/dir 2>&1 >/dev/null; printf '\n%s|%s' "$?" "$got")"
+    assert_eq "${err##*$'\n'}" "2|none" "uninstall with a directory: $err"
+    unset -f _uninstall
+    local d; d="$(mktemp -d)"
+    err="$(cd "$d" && HOME="$d" _main "$d/a" "$d/b" 2>&1 >/dev/null; printf '\n%s' "$?")"
+    assert_eq "${err##*$'\n'}" "2" "two directories: $err"
+    assert_eq "$(ls -A "$d")" "" "it linked something given two directories"
+    rm -rf "$d"
+}

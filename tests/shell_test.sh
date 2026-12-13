@@ -133,6 +133,9 @@ it_says_in_one_line_what_is_missing_when_no_bash_is_found() {
     assert_eq "$rc" "1"
     assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1" "one line: [$err]"
     assert_contains "$err" "bash 4.3"
+    # With no places to look in, the line names none rather than an empty list.
+    err="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES= "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1 >/dev/null)"
+    assert_contains "$err" "on PATH: install one"
     _sh_end
 }
 

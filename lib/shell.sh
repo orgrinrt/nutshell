@@ -28,8 +28,8 @@
 #                        package manager puts one: Homebrew on both of its
 #                        prefixes, MacPorts, Nix, pkgsrc, ~/.local/bin, then
 #                        /usr/bin and /bin
-# A candidate is given NUT_SHELL_PROBE_S seconds to answer, 5 where unset, and
-# one that hangs is given up on.
+# A candidate is given NUT_SHELL_PROBE_S seconds to answer, 5 where unset or
+# not a whole number, and one that hangs is given up on.
 #
 # Usage:
 #   nut_shell_full                 0 where the running shell is a bash the library can run on
@@ -68,20 +68,17 @@ nut_shell_full() {
 # Usage: nut_shell_ok "/opt/homebrew/bin/bash" -> 0 or 1
 nut_shell_ok() {
     [ -n "${1:-}" ] && [ -f "$1" ] && [ -x "$1" ] || return 1
-    # The answer goes to a file where one can be made and taken away again,
-    # since a hung candidate's own children would hold a pipe open after the
-    # candidate is stopped. `mktemp` is not POSIX and `TMPDIR` may not be
-    # writable, so where there is no such file the answer is read through a
-    # pipe: a failure of the tools here is never taken for the candidate's no.
-    _nso_f=""
-    if command -v rm >/dev/null 2>&1; then
-        _nso_f="$(mktemp "${TMPDIR:-/tmp}/nutshell-probe.XXXXXX" 2>/dev/null)" || _nso_f=""
-    fi
+    # The answer goes to a file, since a hung candidate's own children would
+    # hold a pipe open after the candidate is stopped. `mktemp` is not POSIX and
+    # `TMPDIR` may not be writable, so where no file can be made the answer is
+    # read through a pipe: a failure of the tools here is never taken for the
+    # candidate's no. Where there is no `rm` the file stays, and nothing is said.
+    _nso_f="$(mktemp "${TMPDIR:-/tmp}/nutshell-probe.XXXXXX" 2>/dev/null)" || _nso_f=""
     _nso_out=""
     if [ -n "$_nso_f" ]; then
         _nut_shell_ask "$1" >"$_nso_f"
         IFS= read -r _nso_out <"$_nso_f" || :
-        rm -f "$_nso_f"
+        rm -f "$_nso_f" 2>/dev/null
     else
         _nso_out="$(_nut_shell_ask "$1")"
     fi
@@ -89,19 +86,20 @@ nut_shell_ok() {
 }
 
 # The candidate run on the probe, its answer on standard output, and a timer
-# beside it that stops the candidate when the time is up. The timer is a shell
-# that waits on its own `sleep` and takes it down when it is stopped, so none
-# is left running once the candidate has answered. A plain `sleep` takes whole
-# seconds only, and macOS has no `timeout`.
+# beside it that stops the candidate when the time is up. The timer counts
+# whole seconds, one `sleep 1` at a time, so when it is stopped once the
+# candidate has answered, what it leaves running ends within the second. A
+# plain `sleep` takes whole seconds only, and macOS has no `timeout`.
 _nut_shell_ask() {
     "$1" -c "$_NUT_SHELL_PROBE" </dev/null 2>/dev/null &
     _nsa_p=$!
+    case "${NUT_SHELL_PROBE_S:-}" in ""|*[!0-9]*) _nsa_n=5 ;; *) _nsa_n="$NUT_SHELL_PROBE_S" ;; esac
     (
-        _nsa_s=""
-        trap '[ -z "$_nsa_s" ] || kill "$_nsa_s" 2>/dev/null; exit 0' TERM
-        sleep "${NUT_SHELL_PROBE_S:-5}" &
-        _nsa_s=$!
-        wait "$_nsa_s"
+        _nsa_i=0
+        while [ "$_nsa_i" -lt "$_nsa_n" ]; do
+            sleep 1
+            _nsa_i=$((_nsa_i + 1))
+        done
         kill "$_nsa_p" 2>/dev/null
     ) >/dev/null 2>&1 </dev/null &
     _nsa_w=$!

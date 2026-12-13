@@ -18,7 +18,7 @@ _fs_size_stat_gnu_impl() {
     local stat_path="${_TOOL_PATH_stat:-stat}"
     
     # GNU stat uses -c for format, %s for size in bytes
-    "$stat_path" -c%s "$path"
+    "$stat_path" -c%s -- "$path"
 }
 
 # Implementation function for fs_mtime (internal)
@@ -29,7 +29,7 @@ _fs_mtime_stat_gnu_impl() {
     local stat_path="${_TOOL_PATH_stat:-stat}"
     
     # GNU stat uses -c for format, %Y for mtime as epoch seconds
-    "$stat_path" -c%Y "$path"
+    "$stat_path" -c%Y -- "$path"
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it

@@ -229,9 +229,9 @@ it_asks_the_candidates_where_no_temporary_file_can_be_made() {
 }
 
 #[test]
-# With no `rm` on PATH the candidates are asked all the same, nothing is said
-# about it, and nothing is left behind.
-it_asks_the_candidates_with_no_rm_and_leaves_nothing_behind() {
+# With no `rm` on PATH the candidates are asked all the same, and nothing is
+# said about it. The answer file cannot be taken away without one, and stays.
+it_asks_the_candidates_with_no_rm_and_says_nothing_of_it() {
     local old p good s out t
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
     _sh_begin
@@ -240,24 +240,28 @@ it_asks_the_candidates_with_no_rm_and_leaves_nothing_behind() {
     t="$(_sh_dir)/tmp"; mkdir -p "$t"
     out="$(env -u NUTSHELL_BASH PATH="$p" TMPDIR="$t" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
-    assert_eq "$(ls -A "$t")" "" "the probe left files behind"
     _sh_end
 }
 
 #[test]
-# The timer beside a probe goes with it: no `sleep` is left running once a
-# candidate has answered.
-it_leaves_no_timer_running_after_a_probe() {
-    local old p good s out n
+# Nothing of a run is left running once it has ended: not the timer beside a
+# probe, however soon a candidate answers, and a run of candidates that fail at
+# once gives the timer the least time to be ready. Every process the run starts
+# carries a mark in its environment, and none holds it two seconds after.
+it_leaves_nothing_running_after_a_probe() {
+    local old p good s out fast i tag left
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    [[ -r /proc/$$/environ ]] || { skip "no /proc to read the environments from"; return 0; }
     _sh_begin
     p="$(_sh_path)"; good="$(_sh_place "$BASH")"
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do fast="${fast:+$fast }$(_sh_impostor "exit 1")"; done
     s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
-    n=$((7000 + $$ % 1000))
-    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S="$n" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    tag="NUT_SHELL_TEST_RUN=$$.$RANDOM"
+    out="$(env -u NUTSHELL_BASH "$tag" PATH="$p" NUT_SHELL_PROBE_S=600 NUT_SHELL_PLACES="$fast $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
-    assert_eq "$(ps -eo args | grep -c "^sleep $n\$")" "0" "a timer was left running"
-    pkill -f "^sleep $n\$" 2>/dev/null
+    sleep 2
+    left="$(grep -lsa "$tag" /proc/[0-9]*/environ | wc -l | tr -d ' ')"
+    assert_eq "$left" "0" "processes of the run still running"
     _sh_end
 }
 

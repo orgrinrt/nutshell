@@ -123,12 +123,20 @@ it_loads_nothing_when_it_refuses() {
 it_leaves_nothing_of_the_search_in_the_callers_shell() {
     # The refusal looks for a bash to name with `lib/shell.sh`, sourced into the
     # caller's shell. A refusal that leaves its functions and variables there
-    # leaves the caller holding a finder it never asked for.
+    # leaves the caller holding a finder it never asked for. Every name the
+    # caller's shell holds after the refusal and did not hold before is listed.
     local out
     out="$(_as_bash3 '
+        _b="$(compgen -v; compgen -A function)"
         . "$1" >/dev/null 2>&1
-        declare -F nut_shell_find nut_shell_ok _nut_shell_try >/dev/null && echo FUNCS
-        [ -n "${_nut_shell+x}${_nsf_seen+x}${NUT_SHELL_FLOOR+x}" ] && echo VARS
+        for _n in $(compgen -v; compgen -A function); do
+            case "$_n" in _|_b|_n|BASH_*|PIPESTATUS|FUNCNAME) continue ;; esac
+            case "
+$_b
+" in *"
+$_n
+"*) ;; *) printf "%s " "$_n" ;; esac
+        done
         printf "done"
     ' "$INIT")"
     assert_eq "$out" "done"

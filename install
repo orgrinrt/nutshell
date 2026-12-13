@@ -226,6 +226,8 @@ _unlink_from() {
 
 _uninstall() {
     _unlink_from < <(_user_dirs)
+    # `--no-system` here too: the PATH link only, and no password prompt.
+    [[ "${1:-1}" -eq 1 ]] || return 0
 
     # The system one comes back out of wherever `_system_link` put it, which is
     # sudo's own path rather than a pair written down here. The pair was right
@@ -270,7 +272,8 @@ Usage:
                             and into the first on sudo's path so root finds it
   ./install ~/bin           link into a named directory instead
   ./install --no-system     the PATH link only, and no password prompt
-  ./install --uninstall     take both links back out
+  ./install --uninstall     take both links back out, or with --no-system the
+                            PATH link only
   ./install --help          this
 EOF
 }
@@ -280,27 +283,38 @@ EOF
 # which is the only way they get tested at all: each one is a decision about
 # somebody's PATH and none of them is checkable by reading.
 _main() {
-    if [[ "${1:-}" == "--uninstall" ]]; then
-        _uninstall
-        return 0
-    fi
-
     # Every position, not just the first. `./install ~/bin --no-system` reads
     # naturally and used to install the system link and prompt for a password,
     # which is the one thing the flag exists to prevent, and nothing about the
     # run said the flag had been ignored. An option it does not know is refused
-    # rather than taken for a directory, where `mkdir` would read it as its own.
+    # rather than taken for a directory, where `mkdir` would read it as its own,
+    # and so is anything it would otherwise leave unread: a second directory, or
+    # a directory given with `--uninstall`.
     want_system=1
+    local want_uninstall=0
     local -a rest=()
     local arg
     for arg in "$@"; do
         case "$arg" in
             -h|--help) _usage; return 0 ;;
             --no-system) want_system=0 ;;
+            --uninstall) want_uninstall=1 ;;
             -*) log_error "install takes no ${arg}; ./install --help says what it takes"; return 2 ;;
             *) rest+=("$arg") ;;
         esac
     done
+    if [[ "$want_uninstall" -eq 1 && ${#rest[@]} -gt 0 ]]; then
+        log_error "install --uninstall takes no directory and was given ${rest[0]}; ./install --help says what it takes"
+        return 2
+    fi
+    if [[ ${#rest[@]} -gt 1 ]]; then
+        log_error "install takes one directory and was given ${#rest[@]}; ./install --help says what it takes"
+        return 2
+    fi
+    if [[ "$want_uninstall" -eq 1 ]]; then
+        _uninstall "$want_system"
+        return 0
+    fi
     set -- ${rest[@]+"${rest[@]}"}
 
     require_file "$TARGET" || { log_error "no interpreter at ${TARGET}"; return 1; }

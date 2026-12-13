@@ -55,3 +55,27 @@ it_resolves_a_path_whose_name_begins_with_a_dash() {
     out="$(cd "$d" && fs_realpath -z/none 2>&1)"; assert_eq "$out" "$real/-z/none" "a path not there"
     rm -rf "$d"
 }
+
+# A `stat` standing in for any of them: it prints the arguments it was given.
+_fo_stub() {
+    printf '#!/bin/sh\nprintf "%%s|" "$@"\n' > "$1/stat-args"; chmod +x "$1/stat-args"
+}
+
+#[test]
+it_sizes_and_dates_a_file_whose_name_begins_with_a_dash_with_each_stat() {
+    local d out impl; d="$(_fo_in)"
+    printf 'abc' > "$d/-a.txt"; _fo_stub "$d"
+    for impl in stat_gnu stat_bsd perl_stat; do
+        . "$NUTSHELL_ROOT/lib/fs/impl/$impl.sh"
+        local tool="stat" fn="$impl"; [[ "$impl" == perl_stat ]] && tool="perl" fn="perl"
+        out="$(cd "$d" && eval "_TOOL_PATH_$tool=\"\$d/stat-args\"" && "_fs_size_${fn}_impl" -a.txt)"
+        assert_eq "${out#*|--|}" "-a.txt|" "$impl size: [$out]"
+        out="$(cd "$d" && eval "_TOOL_PATH_$tool=\"\$d/stat-args\"" && "_fs_mtime_${fn}_impl" -a.txt)"
+        assert_eq "${out#*|--|}" "-a.txt|" "$impl mtime: [$out]"
+    done
+    out="$(cd "$d" && . "$NUTSHELL_ROOT/lib/fs/impl/stat_gnu.sh" && _fs_size_stat_gnu_impl -a.txt 2>&1)"
+    assert_eq "$out" "3" "the size, by GNU stat"
+    out="$(cd "$d" && . "$NUTSHELL_ROOT/lib/fs/impl/perl_stat.sh" && _fs_size_perl_impl -a.txt 2>&1)"
+    assert_eq "$out" "3" "the size, by perl"
+    rm -rf "$d"
+}

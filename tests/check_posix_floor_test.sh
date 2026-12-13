@@ -461,3 +461,43 @@ it_takes_a_star_field_width_in_a_posix_shell() {
     assert_eq "$("$sh" -c 'printf "[%-*s]" 6 hi')" "[hi    ]"
     assert_eq "$("$sh" -c 'printf "[%*d]" 5 42')"  "[   42]"
 }
+
+#[test]
+# `BASH_VERSION` being set says the shell is bash, any bash. Used as the gate
+# for code that needs bash 4, it lets a bash 3 into that code, and nothing on a
+# current bash shows it: the default suite runs no old bash. So the bare gate
+# is refused, and one that truly needs only what every bash has says so on its
+# line with `any bash:` and what it needs.
+it_refuses_bash_version_set_as_a_feature_gate() {
+    local f; f="$(_pf_tmp)"
+    cat > "$f" <<'BAD'
+if [ -n "${BASH_VERSION:-}" ]; then
+    eval 'declare -gA t=()'
+fi
+[[ -n "$BASH_VERSION" ]] && x=1
+test -z "${BASH_VERSION}" || y=1
+BAD
+    local hits; hits="$(_bash_version_gates "$f")"
+    assert_eq "$(printf '%s\n' "$hits" | grep -c .)" "3" "each bare gate is one finding: [$hits]"
+    cat > "$f" <<'OK'
+if [ -n "${BASH_VERSION:-}" ]; then  # any bash: $'...' quoting
+    eval "x=\$'\\n'"
+fi
+case "${BASH_VERSION:-}" in ""|[0-3].*) ;; *) y=1 ;; esac
+printf '%s\n' "${BASH_VERSION:-unknown}"
+OK
+    hits="$(_bash_version_gates "$f")"
+    rm -f "$f"
+    assert_eq "$hits" "" "a marked gate, a version case or a print was refused"
+}
+
+#[test]
+# The library itself carries no bare gate, so the check does not fail on it.
+it_finds_no_bare_bash_version_gate_in_this_library() {
+    local root f hits=""
+    root="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
+    while IFS= read -r f; do
+        hits+="$(_bash_version_gates "$f" | sed "s#^#${f#"$root"/}:#")"
+    done < <(find "$root/lib" "$root/bin" -type f; printf '%s\n' "$root/init" "$root/nutshell.sh")
+    assert_eq "$hits" ""
+}

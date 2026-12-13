@@ -135,7 +135,7 @@ _nut_shell_try() {
 # Usage: nut_shell_need >&2
 nut_shell_need() {
     _nsn_this="not bash"
-    [ -z "${BASH_VERSION:-}" ] || _nsn_this="bash $BASH_VERSION"
+    [ -z "${BASH_VERSION:-}" ] || _nsn_this="bash $BASH_VERSION"  # any bash: names it
     _nsn_where="$(_nut_shell_places)"
     _nsn_where="${_nsn_where:+ or in $_nsn_where}"
     printf 'nutshell needs bash %s or newer and this is %s; none was found in NUTSHELL_BASH, on PATH%s: install one, or name it in NUTSHELL_BASH\n' \

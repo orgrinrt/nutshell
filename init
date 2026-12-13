@@ -607,7 +607,7 @@ _nut_gate() {
             esac
             return 0 ;;
         shell\(bash\))
-            [[ -n "${BASH_VERSION:-}" ]] || return 1
+            [[ -n "${BASH_VERSION:-}" ]] || return 1  # any bash: what shell(bash) asks
             return 0 ;;
         has\(bin\(*\)\))
             inner="${a#has(bin(}"; inner="${inner%))}"

@@ -143,7 +143,7 @@ fs_mkdir() {
     local path="${1:-}"
     [ -z "$path" ] && return 1
     [ -d "$path" ] && return 0
-    mkdir -p "$path"
+    mkdir -p -- "$path"
 }
 
 # -----------------------------------------------------------------------------
@@ -157,7 +157,7 @@ fs_rm() {
     local path="${1:-}"
     [ -z "$path" ] && return 1
     [ ! -e "$path" ] && return 0
-    rm -rf "$path"
+    rm -rf -- "$path"
 }
 
 #[pub]
@@ -168,7 +168,7 @@ fs_cp() {
     local dst="${2:-}"
     { [ -z "$src" ] || [ -z "$dst" ]; } && return 1
     [ ! -e "$src" ] && return 1
-    cp -r "$src" "$dst"
+    cp -r -- "$src" "$dst"
 }
 
 #[pub]
@@ -179,7 +179,7 @@ fs_mv() {
     local dst="${2:-}"
     { [ -z "$src" ] || [ -z "$dst" ]; } && return 1
     [ ! -e "$src" ] && return 1
-    mv "$src" "$dst"
+    mv -- "$src" "$dst"
 }
 
 # -----------------------------------------------------------------------------

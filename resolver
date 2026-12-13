@@ -142,6 +142,9 @@ _nut_resolve() {
         srcfile)
             { printf '%s' "$_nr_root/lib/srcfile.sh"; return 0; }
             ;;
+        shell)
+            { printf '%s' "$_nr_root/lib/shell.sh"; return 0; }
+            ;;
         string)
             _nut_gate 'shell(bash4)' && _nut_gate 'feature(bash)' && { printf '%s' "$_nr_root/lib/string.sh"; return 0; }
             { printf '%s' "$_nr_root/lib/string.posix.sh"; return 0; }

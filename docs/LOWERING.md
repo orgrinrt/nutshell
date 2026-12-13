@@ -240,7 +240,7 @@ the preamble sourced it every module underneath could be perfectly POSIX and
 none of it was reachable. The floor number counted files a POSIX shell could
 read if it could get to them, and it could not get to any of them.
 
-`init` stays bash 4 and stays loud about it. It is the development-time
+`init` stays bash 4.3 and stays loud about it. It is the development-time
 resolver, reached from a machine that has bash, and the refusal at its top
 exists because macOS ships 3.2 and a silent success there was worse than a
 failure. Nothing about the floor asks that to change.

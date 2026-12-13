@@ -71,6 +71,18 @@ it_runs_a_script_under_a_found_bash_when_started_under_an_old_one() {
 }
 
 #[test]
+# Every place is looked in, not the list taken as one directory: the bash that
+# can run it sits in the last of three.
+it_looks_in_each_of_several_places() {
+    local old p good e1 e2 s out
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; e1="$(_sh_place)"; e2="$(_sh_place "$old")"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$e1 $e2 $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+}
+
+#[test]
 # A script a found bash starts through its shebang, with only the old bash on
 # PATH and nowhere else to look, runs under the bash its parent found.
 it_carries_the_found_bash_to_a_child_script() {

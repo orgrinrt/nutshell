@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# Tests for finding a bash the library can run on, and for the floor under a
+# bash older than that.
+#
+# A script is started by whatever `env bash` gives, and on some machines that
+# is a bash 3. The interpreter has to end up under a bash with what the library
+# needs, found by asking each candidate for those features, or say in one line
+# that there is none. The floor modules have to load under such a bash exactly
+# as they load under a POSIX shell, since it sets `BASH_VERSION` and a module
+# that takes that for "a modern bash" runs code it cannot parse.
+#
+# The shell that lacks the features is `NUT_TEST_OLD_BASH` where it is set (a
+# real bash 3, which is the case that matters), else `dash`. The tests that
+# only an old bash can show are skipped without one.
+
+use test
+
+_SH_ROOT="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
+
+# A shell lacking the features, as a path; empty where there is none.
+_sh_old() {
+    if [[ -n "${NUT_TEST_OLD_BASH:-}" ]]; then printf '%s' "$NUT_TEST_OLD_BASH"; return 0; fi
+    command -v dash 2>/dev/null
+}
+
+# A directory standing in for PATH: every command of this PATH but bash, and
+# `bash` as the shell lacking the features. Built once per run.
+_sh_path() {
+    local d="${TMPDIR:-/tmp}/nutshell-shell-path.$$" dir f n
+    [[ -d "$d" ]] && { printf '%s' "$d"; return 0; }
+    mkdir -p "$d" || return 1
+    local IFS=:
+    for dir in $PATH; do
+        [[ -d "$dir" ]] || continue
+        for f in "$dir"/*; do
+            n="${f##*/}"
+            case "$n" in bash|sh|nutshell) continue ;; esac
+            [[ -x "$f" && ! -e "$d/$n" ]] && ln -s "$f" "$d/$n"
+        done
+    done
+    ln -s "$(_sh_old)" "$d/bash"
+    ln -s "$(_sh_old)" "$d/sh"
+    ln -s "$_SH_ROOT/bin/nutshell" "$d/nutshell"
+    printf '%s' "$d"
+}
+
+# A directory holding only a `bash` that is the given shell.
+_sh_place() {
+    local d; d="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-shell-place.XXXXXX")" || return 1
+    [[ -n "${1:-}" ]] && ln -s "$1" "$d/bash"
+    printf '%s' "$d"
+}
+
+_sh_script() {
+    local f; f="$(mktemp "${TMPDIR:-/tmp}/nutshell-shell-script.XXXXXX")" || return 1
+    printf '#!/usr/bin/env nutshell\n%s\n' "$1" > "$f"
+    chmod +x "$f"
+    printf '%s' "$f"
+}
+
+#[test]
+# Started under a shell without the features, the interpreter finds a bash that
+# has them and runs the script under it.
+it_runs_a_script_under_a_found_bash_when_started_under_an_old_one() {
+    local old p good s out
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+}
+
+#[test]
+# A script a found bash starts through its shebang, with only the old bash on
+# PATH and nowhere else to look, runs under the bash its parent found.
+it_carries_the_found_bash_to_a_child_script() {
+    local old p good empty child s out
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; empty="$(_sh_place)"
+    child="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    s="$(_sh_script "NUT_SHELL_PLACES=$empty \"$child\"")"
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+}
+
+#[test]
+# With no bash that has the features anywhere it looks, one line on standard
+# error that says what is missing, and exit 1, never a run under the old shell.
+it_says_in_one_line_what_is_missing_when_no_bash_is_found() {
+    local old p empty s err rc
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    p="$(_sh_path)"; empty="$(_sh_place)"
+    s="$(_sh_script 'echo ran')"
+    err="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$empty" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1 >/dev/null)"; rc=$?
+    assert_eq "$rc" "1"
+    assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1" "one line: [$err]"
+    assert_contains "$err" "bash 4.3"
+}
+
+#[test]
+# A candidate is asked for the features, not taken by its name: a `bash` that
+# is an old shell is passed over, and with nothing else the run is refused.
+it_passes_over_a_bash_named_candidate_that_lacks_the_features() {
+    local old p fake s out rc
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    p="$(_sh_path)"; fake="$(_sh_place "$old")"
+    s="$(_sh_script 'echo ran')"
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$fake" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>/dev/null)"; rc=$?
+    assert_eq "$rc" "1"
+    assert_eq "$out" ""
+}
+
+#[test]
+# A `NUTSHELL_BASH` that lacks the features is not run in a loop: the run ends
+# in the same one line.
+it_refuses_a_named_bash_that_lacks_the_features() {
+    local old p empty s err rc
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    p="$(_sh_path)"; empty="$(_sh_place)"
+    s="$(_sh_script 'echo ran')"
+    err="$(PATH="$p" NUTSHELL_BASH="$old" NUT_SHELL_PLACES="$empty" timeout 20 "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1 >/dev/null)"; rc=$?
+    assert_eq "$rc" "1"
+    assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1" "one line: [$err]"
+}
+
+# The modules of lib.nut a POSIX shell loads with nothing on standard error,
+# loaded under the given shell with a `use` that reads lib.nut, one line each:
+# `<module> <what it printed, on one line>`.
+_sh_loads() {
+    local sh="$1" m f
+    while read -r m f _; do
+        case "$m" in ""|"#"*) continue ;; esac
+        printf '%s %s\n' "$m" "$(cd "$_SH_ROOT" && timeout 20 "$sh" -c '
+            use() { for m in "$@"; do m="${m#super::}"
+                f="$(while read -r a b c; do [ "$a" = "$m" ] && { echo "$b"; break; }; done < lib.nut)"
+                [ -n "$f" ] || return 1; . "./$f" || return 1; done; }
+            use "$1"' x "$m" 2>&1 | tr '\n' ' ')"
+    done < "$_SH_ROOT/lib.nut"
+}
+
+#[test]
+# Every module a POSIX shell loads cleanly, an old bash loads cleanly too. It
+# sets `BASH_VERSION`, and a module that reads that as "bash 4" runs code an
+# old bash refuses.
+it_loads_the_floor_under_an_old_bash_as_under_a_posix_shell() {
+    [[ -n "${NUT_TEST_OLD_BASH:-}" ]] || { skip "NUT_TEST_OLD_BASH names no bash older than 4.3"; return 0; }
+    command -v dash >/dev/null || { skip "no POSIX shell to compare with"; return 0; }
+    local m out n=0
+    declare -A bad=()
+    while read -r m out; do [[ -n "$out" ]] && bad[$m]=1; done < <(_sh_loads dash)
+    while read -r m out; do
+        [[ -n "${bad[$m]:-}" ]] && continue
+        n=$((n + 1))
+        assert_eq "$out" "" "$m under $NUT_TEST_OLD_BASH" || return 1
+    done < <(_sh_loads "$NUT_TEST_OLD_BASH")
+    assert_ne "$n" "0"
+}
+
+#[test]
+# A key made under an old bash is the key made here, byte for byte.
+it_keys_the_same_under_an_old_bash() {
+    [[ -n "${NUT_TEST_OLD_BASH:-}" ]] || { skip "NUT_TEST_OLD_BASH names no bash older than 4.3"; return 0; }
+    use key
+    local name out
+    for name in pkg-config /usr/local/bin/x.y git-lfs 7z; do
+        nut_key "$name"
+        out="$("$NUT_TEST_OLD_BASH" -c '. "$1"; nut_key "$2"; printf %s "$_nk"' x "$_SH_ROOT/lib/key.sh" "$name" 2>&1)"
+        assert_eq "$out" "$_nk" "$name" || return 1
+    done
+}

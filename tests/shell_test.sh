@@ -36,14 +36,15 @@ _sh_begin() { _sh_end; _SH_T="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-shell.XXXXXX
 
 # A PATH standing in for this one, with `bash` and `sh` as the shell lacking
 # the features and `nutshell` as this checkout's, first: a directory of this
-# PATH holding none of those three is kept as it is and in its place, and one
-# holding any is replaced there by a directory of links to the rest of its
-# commands. Its order is this PATH's, so a command that runs the next of its
-# name on PATH, found after its own directory, still finds one.
-# Usage: p="$(_sh_path)"; PATH="$p" ...
+# PATH holding none of those three, nor any command named to leave out, is kept
+# as it is and in its place, and one holding any is replaced there by a
+# directory of links to the rest of its commands. Its order is this PATH's, so
+# a command that runs the next of its name on PATH, found after its own
+# directory, still finds one.
+# Usage: p="$(_sh_path [<command to leave out>...])"; PATH="$p" ...
 _sh_path() {
-    local d dir f n i=0 out
-    d="$(_sh_dir)/path"
+    local d dir f n i=0 out x drop=" bash sh nutshell $* " own
+    d="$(_sh_dir)/path"; for x in "$@"; do d="$d-$x"; done
     [[ -f "$d/PATH" ]] && { cat "$d/PATH"; return 0; }
     mkdir -p "$d/0" || return 1
     ln -s "$(_sh_old)" "$d/0/bash"
@@ -53,15 +54,14 @@ _sh_path() {
     local IFS=:
     for dir in $PATH; do
         [[ -d "$dir" ]] || continue
-        if [[ ! -e "$dir/bash" && ! -e "$dir/sh" && ! -e "$dir/nutshell" ]]; then
-            out="$out:$dir"
-            continue
-        fi
+        own=""
+        for x in bash sh nutshell "$@"; do [[ -e "$dir/$x" ]] && own=1; done
+        [[ -z "$own" ]] && { out="$out:$dir"; continue; }
         i=$((i + 1))
         mkdir -p "$d/$i" || return 1
         for f in "$dir"/*; do
             n="${f##*/}"
-            case "$n" in bash|sh|nutshell) continue ;; esac
+            [[ "$drop" == *" $n "* ]] && continue
             [[ -x "$f" && ! -d "$f" ]] && ln -s "$f" "$d/$i/$n"
         done
         out="$out:$d/$i"
@@ -206,6 +206,58 @@ it_passes_over_a_candidate_that_exits_zero_without_running_the_probe() {
     assert_eq "$out" "${BASH_VERSINFO[0]}" "an impostor on the places was taken"
     out="$(PATH="$p" NUTSHELL_BASH="$t2/bash" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}" "an impostor in NUTSHELL_BASH was taken"
+    _sh_end
+}
+
+#[test]
+# Where no temporary file can be made, the candidates are still asked, and the
+# one that has the features is taken: a failure of the finder's own tools is
+# not an answer from a candidate.
+it_asks_the_candidates_where_no_temporary_file_can_be_made() {
+    local old p good s out
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    good="$(_sh_place "$BASH")"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    p="$(_sh_path)"
+    out="$(env -u NUTSHELL_BASH PATH="$p" TMPDIR="$(_sh_dir)/none" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}" "TMPDIR not there"
+    p="$(_sh_path mktemp)"
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}" "no mktemp on PATH"
+    _sh_end
+}
+
+#[test]
+# With no `rm` on PATH the candidates are asked all the same, nothing is said
+# about it, and nothing is left behind.
+it_asks_the_candidates_with_no_rm_and_leaves_nothing_behind() {
+    local old p good s out t
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path rm)"; good="$(_sh_place "$BASH")"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    t="$(_sh_dir)/tmp"; mkdir -p "$t"
+    out="$(env -u NUTSHELL_BASH PATH="$p" TMPDIR="$t" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+    assert_eq "$(ls -A "$t")" "" "the probe left files behind"
+    _sh_end
+}
+
+#[test]
+# The timer beside a probe goes with it: no `sleep` is left running once a
+# candidate has answered.
+it_leaves_no_timer_running_after_a_probe() {
+    local old p good s out n
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    n=$((7000 + $$ % 1000))
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S="$n" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+    assert_eq "$(ps -eo args | grep -c "^sleep $n\$")" "0" "a timer was left running"
+    pkill -f "^sleep $n\$" 2>/dev/null
     _sh_end
 }
 

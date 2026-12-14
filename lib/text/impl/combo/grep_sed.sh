@@ -34,6 +34,7 @@ _text_grep_sed_filtered_replace_impl() {
     [ -z "$filter" ] && return 1
     [ -z "$search" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local grep_path="${_TOOL_PATH_grep:-grep}"
     local sed_path="${_TOOL_PATH_sed:-sed}"
@@ -58,7 +59,7 @@ _text_grep_sed_filtered_replace_impl() {
     # Process: for each line, if it matches filter, apply sed replacement
     # This approach modifies in-place using line numbers
     local line_nums
-    line_nums=$("$grep_path" -n "$filter" "$file" 2>/dev/null | cut -d: -f1)
+    line_nums=$("$grep_path" -n -e "$filter" "$file" 2>/dev/null | cut -d: -f1)
     
     if [ -n "$line_nums" ]; then
         # Build sed command for specific lines
@@ -88,12 +89,13 @@ _text_grep_sed_extract_transform_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local grep_path="${_TOOL_PATH_grep:-grep}"
     local sed_path="${_TOOL_PATH_sed:-sed}"
     
     # Grep first, pipe to sed
-    "$grep_path" -E "$pattern" "$file" 2>/dev/null | "$sed_path" "s/${search}/${replace}/g"
+    "$grep_path" -E -e "$pattern" "$file" 2>/dev/null | "$sed_path" "s/${search}/${replace}/g"
 }
 
 # Count matches with context: find lines matching pattern, count occurrences of secondary pattern
@@ -106,12 +108,13 @@ _text_grep_sed_count_in_matches_impl() {
     [ -z "$filter" ] && { echo "0"; return 1; }
     [ -z "$count_pattern" ] && { echo "0"; return 1; }
     [ ! -f "$file" ] && { echo "0"; return 1; }
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local grep_path="${_TOOL_PATH_grep:-grep}"
     local sed_path="${_TOOL_PATH_sed:-sed}"
     
     # Grep lines matching filter, then count secondary pattern
-    "$grep_path" -E "$filter" "$file" 2>/dev/null | "$grep_path" -c "$count_pattern" 2>/dev/null || echo "0"
+    "$grep_path" -E -e "$filter" "$file" 2>/dev/null | "$grep_path" -c -e "$count_pattern" 2>/dev/null || echo "0"
 }
 
 # Standard text_replace but uses grep to check if pattern exists first
@@ -124,13 +127,14 @@ _text_replace_grep_sed_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local grep_path="${_TOOL_PATH_grep:-grep}"
     local sed_path="${_TOOL_PATH_sed:-sed}"
     local variant="${_TOOL_VARIANT_sed:-unknown}"
     
     # Quick check: does the pattern even exist?
-    if ! "$grep_path" -qE "$pattern" "$file" 2>/dev/null; then
+    if ! "$grep_path" -qE -e "$pattern" "$file" 2>/dev/null; then
         # Pattern not found, nothing to replace
         return 0
     fi

@@ -18,6 +18,7 @@ _text_replace_sed_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local sed_path="${_TOOL_PATH_sed:-sed}"
     local variant="${_TOOL_VARIANT_sed:-unknown}"

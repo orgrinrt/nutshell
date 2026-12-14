@@ -20,6 +20,7 @@ _text_grep_perl_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local perl_path="${_TOOL_PATH_perl:-perl}"
     
@@ -34,6 +35,7 @@ _text_contains_perl_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local perl_path="${_TOOL_PATH_perl:-perl}"
     
@@ -48,6 +50,7 @@ _text_count_matches_perl_impl() {
     
     [ -z "$pattern" ] && { echo "0"; return 1; }
     [ ! -f "$file" ] && { echo "0"; return 1; }
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local perl_path="${_TOOL_PATH_perl:-perl}"
     

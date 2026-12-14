@@ -314,8 +314,8 @@ _extern_lay_out() {
 
     # A shallow clone of a branch does not contain an older commit on it, and
     # taking an older commit is the ordinary case for a lockfile.
-    git -C "$mirror" fetch --quiet origin "$commit" 2>/dev/null
-    if ! git -C "$mirror" cat-file -e "${commit}^{commit}" 2>/dev/null; then
+    git -C "$mirror" fetch --quiet -- origin "$commit" 2>/dev/null
+    if ! git -C "$mirror" cat-file -e --end-of-options "${commit}^{commit}" 2>/dev/null; then
         log_error "${name} is locked to ${commit}, which ${url} does not have"
         log_error "delete its entry in nut.lock to take the newest commit instead"
         return 1
@@ -328,7 +328,7 @@ _extern_lay_out() {
     # the lockfile asked for. A worktree reads the mirror's object store, where
     # it is.
     local said
-    said="$(git -C "$mirror" worktree add --quiet --detach "$dir" "$commit" 2>&1)" || {
+    said="$(git -C "$mirror" worktree add --quiet --detach -- "$dir" "$commit" 2>&1)" || {
         log_error "could not lay ${name} out at ${commit}"
         # What git said, because without it every cause reads the same and the
         # message names none of them. A directory already there, a mirror with
@@ -544,7 +544,7 @@ _extern_remote_ref() {
     # subshell that returns from the subshell instead, so the function would
     # carry on past the answer it had already found.
     local heads
-    heads="$(git ls-remote "$url" "refs/heads/${ref}" 2>/dev/null)"
+    heads="$(git ls-remote -- "$url" "refs/heads/${ref}" 2>/dev/null)"
     while IFS= read -r line; do
         case "$line" in *"refs/heads/${ref}") ;; *) continue ;; esac
         sha="${line%%[[:space:]]*}"
@@ -571,7 +571,7 @@ EOF
     # them, so on the right of a pipe both would be set in a subshell and read
     # back empty here.
     local peeled="" plain="" tags
-    tags="$(git ls-remote "$url" "refs/tags/${ref}" "refs/tags/${ref}^{}" 2>/dev/null)"
+    tags="$(git ls-remote -- "$url" "refs/tags/${ref}" "refs/tags/${ref}^{}" 2>/dev/null)"
     while IFS= read -r line; do
         sha="${line%%[[:space:]]*}"
         case "$line" in
@@ -687,7 +687,7 @@ _extern_refresh() {
     [ -n "$ref" ] || return 0
     # `--depth 1` because the mirror is only ever read at one commit, and the
     # clone that made it was shallow too.
-    git -C "$mirror" fetch --quiet --depth 1 origin "$ref" 2>/dev/null || return 0
+    git -C "$mirror" fetch --quiet --depth 1 -- origin "$ref" 2>/dev/null || return 0
     return 0
 }
 
@@ -698,8 +698,8 @@ _extern_ref_commit() {
     local mirror="$1" ref="$2" c
     for c in FETCH_HEAD "origin/${ref}" "$ref" HEAD; do
         { [ -n "$ref" ] || [ "$c" = "HEAD" ]; } || continue
-        if git -C "$mirror" rev-parse --verify --quiet "${c}^{commit}" >/dev/null 2>&1; then
-            git -C "$mirror" rev-parse "${c}^{commit}" 2>/dev/null && return 0
+        if git -C "$mirror" rev-parse --verify --quiet --end-of-options "${c}^{commit}" >/dev/null 2>&1; then
+            git -C "$mirror" rev-parse --verify --end-of-options "${c}^{commit}" 2>/dev/null && return 0
         fi
     done
     return 1
@@ -712,16 +712,23 @@ _extern_fetch() {
     # To stderr: the caller's stdout is its return value, and a progress line
     # captured by command substitution becomes part of the path.
     log_info "fetching ${name} from ${url} (${ref})" >&2
-    if ! git clone --quiet --depth 1 ${ref:+--branch "$ref"} "$url" "$dir" 2>/dev/null; then
+    if ! git clone --quiet --depth 1 ${ref:+--branch "$ref"} -- "$url" "$dir" 2>/dev/null; then
         # A ref that is a sha rather than a branch cannot be cloned shallowly
         # by name, so fall back rather than reporting the repository missing.
         rm -rf "$dir"
-        git clone --quiet "$url" "$dir" 2>/dev/null || {
+        git clone --quiet -- "$url" "$dir" 2>/dev/null || {
             log_error "could not fetch ${name} from ${url}"
             rm -rf "$dir"
             return 1
         }
-        git -C "$dir" checkout --quiet "$ref" 2>/dev/null || {
+        # `checkout` takes no `--end-of-options` before a ref, so the ref is
+        # read by `rev-parse`, which does, and the commit it names is what is
+        # checked out: a hash never begins with `-`.
+        local c
+        c="$(git -C "$dir" rev-parse --verify --quiet --end-of-options "${ref}^{commit}" 2>/dev/null)" \
+            || c="$(git -C "$dir" rev-parse --verify --quiet --end-of-options "origin/${ref}^{commit}" 2>/dev/null)" \
+            || c=""
+        [ -n "$c" ] && git -C "$dir" checkout --quiet --detach "$c" 2>/dev/null || {
             log_error "${name} has no ref '${ref}'"
             rm -rf "$dir"
             return 1

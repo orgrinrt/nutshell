@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Tests for `is_utf8`, whether a value is UTF-8.
+#
+# A value is UTF-8 where every byte past ASCII is in a well-formed sequence:
+# the shortest form of its code point, no surrogate half, nothing past U+10FFFF
+# and nothing cut short. The answer is asked of the shell over the value's
+# bytes, with no conversion tool, so it is the same under bash 5, under an old
+# bash and under a POSIX shell, and the same with nothing on PATH.
+
+use validate test
+
+_U8_ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
+
+# Every shell to ask, by path: this bash, the old one where one is named, dash.
+_u8_shells() {
+    printf '%s\n' "$BASH"
+    [[ -n "${NUT_TEST_OLD_BASH:-}" ]] && printf '%s\n' "$NUT_TEST_OLD_BASH"
+    command -v dash 2>/dev/null
+    return 0
+}
+
+# The answer of one shell, with nothing on PATH: 0 or 1, or what went wrong.
+_u8_ask() {
+    PATH="" "$1" -c '. "$1" && is_utf8 "$2"; printf "%s" "$?"' x "$_U8_ROOT/lib/validate/utf8.sh" "$2" 2>&1
+}
+
+# Each value as `printf` escapes, then the answer it is owed.
+_U8_CASES=(
+    ''                          0 'empty'
+    'plain ascii, ~ \177'       0 'ascii up to DEL'
+    'caf\303\251'               0 'U+00E9, two bytes'
+    '\302\200'                  0 'U+0080, the first two-byte one'
+    '\337\277'                  0 'U+07FF, the last two-byte one'
+    '\340\240\200'              0 'U+0800, the first three-byte one'
+    '\342\202\254'              0 'U+20AC'
+    '\355\237\277'              0 'U+D7FF, just below the surrogates'
+    '\356\200\200'              0 'U+E000, just above them'
+    '\357\277\277'              0 'U+FFFF'
+    '\360\220\200\200'          0 'U+10000, the first four-byte one'
+    '\360\235\204\236'          0 'U+1D11E'
+    '\364\217\277\277'          0 'U+10FFFF, the last code point'
+    'a\303\251b\342\202\254c'   0 'mixed'
+    '\200'                      1 'a continuation byte alone'
+    'a\277b'                    1 'a continuation byte between ascii'
+    '\300\200'                  1 'overlong U+0000'
+    '\301\277'                  1 'overlong U+007F'
+    '\340\200\200'              1 'overlong three-byte U+0000'
+    '\340\237\277'              1 'overlong U+07FF'
+    '\360\200\200\200'          1 'overlong four-byte U+0000'
+    '\360\217\277\277'          1 'overlong U+FFFF'
+    '\355\240\200'              1 'surrogate U+D800'
+    '\355\277\277'              1 'surrogate U+DFFF'
+    '\364\220\200\200'          1 'U+110000, past the last'
+    '\365\200\200\200'          1 'F5, a lead byte for nothing'
+    '\370\210\200\200\200'      1 'a five-byte form'
+    '\376'                      1 'FE'
+    '\377'                      1 'FF'
+    '\303'                      1 'two-byte cut after its lead'
+    '\342\202'                  1 'three-byte cut short'
+    '\360\235\204'              1 'four-byte cut short'
+    'a\303b'                    1 'a lead byte followed by ascii'
+    '\342\202\254\342'          1 'cut short at the end of good ones'
+    'caf\351'                   1 'latin-1'
+)
+
+#[test]
+it_answers_each_case_alike_under_every_shell() {
+    local sh i v want got
+    while IFS= read -r sh; do
+        for (( i = 0; i < ${#_U8_CASES[@]}; i += 3 )); do
+            v="$(printf "${_U8_CASES[i]}x")"; v="${v%x}"
+            want="${_U8_CASES[i+1]}"
+            got="$(_u8_ask "$sh" "$v")"
+            assert_eq "$got" "$want" "${_U8_CASES[i+2]} under $sh"
+        done
+    done < <(_u8_shells)
+}
+
+#[test]
+it_answers_in_this_shell_and_leaves_its_locale_as_it_was() {
+    local v
+    v="$(printf 'caf\303\251')"
+    LC_ALL=C.UTF-8
+    assert_ok is_utf8 "$v"
+    assert_eq "$LC_ALL" "C.UTF-8"
+    assert_eq "${#v}" "4" "the locale this shell reads characters in"
+    unset LC_ALL
+    assert_fails is_utf8 "$(printf 'caf\351')"
+    assert_eq "${LC_ALL-unset}" "unset"
+}

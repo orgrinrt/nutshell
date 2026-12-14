@@ -187,6 +187,22 @@ fs_mv() {
 # -----------------------------------------------------------------------------
 
 #[pub]
+# A path spelt so that no tool reads it as anything but a path, into `_fso`:
+# a relative name from `./`, so one that begins with `-` is no option, a lone
+# `-` is no standard input, and `x=y` is no `awk` assignment. An absolute path
+# is all of that already and is taken as it is. Where a tool has a way to end
+# its options it still reads `-` as standard input, and `awk` reads `x=y` as an
+# assignment whatever comes before it, so the spelling is what holds for every
+# tool alike.
+# Usage: fs_operand "$path"; tool "$_fso"
+fs_operand() {
+    case "${1:-}" in
+        /*) _fso="$1" ;;
+        *) _fso="./${1:-}" ;;
+    esac
+}
+
+#[pub]
 # Get absolute path (resolves symlinks)
 # Usage: fs_realpath "relative/path" -> "/absolute/path"
 fs_realpath() {
@@ -195,8 +211,8 @@ fs_realpath() {
     # `cd` takes a leading `-` as an option, and a lone `-` as the last directory
     # it was in, `--` or not, so a relative name is spelt from `.` for it. Each
     # `cd` here sets `CDPATH` empty, so a relative name is never looked up in it.
-    local p="$path"
-    case "$p" in -*) p="./$p" ;; esac
+    local _fso p
+    fs_operand "$path"; p="$_fso"
 
     if [ -d "$p" ]; then
         (CDPATH= cd "$p" && pwd -P)

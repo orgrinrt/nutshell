@@ -281,6 +281,29 @@ it_gives_up_on_a_candidate_that_does_not_answer() {
     _sh_end
 }
 
+
+#[test]
+# A candidate that does not answer is given up on whatever the finder can make
+# around it: with no temporary file to be had, a hung candidate that has started
+# a child of its own is not waited out for as long as that child runs.
+it_gives_up_on_a_hung_candidate_with_a_child_where_no_temporary_file_can_be_made() {
+    local old p good slow s out t0
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60')"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    p="$(_sh_path)"
+    t0=$SECONDS
+    out="$(env -u NUTSHELL_BASH PATH="$p" TMPDIR="$(_sh_dir)/none" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}" "TMPDIR not there"
+    (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "TMPDIR not there: waited $(( SECONDS - t0 ))s on the child of a candidate that never answers"
+    p="$(_sh_path mktemp)"
+    t0=$SECONDS
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}" "no mktemp on PATH"
+    (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "no mktemp on PATH: waited $(( SECONDS - t0 ))s on the child of a candidate that never answers"
+    _sh_end
+}
 #[test]
 # A `NUTSHELL_BASH` that lacks the features is not run in a loop: the run ends
 # in the same one line.

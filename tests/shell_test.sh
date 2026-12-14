@@ -375,6 +375,22 @@ it_runs_a_library_suite_under_a_found_bash_when_started_under_an_old_one() {
     assert_contains "$out" "install one, or name it in NUTSHELL_BASH"
     _sh_end
 }
+
+#[test]
+# A candidate that does not answer is given up on even where it takes no
+# notice of being asked to stop.
+it_gives_up_on_a_candidate_that_ignores_being_asked_to_stop() {
+    local old p good slow s out t0
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor "trap '' TERM; sleep 40")"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    t0=$SECONDS
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+    (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "the probe waited $(( SECONDS - t0 ))s on a candidate that takes no notice of TERM"
+    _sh_end
+}
 #[test]
 # A `NUTSHELL_BASH` that lacks the features is not run in a loop: the run ends
 # in the same one line.

@@ -84,6 +84,10 @@ _sh_impostor() {
     printf '%s' "$d"
 }
 
+# What a sleeping impostor started, stopped: its body leaves the pid of what it
+# started beside it, `<dir>/bash.pid`, and nothing of a test outlives it.
+_sh_reap() { [[ -f "$1/bash.pid" ]] && kill -s KILL "$(cat "$1/bash.pid")" 2>/dev/null; return 0; }
+
 _sh_script() {
     local f; f="$(mktemp "$(_sh_dir)/script.XXXXXX")" || return 1
     printf '#!/usr/bin/env nutshell\n%s\n' "$1" > "$f"
@@ -317,12 +321,13 @@ it_gives_up_on_a_candidate_that_does_not_answer() {
     local old p good slow s out t0
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
     _sh_begin
-    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60')"
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60 & echo $! > "$0.pid"; wait')"
     s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
     t0=$SECONDS
     out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
     (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "the probe waited $(( SECONDS - t0 ))s on a candidate that never answers"
+    _sh_reap "$slow"
     _sh_end
 }
 
@@ -335,18 +340,20 @@ it_gives_up_on_a_hung_candidate_with_a_child_where_no_temporary_file_can_be_made
     local old p good slow s out t0
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
     _sh_begin
-    good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60')"
+    good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60 & echo $! > "$0.pid"; wait')"
     s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
     p="$(_sh_path)"
     t0=$SECONDS
     out="$(env -u NUTSHELL_BASH PATH="$p" TMPDIR="$(_sh_dir)/none" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}" "TMPDIR not there"
     (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "TMPDIR not there: waited $(( SECONDS - t0 ))s on the child of a candidate that never answers"
+    _sh_reap "$slow"
     p="$(_sh_path mktemp)"
     t0=$SECONDS
     out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}" "no mktemp on PATH"
     (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "no mktemp on PATH: waited $(( SECONDS - t0 ))s on the child of a candidate that never answers"
+    _sh_reap "$slow"
     _sh_end
 }
 
@@ -383,12 +390,13 @@ it_gives_up_on_a_candidate_that_ignores_being_asked_to_stop() {
     local old p good slow s out t0
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
     _sh_begin
-    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor "trap '' TERM; sleep 40")"
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor "trap '' TERM; sleep 40 & echo \$! > \"\$0.pid\"; wait")"
     s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
     t0=$SECONDS
     out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
     (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "the probe waited $(( SECONDS - t0 ))s on a candidate that takes no notice of TERM"
+    _sh_reap "$slow"
     _sh_end
 }
 #[test]

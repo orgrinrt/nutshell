@@ -550,3 +550,53 @@ it_refuses_a_directory_beside_uninstall_and_a_second_directory() {
     assert_eq "$(ls -A "$d")" "" "it linked something given two directories"
     rm -rf "$d"
 }
+
+# --- no password prompt with --no-system --------------------------------------
+
+#[test]
+it_asks_for_no_password_to_uninstall_with_no_system() {
+    # `--no-system` promises no password prompt, and a link of ours in a
+    # directory only root can write, `/usr/local/bin` on a stock macOS, is one
+    # the user list holds. It is left, and one line says so and how to take it.
+    local d asked="" out
+    d="$(mktemp -d)"
+    ln -sfn "$TARGET" "${d}/nutshell"
+    chmod 555 "$d"
+    # root writes through a 555 directory, so the refusal is planted as well
+    rm() { [[ "$*" == *"${d}/nutshell"* ]] && return 1; command rm "$@"; }
+    sudo() { printf 'secure_path: %s\n' "$(mktemp -d)"; }
+    _user_dirs() { printf '%s\n' "$d"; }
+    priv_run() { asked="$1"; return 0; }
+
+    out="$(_uninstall 0 2>&1; printf '\n%s' "$asked")"
+    assert_eq "${out##*$'\n'}" "" "it asked for a password: ${out##*$'\n'}"
+    out="${out%$'\n'*}"; out="${out%$'\n'}"
+    assert_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "1" "one line: [$out]"
+    assert_contains "$out" "${d}/nutshell"
+    assert_contains "$out" "./install --uninstall"
+    assert_ok test -L "${d}/nutshell"
+
+    # the control: without the flag the same link is asked for
+    out="$(_uninstall 1 2>&1; printf '\n%s' "$asked")"
+    assert_contains "${out##*$'\n'}" "${d}/nutshell"
+
+    unset -f sudo _user_dirs priv_run rm
+    chmod 755 "$d"; rm -rf "$d"
+}
+
+#[test]
+it_asks_for_no_password_to_install_with_no_system_and_says_a_failed_link_in_one_line() {
+    # The user link is never elevated: a directory it cannot be made in gets one
+    # line with the reason, and nothing is asked of root.
+    local d asked="" err rc
+    d="$(mktemp -d)"
+    ln() { [[ "$*" == *"${d}/nutshell"* ]] && { printf 'ln: %s: Permission denied\n' "${d}/nutshell" >&2; return 1; }; command ln "$@"; }
+    priv_run() { asked="$1"; return 0; }
+    err="$(_main "$d" --no-system 2>&1 >/dev/null; printf '\n%s|%s' "$?" "$asked")"
+    unset -f ln priv_run
+    assert_eq "${err##*$'\n'}" "1|" "rc and what was asked of root"
+    err="${err%$'\n'*}"; err="${err%$'\n'}"
+    assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1" "one line: [$err]"
+    assert_contains "$err" "Permission denied"
+    rm -rf "$d"
+}

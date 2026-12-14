@@ -41,7 +41,7 @@ case "$0" in */*) _nut_here="${0%/*}" ;; *) _nut_here=. ;; esac
 set -uo pipefail
 
 _NL_SELF="${BASH_SOURCE[0]}"
-_NL_ROOT="$(cd "${_NL_SELF%/*}/.." && pwd)"
+_NL_ROOT="$(CDPATH= cd "${_NL_SELF%/*}/.." && pwd)"
 
 # shellcheck source=/dev/null
 . "${_NL_ROOT}/init" >/dev/null 2>&1 || {

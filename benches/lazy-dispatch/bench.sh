@@ -29,7 +29,7 @@ use bench
 
 FNS="${1:-4}"
 ITERS="${2:-12}"
-ROOT="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
+ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 
 # The dispatched functions, in the order the workload reaches for them. All of
 # them route through `deps_has` and a `nut_reload`.

@@ -13,6 +13,9 @@
 # It requires writing to a temp file and moving it back.
 # =============================================================================
 
+# Declared: the file operand is spelt by `fs_operand`.
+use fs
+
 # Implementation function (internal)
 _text_replace_awk_impl() {
     local pattern="${1:-}"
@@ -21,6 +24,7 @@ _text_replace_awk_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local awk_path="${_TOOL_PATH_awk:-awk}"
     local mktemp_path="${_TOOL_PATH_mktemp:-mktemp}"

@@ -29,7 +29,7 @@ _NUTSHELL_SH_DIR="${BASH_SOURCE[0]%/*}"
 [[ "$_NUTSHELL_SH_DIR" == "${BASH_SOURCE[0]}" ]] && _NUTSHELL_SH_DIR="."
 
 # shellcheck source=/dev/null
-source "$(cd "$_NUTSHELL_SH_DIR" && pwd)/init" || return 1
+source "$(CDPATH= cd "$_NUTSHELL_SH_DIR" && pwd)/init" || return 1
 
 # Every module the library has, discovered rather than listed, so a new one is
 # not missing from here until somebody remembers. Load order is `use`'s

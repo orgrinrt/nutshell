@@ -31,7 +31,7 @@
 use bench
 
 ITERS="${1:-10}"
-ROOT="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
+ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 
 _SC_TMP="$(mktemp -d "${TMPDIR:-/tmp}/nut-start.XXXXXX")"
 trap '[[ -n "${_SC_TMP:-}" ]] && rm -rf "$_SC_TMP"' EXIT

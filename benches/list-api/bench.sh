@@ -31,7 +31,7 @@ use bench
 ELEMS="${1:-400}"
 LOOKUPS="${2:-200}"
 
-ROOT="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
+ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 POSIXFILE="$ROOT/lib/list.sh"
 BASHFILE="$ROOT/lib/list.bash.sh"
 

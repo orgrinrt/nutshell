@@ -68,28 +68,24 @@ nut_shell_full() {
 # Usage: nut_shell_ok "/opt/homebrew/bin/bash" -> 0 or 1
 nut_shell_ok() {
     [ -n "${1:-}" ] && [ -f "$1" ] && [ -x "$1" ] || return 1
-    # The answer goes to a file, since a hung candidate's own children would
-    # hold a pipe open after the candidate is stopped. `mktemp` is not POSIX and
-    # `TMPDIR` may not be writable, so where no file can be made the answer is
-    # read through a pipe: a failure of the tools here is never taken for the
-    # candidate's no. Where there is no `rm` the file stays, and nothing is said.
-    _nso_f="$(mktemp "${TMPDIR:-/tmp}/nutshell-probe.XXXXXX" 2>/dev/null)" || _nso_f=""
-    _nso_out=""
-    if [ -n "$_nso_f" ]; then
-        _nut_shell_ask "$1" >"$_nso_f"
-        IFS= read -r _nso_out <"$_nso_f" || :
-        rm -f "$_nso_f" 2>/dev/null
-    else
-        _nso_out="$(_nut_shell_ask "$1")"
-    fi
+    # The answer is the first line through a pipe, and the asking side ends
+    # that line itself once the candidate has answered or been stopped, so the
+    # read never waits on a child the candidate left holding the pipe. No
+    # temporary file, so nothing here fails where none can be made, and no
+    # tool beyond `sleep` and `kill` is run.
+    _nso_out="$(_nut_shell_ask "$1" | { IFS= read -r _nso_l || :; printf '%s' "$_nso_l"; })" || :
     [ "$_nso_out" = "$_NUT_SHELL_TOKEN" ]
 }
 
-# The candidate run on the probe, its answer on standard output, and a timer
-# beside it that stops the candidate when the time is up. The timer counts
-# whole seconds, one `sleep 1` at a time, so when it is stopped once the
-# candidate has answered, what it leaves running ends within the second. A
-# plain `sleep` takes whole seconds only, and macOS has no `timeout`.
+# The candidate run on the probe, its answer on standard output and then a
+# newline, and a timer beside it that stops the candidate when the time is up.
+# The timer counts whole seconds, one `sleep 1` at a time, so when it is
+# stopped once the candidate has answered, what it leaves running ends within
+# the second. A candidate still there a second after TERM is sent KILL, which
+# it cannot take no notice of. A plain `sleep` takes whole seconds only, and
+# macOS has no `timeout`. The timer is stopped before the newline is
+# written: once the reader has its line, a write here may end this side on a
+# closed pipe.
 _nut_shell_ask() {
     "$1" -c "$_NUT_SHELL_PROBE" </dev/null 2>/dev/null &
     _nsa_p=$!
@@ -100,12 +96,15 @@ _nut_shell_ask() {
             sleep 1
             _nsa_i=$((_nsa_i + 1))
         done
-        kill "$_nsa_p" 2>/dev/null
+        kill "$_nsa_p" 2>/dev/null || exit 0
+        sleep 1
+        kill -s KILL "$_nsa_p" 2>/dev/null
     ) >/dev/null 2>&1 </dev/null &
     _nsa_w=$!
     wait "$_nsa_p" 2>/dev/null
     kill "$_nsa_w" 2>/dev/null
     wait "$_nsa_w" 2>/dev/null
+    printf '\n' 2>/dev/null || :
     return 0
 }
 

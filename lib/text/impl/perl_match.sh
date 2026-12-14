@@ -13,6 +13,9 @@
 # or when perl is available but grep isn't (rare).
 # =============================================================================
 
+# Declared: the file operand is spelt by `fs_operand`.
+use fs
+
 # Implementation function for text_grep (internal)
 _text_grep_perl_impl() {
     local pattern="${1:-}"
@@ -20,6 +23,7 @@ _text_grep_perl_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local perl_path="${_TOOL_PATH_perl:-perl}"
     
@@ -34,11 +38,13 @@ _text_contains_perl_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local perl_path="${_TOOL_PATH_perl:-perl}"
     
-    # Exit 0 on first match, 1 if no match
-    "$perl_path" -ne "exit 0 if /${pattern}/; END { exit 1 }" "$file" 2>/dev/null
+    # 0 on the first match, 1 with none. An `exit` runs the `END` blocks, so an
+    # `END { exit 1 }` beside an `exit 0` answered 1 for every file.
+    "$perl_path" -ne "if (/${pattern}/) { \$f = 1; last } END { exit(\$f ? 0 : 1) }" "$file" 2>/dev/null
 }
 
 # Implementation function for text_count_matches (internal)
@@ -48,6 +54,7 @@ _text_count_matches_perl_impl() {
     
     [ -z "$pattern" ] && { echo "0"; return 1; }
     [ ! -f "$file" ] && { echo "0"; return 1; }
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local perl_path="${_TOOL_PATH_perl:-perl}"
     

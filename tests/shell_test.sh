@@ -84,6 +84,10 @@ _sh_impostor() {
     printf '%s' "$d"
 }
 
+# What a sleeping impostor started, stopped: its body leaves the pid of what it
+# started beside it, `<dir>/bash.pid`, and nothing of a test outlives it.
+_sh_reap() { [[ -f "$1/bash.pid" ]] && kill -s KILL "$(cat "$1/bash.pid")" 2>/dev/null; return 0; }
+
 _sh_script() {
     local f; f="$(mktemp "$(_sh_dir)/script.XXXXXX")" || return 1
     printf '#!/usr/bin/env nutshell\n%s\n' "$1" > "$f"
@@ -230,7 +234,7 @@ it_asks_the_candidates_where_no_temporary_file_can_be_made() {
 
 #[test]
 # With no `rm` on PATH the candidates are asked all the same, and nothing is
-# said about it. The answer file cannot be taken away without one, and stays.
+# said about it, and the probe leaves no file behind for want of one.
 it_asks_the_candidates_with_no_rm_and_says_nothing_of_it() {
     local old p good s out t
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
@@ -240,18 +244,44 @@ it_asks_the_candidates_with_no_rm_and_says_nothing_of_it() {
     t="$(_sh_dir)/tmp"; mkdir -p "$t"
     out="$(env -u NUTSHELL_BASH PATH="$p" TMPDIR="$t" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
+    assert_eq "$(ls -A "$t")" "" "files left in TMPDIR"
     _sh_end
 }
 
-#[test]
+# How many processes hold the given mark in their environment, read by one
+# route: `proc` reads /proc, `ps-E` asks a BSD `ps` (macOS, FreeBSD) with `-E`,
+# `ps-e` asks a procps `ps` with its `e` modifier. Returns 1 where the route
+# cannot be taken here. `ps` is read into a variable before it is searched, so
+# the search's own command line, which holds the mark, is never in what it reads.
+_sh_tagged() {
+    local route="$1" tag="$2" out
+    case "$route" in
+        proc) [[ -r /proc/$$/environ ]] || return 1
+              grep -lsa -- "$tag" /proc/[0-9]*/environ | wc -l | tr -d ' '; return 0 ;;
+        ps-E) out="$(ps -A -E -ww -o command 2>&1)" || return 1 ;;
+        ps-e) out="$(ps -A -ww -o command e 2>&1)" || return 1 ;;
+    esac
+    printf '%s\n' "$out" | grep -c -- "$tag"
+    return 0
+}
+
 # Nothing of a run is left running once it has ended: not the timer beside a
 # probe, however soon a candidate answers, and a run of candidates that fail at
 # once gives the timer the least time to be ready. Every process the run starts
-# carries a mark in its environment, and none holds it two seconds after.
-it_leaves_nothing_running_after_a_probe() {
-    local old p good s out fast i tag left
+# carries a mark in its environment, and none holds it two seconds after. The
+# route is first shown to see a marked process at all, so a route that sees
+# nothing is said and skipped, never taken for an empty count.
+_sh_nothing_left() {
+    local route="$1" old p good s out fast i tag ctl left
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
-    [[ -r /proc/$$/environ ]] || { skip "no /proc to read the environments from"; return 0; }
+    _sh_tagged "$route" x >/dev/null || { skip "$2"; return 0; }
+    ctl="NUT_SHELL_TEST_SEEN=$$.$RANDOM"
+    env "$ctl" sleep 5 &
+    i=$!
+    sleep 1
+    left="$(_sh_tagged "$route" "$ctl")"
+    kill "$i" 2>/dev/null; wait "$i" 2>/dev/null
+    [[ "$left" == 1 ]] || { skip "$2: it did not see a process it was shown, got [$left]"; return 0; }
     _sh_begin
     p="$(_sh_path)"; good="$(_sh_place "$BASH")"
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do fast="${fast:+$fast }$(_sh_impostor "exit 1")"; done
@@ -260,9 +290,28 @@ it_leaves_nothing_running_after_a_probe() {
     out="$(env -u NUTSHELL_BASH "$tag" PATH="$p" NUT_SHELL_PROBE_S=600 NUT_SHELL_PLACES="$fast $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
     sleep 2
-    left="$(grep -lsa "$tag" /proc/[0-9]*/environ | wc -l | tr -d ' ')"
-    assert_eq "$left" "0" "processes of the run still running"
+    left="$(_sh_tagged "$route" "$tag")"
+    assert_eq "$left" "0" "processes of the run still running, read by $route"
     _sh_end
+}
+
+#[test]
+# Nothing of a run is left running, read from /proc.
+it_leaves_nothing_running_after_a_probe() {
+    _sh_nothing_left proc "no /proc to read the environments from"
+}
+
+#[test]
+# Nothing of a run is left running, read by a BSD `ps -E`: the route on macOS,
+# which has no /proc.
+it_leaves_nothing_running_after_a_probe_read_by_bsd_ps() {
+    _sh_nothing_left ps-E "this ps has no -E, so what a BSD ps shows is not checked here"
+}
+
+#[test]
+# Nothing of a run is left running, read by a procps `ps` and its `e`.
+it_leaves_nothing_running_after_a_probe_read_by_procps_ps() {
+    _sh_nothing_left ps-e "this ps takes no e modifier, so what a procps ps shows is not checked here"
 }
 
 #[test]
@@ -272,15 +321,84 @@ it_gives_up_on_a_candidate_that_does_not_answer() {
     local old p good slow s out t0
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
     _sh_begin
-    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60')"
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60 & echo $! > "$0.pid"; wait')"
     s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
     t0=$SECONDS
     out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
     (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "the probe waited $(( SECONDS - t0 ))s on a candidate that never answers"
+    _sh_reap "$slow"
     _sh_end
 }
 
+
+#[test]
+# A candidate that does not answer is given up on whatever the finder can make
+# around it: with no temporary file to be had, a hung candidate that has started
+# a child of its own is not waited out for as long as that child runs.
+it_gives_up_on_a_hung_candidate_with_a_child_where_no_temporary_file_can_be_made() {
+    local old p good slow s out t0
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    good="$(_sh_place "$BASH")"; slow="$(_sh_impostor 'sleep 60 & echo $! > "$0.pid"; wait')"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    p="$(_sh_path)"
+    t0=$SECONDS
+    out="$(env -u NUTSHELL_BASH PATH="$p" TMPDIR="$(_sh_dir)/none" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}" "TMPDIR not there"
+    (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "TMPDIR not there: waited $(( SECONDS - t0 ))s on the child of a candidate that never answers"
+    _sh_reap "$slow"
+    p="$(_sh_path mktemp)"
+    t0=$SECONDS
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}" "no mktemp on PATH"
+    (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "no mktemp on PATH: waited $(( SECONDS - t0 ))s on the child of a candidate that never answers"
+    _sh_reap "$slow"
+    _sh_end
+}
+
+#[test]
+# A library's own suite, started through `#!/usr/bin/env nutshell` with the old
+# shell first on PATH, runs under the bash that is found, assertions and all.
+it_runs_a_library_suite_under_a_found_bash_when_started_under_an_old_one() {
+    local old p good lib out rc
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"
+    lib="$(_sh_dir)/lib"; mkdir -p "$lib/tests"
+    printf '%s\n' '#!/usr/bin/env nutshell' 'use test' \
+        'test_run "${BASH_SOURCE[0]%/*}/tests/floor_test.sh"' 'test_summary' > "$lib/test"
+    chmod +x "$lib/test"
+    printf '%s\n' '#[test]' 'it_runs_on_a_full_bash() {' \
+        '    declare -A m=([k]=v); local -n r=m' \
+        '    assert_eq "${r[k]}" "v"' '}' > "$lib/tests/floor_test.sh"
+    out="$(cd "$lib" && env -u NUTSHELL_BASH -u NUTSHELL_ROOT -u TEST_FILTER PATH="$p" NUT_SHELL_PLACES="$good" ./test 2>&1)"; rc=$?
+    assert_eq "$rc" "0" "$out"
+    assert_contains "$out" "1 passed"
+    # And with no such bash anywhere, the one line, before any test runs.
+    out="$(cd "$lib" && env -u NUTSHELL_BASH -u NUTSHELL_ROOT PATH="$p" NUT_SHELL_PLACES= ./test 2>&1)"; rc=$?
+    assert_eq "$rc" "1"
+    assert_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "1" "one line: [$out]"
+    assert_contains "$out" "install one, or name it in NUTSHELL_BASH"
+    _sh_end
+}
+
+#[test]
+# A candidate that does not answer is given up on even where it takes no
+# notice of being asked to stop.
+it_gives_up_on_a_candidate_that_ignores_being_asked_to_stop() {
+    local old p good slow s out t0
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"; slow="$(_sh_impostor "trap '' TERM; sleep 40 & echo \$! > \"\$0.pid\"; wait")"
+    s="$(_sh_script 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
+    t0=$SECONDS
+    out="$(env -u NUTSHELL_BASH PATH="$p" NUT_SHELL_PROBE_S=1 NUT_SHELL_PLACES="$slow $good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
+    assert_eq "$out" "${BASH_VERSINFO[0]}"
+    (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "the probe waited $(( SECONDS - t0 ))s on a candidate that takes no notice of TERM"
+    _sh_reap "$slow"
+    _sh_end
+}
 #[test]
 # A `NUTSHELL_BASH` that lacks the features is not run in a loop: the run ends
 # in the same one line.

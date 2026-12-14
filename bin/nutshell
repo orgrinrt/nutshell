@@ -44,7 +44,7 @@ case "${BASH_VERSION:-}" in
             _nut_link="$(readlink "$_nut_self")"
             case "$_nut_link" in /*) _nut_self="$_nut_link" ;; *) _nut_self="$(dirname "$_nut_self")/$_nut_link" ;; esac
         done
-        _nut_lib="$(cd "$(dirname "$_nut_self")/.." && pwd)/lib/shell.sh"
+        _nut_lib="$(CDPATH= cd "$(dirname "$_nut_self")/.." && pwd)/lib/shell.sh"
         # shellcheck source=../lib/shell.sh
         . "$_nut_lib" || { printf 'nutshell: cannot load %s\n' "$_nut_lib" >&2; exit 1; }
         nut_shell_ensure "$_nut_self" "$@" ;;
@@ -62,7 +62,7 @@ set -uo pipefail
 _resolve_path() {
     local path="$1" dir
     while [[ -L "$path" ]]; do
-        dir="$(cd "$(dirname "$path")" && pwd)"
+        dir="$(CDPATH= cd "$(dirname "$path")" && pwd)"
         path="$(readlink "$path")"
         [[ "$path" != /* ]] && path="$dir/$path"
     done
@@ -76,13 +76,13 @@ _resolve_path "${BASH_SOURCE[0]}"
 # `_nut_caller_dir` in `init` is the same test for every file `use` loads;
 # this one runs before `init` can be found.
 case "$_SELF" in
-    */./*|*/../*|*//*) _NUTSHELL_BIN_DIR="$(cd "$(dirname "$_SELF")" && pwd)" ;;
+    */./*|*/../*|*//*) _NUTSHELL_BIN_DIR="$(CDPATH= cd "$(dirname "$_SELF")" && pwd)" ;;
     /?*/*) _NUTSHELL_BIN_DIR="${_SELF%/*}" ;;
-    *) _NUTSHELL_BIN_DIR="$(cd "$(dirname "$_SELF")" && pwd)" ;;
+    *) _NUTSHELL_BIN_DIR="$(CDPATH= cd "$(dirname "$_SELF")" && pwd)" ;;
 esac
 case "$_NUTSHELL_BIN_DIR" in
     /?*/*) _NUTSHELL_HOME="${_NUTSHELL_BIN_DIR%/*}" ;;
-    *) _NUTSHELL_HOME="$(cd "${_NUTSHELL_BIN_DIR}/.." && pwd)" ;;
+    *) _NUTSHELL_HOME="$(CDPATH= cd "${_NUTSHELL_BIN_DIR}/.." && pwd)" ;;
 esac
 
 # shellcheck source=/dev/null

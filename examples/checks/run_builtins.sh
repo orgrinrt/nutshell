@@ -20,7 +20,7 @@
 set -uo pipefail
 
 # Get our script directory for finding sibling check scripts
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Bootstrap nutshell (this is an entry point script)
 . "${SCRIPT_DIR}/../../init"

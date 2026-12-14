@@ -568,8 +568,8 @@ it_asks_for_no_password_to_uninstall_with_no_system() {
     _user_dirs() { printf '%s\n' "$d"; }
     priv_run() { asked="$1"; return 0; }
 
-    out="$(_uninstall 0 2>&1; printf '\n%s' "$asked")"
-    assert_eq "${out##*$'\n'}" "" "it asked for a password: ${out##*$'\n'}"
+    out="$(_uninstall 0 2>&1; printf '\n|%s' "$asked")"
+    assert_eq "${out##*$'\n'}" "|" "it asked for a password"
     out="${out%$'\n'*}"; out="${out%$'\n'}"
     assert_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "1" "one line: [$out]"
     assert_contains "$out" "${d}/nutshell"
@@ -577,7 +577,7 @@ it_asks_for_no_password_to_uninstall_with_no_system() {
     assert_ok test -L "${d}/nutshell"
 
     # the control: without the flag the same link is asked for
-    out="$(_uninstall 1 2>&1; printf '\n%s' "$asked")"
+    out="$(_uninstall 1 2>&1; printf '\n|%s' "$asked")"
     assert_contains "${out##*$'\n'}" "${d}/nutshell"
 
     unset -f sudo _user_dirs priv_run rm

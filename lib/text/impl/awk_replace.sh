@@ -21,6 +21,7 @@ _text_replace_awk_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local awk_path="${_TOOL_PATH_awk:-awk}"
     local mktemp_path="${_TOOL_PATH_mktemp:-mktemp}"

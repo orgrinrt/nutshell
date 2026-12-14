@@ -21,6 +21,7 @@ _text_replace_perl_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local perl_path="${_TOOL_PATH_perl:-perl}"
     

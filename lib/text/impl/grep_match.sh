@@ -17,11 +17,12 @@ _text_grep_grep_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local grep_path="${_TOOL_PATH_grep:-grep}"
     
     # Use -E for extended regex by default
-    "$grep_path" -E "$pattern" "$file" 2>/dev/null || true
+    "$grep_path" -E -e "$pattern" "$file" 2>/dev/null || true
 }
 
 # Implementation function for text_contains (internal)
@@ -31,11 +32,12 @@ _text_contains_grep_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local grep_path="${_TOOL_PATH_grep:-grep}"
     
     # -q for quiet mode; just return exit status
-    "$grep_path" -qE "$pattern" "$file" 2>/dev/null
+    "$grep_path" -qE -e "$pattern" "$file" 2>/dev/null
 }
 
 # Implementation function for text_count_matches (internal)
@@ -45,11 +47,12 @@ _text_count_matches_grep_impl() {
     
     [ -z "$pattern" ] && { echo "0"; return 1; }
     [ ! -f "$file" ] && { echo "0"; return 1; }
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local grep_path="${_TOOL_PATH_grep:-grep}"
     
     # -c counts matching lines
-    "$grep_path" -cE "$pattern" "$file" 2>/dev/null || echo "0"
+    "$grep_path" -cE -e "$pattern" "$file" 2>/dev/null || echo "0"
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it

@@ -441,7 +441,7 @@ text_between() {
     if deps_has "sed"; then
         "${_TOOL_PATH_sed}" -n "/${start}/,/${end}/p" "$file" | "${_TOOL_PATH_sed}" '1d;$d'
     elif deps_has "awk"; then
-        "${_TOOL_PATH_awk}" "/${start}/,/${end}/" "$file" | "${_TOOL_PATH_awk}" 'NR>1 { print prev } { prev=$0 }'
+        "${_TOOL_PATH_awk}" "/${start}/,/${end}/" "$file" | "${_TOOL_PATH_awk}" 'NR>2 { print prev } { prev=$0 }'
     elif deps_has "perl"; then
         "${_TOOL_PATH_perl}" -ne "print if /${start}/../${end}/" "$file" | "${_TOOL_PATH_perl}" -ne 'print unless $. == 1 || eof'
     else

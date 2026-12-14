@@ -102,4 +102,28 @@ it_answers_in_this_shell_and_leaves_its_locale_as_it_was() {
     unset LC_ALL
     assert_fails is_utf8 "$(printf 'caf\351')"
     assert_eq "${LC_ALL-unset}" "unset"
+    assert_eq "$(compgen -v _u8_ | tr '\n' ' ')" "" "names left in this shell"
+}
+
+#[test]
+# The answer costs time in proportion to the length. 30 000 bytes of ASCII with
+# one character past it, and a long run of three-byte characters, are each a
+# fixed number of passes over the value, well under a second's work in any of
+# these shells; 20 seconds a call is the bound. A cost that grows with the
+# square of the length, or faster, takes minutes here.
+it_answers_a_long_value_in_time_that_grows_with_its_length() {
+    local sh t0 got
+    while IFS= read -r sh; do
+        t0=$SECONDS
+        got="$(PATH="" "$sh" -c '. "$1"
+            v=aaaaaaaaaa; v="$v$v$v$v$v$v$v$v$v$v"; v="$v$v$v$v$v$v$v$v$v$v"; v="$v$v$v$v$v$v$v$v$v$v"
+            v="$v$v$v"
+            is_utf8 "$v$(printf "\303\251")"; a=$?
+            is_utf8 "$v$(printf "\303")"; b=$?
+            w=$(printf "\342\202\254"); w="$w$w$w$w$w$w$w$w$w$w"; w="$w$w$w$w$w$w$w$w$w$w"; w="$w$w$w$w$w$w$w$w$w$w"
+            is_utf8 "$w"; c=$?
+            printf "%s%s%s %s" "$a" "$b" "$c" "${#v}"' x "$_U8_ROOT/lib/validate/utf8.sh" 2>&1)"
+        assert_eq "$got" "010 30000" "under $sh"
+        (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "under $sh: took $(( SECONDS - t0 ))s"
+    done < <(_u8_shells)
 }

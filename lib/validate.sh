@@ -23,7 +23,7 @@ _NUTSHELL_VALIDATE_SH=1
 # Declared, not sourced by path. A hand-rolled `source` loads the module and
 # hides it from the module-contract check, which reads `use` lines, so the
 # dependency was real and unrecorded at once.
-use log deps
+use log deps super::validate::utf8
 
 # -----------------------------------------------------------------------------
 # Variable checks

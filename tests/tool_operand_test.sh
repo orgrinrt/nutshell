@@ -33,19 +33,25 @@ _to_lines() {
     assert_eq "$(head -n 1 "./$n")" "zero" "$at text_prepend"
 }
 
-# The matching and replacing operations, under whatever was picked.
+# The matching and replacing operations, under whatever was picked. A match
+# needs `grep` or `perl`, and counting within matches `grep`; where those are
+# hidden only the replacing is asked.
 _to_matches() {
     local n="$1" at="$2"
     printf 'one\na-b\nthree\n' > "$n"
-    assert_eq "$(text_grep '-b' "$n" 2>&1)" "a-b" "$at text_grep"
-    assert_ok text_contains '-b' "$n"
-    assert_eq "$(text_count_matches '-b' "$n" 2>&1)" "1" "$at text_count_matches"
+    if deps_has grep || deps_has perl; then
+        assert_eq "$(text_grep '-b' "$n" 2>&1)" "a-b" "$at text_grep"
+        assert_ok text_contains '-b' "$n"
+        assert_eq "$(text_count_matches '-b' "$n" 2>&1)" "1" "$at text_count_matches"
+        assert_eq "$(text_extract_transform '-b' b c "$n" 2>&1)" "a-c" "$at text_extract_transform"
+    fi
+    if deps_has grep; then
+        assert_eq "$(text_count_in_matches a '-b' "$n" 2>&1)" "1" "$at text_count_in_matches"
+    fi
     text_replace one 1 "$n" </dev/null >/dev/null 2>&1
     assert_eq "$(head -n 1 "./$n")" "1" "$at text_replace"
     text_filtered_replace three three 3 "$n" </dev/null >/dev/null 2>&1
     assert_eq "$(tail -n 1 "./$n")" "3" "$at text_filtered_replace"
-    assert_eq "$(text_extract_transform '-b' b c "$n" 2>&1)" "a-c" "$at text_extract_transform"
-    assert_eq "$(text_count_in_matches a '-b' "$n" 2>&1)" "1" "$at text_count_in_matches"
 }
 
 #[test]

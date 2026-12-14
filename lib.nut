@@ -96,4 +96,5 @@ toml::write              lib/toml/write.sh
 toml::find               lib/toml/find.sh
 toml::comment            lib/toml/comment.sh
 validate                 lib/validate.sh
+validate::utf8           lib/validate/utf8.sh        internal
 xdg                      lib/xdg.sh

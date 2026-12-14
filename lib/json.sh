@@ -429,7 +429,8 @@ json_read() {
 
     [ ! -f "$file" ] && { echo "File not found: $file" >&2; return 1; }
 
-    cat "$file"
+    # From a redirect, so no name is read as an option or as standard input.
+    cat < "$file"
 }
 
 #[pub]

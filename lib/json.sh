@@ -86,14 +86,20 @@ _NUTSHELL_JSON_SH=1
 # rather than copied; the reader in bash is the floor. Both need bash, so a
 # shell without it reads through a tool. `deps`, the backends, `json::build`
 # and `json::query` are `use`d where they are first needed.
-if [ -n "${BASH_VERSION:-}" ]; then
+#
+# "Bash" here is a bash the reader runs on, 4.3 or newer for its namerefs and
+# `declare -g`, the versions `nut_shell_full` takes: a bash 3 sets
+# `BASH_VERSION` as well, and loading the reader there failed on every line.
+_JSON_IN_BASH=1
+case "${BASH_VERSION:-}" in ""|[0-3].*|4.[0-2]|4.[0-2].*) _JSON_IN_BASH="" ;; esac
+if [ -n "$_JSON_IN_BASH" ]; then
     use super::toml::impl::bash_path super::json::impl::bash
 fi
 
 # What joins the segments of a path on their way to a backend.
 # A capture under a POSIX shell and the quoting bash has under bash, as in
 # `json::build`.
-if [ -n "${BASH_VERSION:-}" ]; then
+if [ -n "${BASH_VERSION:-}" ]; then  # any bash: $'...' quoting
     eval "_JSON_US=\$'\\037'"
 else
     _JSON_US="$(printf '\037.')"; _JSON_US="${_JSON_US%.}"

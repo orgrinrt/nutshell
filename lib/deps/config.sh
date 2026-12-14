@@ -151,7 +151,7 @@ _deps_may_pin() {
     if [ "${_DEPS_TXT_OF:-}" != "$1" ]; then
         _DEPS_TXT=""
         [ -r "$1" ] || return 0
-        if [ -n "${BASH_VERSION:-}" ]; then
+        if [ -n "${BASH_VERSION:-}" ]; then  # any bash: read -d ''
             IFS= read -r -d '' _DEPS_TXT < "$1" || true
         else
             while IFS= read -r _l || [ -n "$_l" ]; do _DEPS_TXT="${_DEPS_TXT}${_l}

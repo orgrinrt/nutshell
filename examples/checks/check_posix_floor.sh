@@ -217,6 +217,20 @@ _posix_bashisms() {
         2>/dev/null | sed -e 's/^\([0-9]*\):[[:space:]]*/\1: /' | head -6
 }
 
+# `BASH_VERSION` being set used as the gate for code, one line each: `<line>: <text>`.
+#
+# Set says the shell is bash, and any bash: a bash 3 sets it too. Taken for
+# "bash 4" it lets a bash 3 into code it refuses, and on a current bash nothing
+# shows it, since no test there runs an old one. `lib/key.sh` did exactly that
+# and gave a bash 3 a wrong key for every name. So the bare test is refused, in
+# `[`, `[[` and `test` with `-n` or `-z`. A gate that needs only what every bash
+# has says so on its own line, `any bash:` and what it needs; a gate on a newer
+# bash goes through the version, as `lib/shell.sh` has it.
+_bash_version_gates() {
+    grep -nE '(\[\[?|(^|[[:space:];&|])test)[[:space:]]+-[nz][[:space:]]+"?\$\{?BASH_VERSION([:}"]|[[:space:]]|$)' "$1" 2>/dev/null \
+        | grep -v 'any bash:' | sed -e 's/^\([0-9]*\):[[:space:]]*/\1: /'
+}
+
 test_posix_floor() {
     log_header "POSIX floor"
 
@@ -284,6 +298,20 @@ test_posix_floor() {
         log_test_warn "${rel} - parses, but $(printf '%s' "$hits" | head -1)"
     done <<< "$files"
 
+    # A third pass, over every file whether it parses or not, and a gate rather
+    # than a report: a bare `BASH_VERSION` gate is a defect wherever it sits.
+    local -a gates=()
+    while IFS= read -r file; do
+        [[ -z "$file" || ! -f "$file" ]] && continue
+        rel="${file#$REPO_ROOT/}"
+        _is_exempt "$rel" && continue
+        while IFS= read -r hits; do
+            [[ -n "$hits" ]] || continue
+            gates+=("${rel}:${hits}")
+            log_fail "${rel}:${hits} - BASH_VERSION set is any bash; gate on the version, or mark the line \`any bash:\`"
+        done < <(_bash_version_gates "$file")
+    done <<< "$files"
+
     echo ""
     log_info "${unreadable} of $(( total - exempt - gated )) cannot be read by ${sh}"
     [[ "$unrunnable" -gt 0 ]] && log_info "${unrunnable} more parse but use something ${sh} cannot run"
@@ -294,6 +322,12 @@ test_posix_floor() {
     TESTS_PASSED=$(( total - exempt - gated - unreadable ))
     TESTS_WARNED=$unreadable
     WARNED_TESTS=("${bad[@]}")
+    if (( ${#gates[@]} )); then
+        TESTS_FAILED=${#gates[@]}
+        FAILED_TESTS=("${gates[@]}")
+        printf '  %s bare BASH_VERSION gate(s)\n' "${#gates[@]}" >&2
+        return 1
+    fi
 
     # A budget, when one is configured. Without one this reports and never
     # blocks, which is right while the number is still large: a gate that

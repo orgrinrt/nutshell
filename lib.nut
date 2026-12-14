@@ -68,6 +68,7 @@ priv                     lib/priv.sh
 #[feature(bash)]
 prompt                   lib/prompt.sh
 srcfile                  lib/srcfile.sh
+shell                    lib/shell.sh
 #[shell(bash4)]
 #[feature(bash)]
 string                   lib/string.sh

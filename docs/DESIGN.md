@@ -58,10 +58,13 @@ Tools: what is on the machine
                 asked for, so deps.sh itself still loads under a POSIX shell
 
 Core: may use the two above
-  validate.sh - Input validation (uses log, deps)
+  validate.sh - Input validation (uses log, deps; validate/utf8.sh, which uses
+                nothing, says whether a value is UTF-8)
   array.sh    - Array operations (uses list)
   fs.sh       - Filesystem primitives (uses deps; fs/impl/ per stat variant)
-  text.sh     - Text file processing (uses deps; text/impl/ per tool)
+  text.sh     - Text file processing (uses deps, fs; text/impl/ per tool, each
+                of which uses fs)
+  priv.sh     - Elevation, and handing a file back (uses log, deps, fs)
   toml.sh     - TOML reading (uses key; deps on its first pick of a reader,
                 validate for `toml_is_true`). taplo or
                 mikefarah yq where deps finds one, else the bash reader in
@@ -69,7 +72,7 @@ Core: may use the two above
                 reader's tree between processes, under the user's cache
                 directory and only where nobody else can write it;
                 toml/write.sh edits in place, rows of an array of tables
-                included, toml/json.sh converts to JSON with toml/emit.sh,
+                included (uses string, fs), toml/json.sh converts to JSON with toml/emit.sh,
                 and a file of 4 KB or more by toml/large.sh: the JSON kept
                 for its text, or taplo's own JSON where taplo is the
                 reader, else the bash reader. toml/find.sh names

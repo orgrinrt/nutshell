@@ -191,17 +191,17 @@ it_refuses_a_script_that_names_no_modules() {
 # modules a module pulls in is its own business and changes.
 it_walks_every_module_named_to_use() {
     local one two both
-    one="$("$_LOWER" "$_WORK" --use text --list 2>/dev/null | wc -l)"
+    one="$("$_LOWER" "$_WORK" --use validate --list 2>/dev/null | wc -l)"
     two="$("$_LOWER" "$_WORK" --use fs --list 2>/dev/null | wc -l)"
-    both="$("$_LOWER" "$_WORK" --use text,fs --list 2>/dev/null | wc -l)"
+    both="$("$_LOWER" "$_WORK" --use validate,fs --list 2>/dev/null | wc -l)"
 
     # Each alone has to reach something at all. One module returning the
     # one-line "loads no modules" error is exactly the bug, and it counts as 1.
     assert_ok test "$one" -gt 1
     assert_ok test "$two" -gt 1
 
-    # Together they reach more than either alone. With the last one dropped,
-    # `text,fs` equalled `text` exactly.
+    # Together they reach more than either alone, two that neither loads the
+    # other. With the last one dropped, the pair equalled its first exactly.
     assert_ok test "$both" -gt "$one"
     assert_ok test "$both" -gt "$two"
 }

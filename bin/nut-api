@@ -65,7 +65,7 @@ _api_main() {
     case "$source" in
         "")   root="$_NUTSHELL_ROOT"; title="nutshell" ;;
         path)
-            root="$(cd "$arg" 2>/dev/null && pwd)" || { echo "api: no such directory: ${arg}" >&2; return 1; }
+            root="$(CDPATH= cd "$arg" 2>/dev/null && pwd)" || { echo "api: no such directory: ${arg}" >&2; return 1; }
             title="${root##*/}" ;;
         lib)
             # The manifest nearest the working directory, which is where the

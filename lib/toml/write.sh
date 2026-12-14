@@ -19,7 +19,7 @@ _NUTSHELL_TOML_WRITE_SH=1
 # `str_replace` with an out-name, for the escaping below. This file carried its
 # own copy of that loop, as did `json.sh` and `extern.sh`; one of the three then
 # diverged and shipped an injection hole that the other two did not have.
-use string super::toml super::toml::impl::bash_path
+use string fs super::toml super::toml::impl::bash_path
 
 # The control characters a basic string escapes, as themselves.
 _TW_NL=$'\n'
@@ -124,12 +124,13 @@ _tw_deny() {
 # Renamed into place, so a reader never sees a half-written file and a crash
 # partway leaves the original intact.
 _tw_out() {
-    local tmp
-    tmp="$(mktemp "$1.XXXXXX")" || return 1
+    local tmp _fso dest
+    fs_operand "$1"; dest="$_fso"
+    tmp="$(mktemp "$dest.XXXXXX")" || return 1
     if (( ${#_tw_lines[@]} )); then
         printf '%s\n' "${_tw_lines[@]}" > "$tmp" || { rm -f "$tmp"; return 1; }
     fi
-    mv -f "$tmp" "$1" || { rm -f "$tmp"; return 1; }
+    mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
 }
 
 # _tw_edit <first> <last> [line] -> `_tw_lines` with lines <first> to <last>

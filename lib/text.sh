@@ -32,7 +32,7 @@ _NUTSHELL_TEXT_SH=1
 # Declared, not sourced by path. A hand-rolled `source` loads the module and
 # hides it from the module-contract check, which reads `use` lines, so the
 # dependency was real and unrecorded at once.
-use deps
+use deps fs
 
 # The three variables that were here computed a path to the implementation
 # directory from `BASH_SOURCE`, and nothing read the one at the end of the
@@ -76,6 +76,7 @@ deps_on_reset _text_reset
 text_line_count() {
     local file="${1:-}"
     [ ! -f "$file" ] && { echo "0"; return 1; }
+    local _fso; fs_operand "$file"; file="$_fso"
     wc -l < "$file" | tr -d ' '
 }
 
@@ -85,6 +86,7 @@ text_line_count() {
 text_word_count() {
     local file="${1:-}"
     [ ! -f "$file" ] && { echo "0"; return 1; }
+    local _fso; fs_operand "$file"; file="$_fso"
     wc -w < "$file" | tr -d ' '
 }
 
@@ -95,6 +97,7 @@ text_head() {
     local file="${1:-}"
     local n="${2:-10}"
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     head -n "$n" "$file"
 }
 
@@ -105,6 +108,7 @@ text_tail() {
     local file="${1:-}"
     local n="${2:-10}"
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     tail -n "$n" "$file"
 }
 
@@ -115,6 +119,7 @@ text_line() {
     local file="${1:-}"
     local num="${2:-1}"
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     # Use sed if available, otherwise awk
     if deps_has "sed"; then
@@ -143,6 +148,7 @@ text_lines() {
     local start="${2:-1}"
     local end="${3:-}"
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     if deps_has "sed"; then
         if [ -n "$end" ]; then
@@ -337,9 +343,10 @@ text_extract_transform() {
             local file="${4:-}"
             
             [ ! -f "$file" ] && return 1
+            local _fso; fs_operand "$file"; file="$_fso"
             
             if deps_has "grep" && deps_has "sed"; then
-                "${_TOOL_PATH_grep}" -E "$pattern" "$file" 2>/dev/null | \
+                "${_TOOL_PATH_grep}" -E -e "$pattern" "$file" 2>/dev/null | \
                     "${_TOOL_PATH_sed}" "s/${search}/${replace}/g"
             elif deps_has "perl"; then
                 "${_TOOL_PATH_perl}" -ne "print if /${pattern}/" "$file" | \
@@ -371,10 +378,11 @@ text_count_in_matches() {
             local file="${3:-}"
             
             [ ! -f "$file" ] && { echo "0"; return 1; }
+            local _fso; fs_operand "$file"; file="$_fso"
             
             if deps_has "grep"; then
-                "${_TOOL_PATH_grep}" -E "$filter" "$file" 2>/dev/null | \
-                    "${_TOOL_PATH_grep}" -c "$count_pattern" 2>/dev/null || echo "0"
+                "${_TOOL_PATH_grep}" -E -e "$filter" "$file" 2>/dev/null | \
+                    "${_TOOL_PATH_grep}" -c -e "$count_pattern" 2>/dev/null || echo "0"
             else
                 echo "0"
                 return 1
@@ -406,6 +414,7 @@ text_prepend() {
     local line="${1:-}"
     local file="${2:-}"
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     local temp
     if deps_has "mktemp"; then
@@ -427,11 +436,12 @@ text_between() {
     local start="${2:-}"
     local end="${3:-}"
     { [ ! -f "$file" ] || [ -z "$start" ] || [ -z "$end" ]; } && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     if deps_has "sed"; then
         "${_TOOL_PATH_sed}" -n "/${start}/,/${end}/p" "$file" | "${_TOOL_PATH_sed}" '1d;$d'
     elif deps_has "awk"; then
-        "${_TOOL_PATH_awk}" "/${start}/,/${end}/" "$file" | "${_TOOL_PATH_awk}" 'NR>1 { print prev } { prev=$0 }'
+        "${_TOOL_PATH_awk}" "/${start}/,/${end}/" "$file" | "${_TOOL_PATH_awk}" 'NR>2 { print prev } { prev=$0 }'
     elif deps_has "perl"; then
         "${_TOOL_PATH_perl}" -ne "print if /${start}/../${end}/" "$file" | "${_TOOL_PATH_perl}" -ne 'print unless $. == 1 || eof'
     else
@@ -445,6 +455,7 @@ text_between() {
 text_remove_blank() {
     local file="${1:-}"
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     if deps_has "grep"; then
         "${_TOOL_PATH_grep}" -v '^[[:space:]]*$' "$file" || true
@@ -468,6 +479,7 @@ text_remove_blank() {
 text_remove_comments() {
     local file="${1:-}"
     [ ! -f "$file" ] && return 1
+    local _fso; fs_operand "$file"; file="$_fso"
     
     if deps_has "grep"; then
         "${_TOOL_PATH_grep}" -v '^[[:space:]]*#' "$file" | "${_TOOL_PATH_grep}" -v '^[[:space:]]*$' || true

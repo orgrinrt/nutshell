@@ -154,7 +154,7 @@ it_skips_the_sbin_directories() {
     assert_ok _system_link
     assert_fails test -e "${sb}/nutshell"
     assert_ok    test -L "${b}/nutshell"
-    unset -f sudo; rm -rf "$sb" "$b"
+    unset -f sudo; rm -rf "${sb%/sbin}" "$b"
 }
 
 #[test]
@@ -222,7 +222,7 @@ it_removes_the_system_link_from_wherever_sudo_says_it_is() {
     # the install had just put there, and the uninstall reported success.
     local d; d="$(mktemp -d)"
     sudo() { printf 'secure_path: %s\n' "$d"; }
-    _user_dirs() { printf '%s\n' "$(mktemp -d)"; }
+    _user_dirs() { printf '%s\n' "${d}.none"; }
 
     assert_ok _system_link
     assert_ok test -L "${d}/nutshell"
@@ -256,7 +256,7 @@ it_leaves_a_real_file_alone_when_uninstalling() {
     local d; d="$(mktemp -d)"
     printf 'somebody else\n' > "${d}/nutshell"
     sudo() { printf 'secure_path: %s\n' "$d"; }
-    _user_dirs() { printf '%s\n' "$(mktemp -d)"; }
+    _user_dirs() { printf '%s\n' "${d}.none"; }
 
     assert_ok _uninstall
     assert_eq "$(cat "${d}/nutshell")" "somebody else"
@@ -276,7 +276,7 @@ it_leaves_a_symlink_that_points_somewhere_else_alone() {
     : > "${other}/somebody-elses-thing"
     ln -sfn "${other}/somebody-elses-thing" "${d}/nutshell"
     sudo() { printf 'secure_path: %s\n' "$d"; }
-    _user_dirs() { printf '%s\n' "$(mktemp -d)"; }
+    _user_dirs() { printf '%s\n' "${d}.none"; }
 
     local out; out="$(_uninstall 2>&1)"
     assert_ok test -L "${d}/nutshell"
@@ -303,7 +303,7 @@ it_leaves_a_distributions_own_nutshell_link_alone() {
     : > "${distro}/bin/nutshell"
     ln -sfn "${distro}/bin/nutshell" "${d}/nutshell"
     sudo() { printf 'secure_path: %s\n' "$d"; }
-    _user_dirs() { printf '%s\n' "$(mktemp -d)"; }
+    _user_dirs() { printf '%s\n' "${d}.none"; }
 
     local out; out="$(_uninstall 2>&1)"
     assert_ok test -L "${d}/nutshell"
@@ -323,7 +323,7 @@ it_leaves_a_second_checkouts_link_alone() {
     : > "${twin}/bin/nutshell"
     ln -sfn "${twin}/bin/nutshell" "${d}/nutshell"
     sudo() { printf 'secure_path: %s\n' "$d"; }
-    _user_dirs() { printf '%s\n' "$(mktemp -d)"; }
+    _user_dirs() { printf '%s\n' "${d}.none"; }
 
     _uninstall > /dev/null 2>&1
     assert_ok test -L "${d}/nutshell"
@@ -349,7 +349,7 @@ it_says_so_rather_than_reporting_success_when_the_user_link_will_not_come_out() 
     # root writes through a 555 directory, so the refusal is planted as well:
     # the link has to stay whoever runs the suite.
     rm() { [[ "$*" == *"${d}/nutshell"* ]] && return 1; command rm "$@"; }
-    sudo() { printf 'secure_path: %s\n' "$(mktemp -d)"; }
+    sudo() { printf 'secure_path: %s\n' "${d}.none"; }
     _user_dirs() { printf '%s\n' "$d"; }
     # elevation refused, which is the case where the link genuinely stays
     priv_run() { return 1; }
@@ -376,7 +376,7 @@ it_says_the_same_when_the_system_link_will_not_come_out() {
     # the link has to stay whoever runs the suite.
     rm() { [[ "$*" == *"${d}/nutshell"* ]] && return 1; command rm "$@"; }
     sudo() { printf 'secure_path: %s\n' "$d"; }
-    _user_dirs() { printf '%s\n' "$(mktemp -d)"; }
+    _user_dirs() { printf '%s\n' "${d}.none"; }
     priv_run() { return 1; }
 
     local out; out="$(_uninstall 2>&1)"
@@ -548,5 +548,55 @@ it_refuses_a_directory_beside_uninstall_and_a_second_directory() {
     err="$(cd "$d" && HOME="$d" _main "$d/a" "$d/b" 2>&1 >/dev/null; printf '\n%s' "$?")"
     assert_eq "${err##*$'\n'}" "2" "two directories: $err"
     assert_eq "$(ls -A "$d")" "" "it linked something given two directories"
+    rm -rf "$d"
+}
+
+# --- no password prompt with --no-system --------------------------------------
+
+#[test]
+it_asks_for_no_password_to_uninstall_with_no_system() {
+    # `--no-system` promises no password prompt, and a link of ours in a
+    # directory only root can write, `/usr/local/bin` on a stock macOS, is one
+    # the user list holds. It is left, and one line says so and how to take it.
+    local d asked="" out
+    d="$(mktemp -d)"
+    ln -sfn "$TARGET" "${d}/nutshell"
+    chmod 555 "$d"
+    # root writes through a 555 directory, so the refusal is planted as well
+    rm() { [[ "$*" == *"${d}/nutshell"* ]] && return 1; command rm "$@"; }
+    sudo() { printf 'secure_path: %s\n' "${d}.none"; }
+    _user_dirs() { printf '%s\n' "$d"; }
+    priv_run() { asked="$1"; return 0; }
+
+    out="$(_uninstall 0 2>&1; printf '\n|%s' "$asked")"
+    assert_eq "${out##*$'\n'}" "|" "it asked for a password"
+    out="${out%$'\n'*}"; out="${out%$'\n'}"
+    assert_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "1" "one line: [$out]"
+    assert_contains "$out" "${d}/nutshell"
+    assert_contains "$out" "./install --uninstall"
+    assert_ok test -L "${d}/nutshell"
+
+    # the control: without the flag the same link is asked for
+    out="$(_uninstall 1 2>&1; printf '\n|%s' "$asked")"
+    assert_contains "${out##*$'\n'}" "${d}/nutshell"
+
+    unset -f sudo _user_dirs priv_run rm
+    chmod 755 "$d"; rm -rf "$d"
+}
+
+#[test]
+it_asks_for_no_password_to_install_with_no_system_and_says_a_failed_link_in_one_line() {
+    # The user link is never elevated: a directory it cannot be made in gets one
+    # line with the reason, and nothing is asked of root.
+    local d asked="" err rc
+    d="$(mktemp -d)"
+    ln() { [[ "$*" == *"${d}/nutshell"* ]] && { printf 'ln: %s: Permission denied\n' "${d}/nutshell" >&2; return 1; }; command ln "$@"; }
+    priv_run() { asked="$1"; return 0; }
+    err="$(_main "$d" --no-system 2>&1 >/dev/null; printf '\n%s|%s' "$?" "$asked")"
+    unset -f ln priv_run
+    assert_eq "${err##*$'\n'}" "1|" "rc and what was asked of root"
+    err="${err%$'\n'*}"; err="${err%$'\n'}"
+    assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1" "one line: [$err]"
+    assert_contains "$err" "Permission denied"
     rm -rf "$d"
 }

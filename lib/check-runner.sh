@@ -25,8 +25,8 @@ set -uo pipefail
 # BOOTSTRAP - Find ourselves and load nutshell core
 # =============================================================================
 
-_CHECK_RUNNER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-NUTSHELL_ROOT="${NUTSHELL_ROOT:-$(cd "$_CHECK_RUNNER_DIR/.." && pwd)}"
+_CHECK_RUNNER_DIR="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NUTSHELL_ROOT="${NUTSHELL_ROOT:-$(CDPATH= cd "$_CHECK_RUNNER_DIR/.." && pwd)}"
 
 # The canonical defaults file - this is the ONLY source of defaults
 NUTSHELL_DEFAULTS_FILE="${NUTSHELL_ROOT}/examples/configs/empty.nut.toml"
@@ -271,7 +271,7 @@ _find_config_file() {
 _walk_to_marker() {
     local dir="${1:-}" left="${2:-}"
     [[ -d "$dir" ]] || return 1
-    dir="$(cd "$dir" && pwd)" || return 1
+    dir="$(CDPATH= cd "$dir" && pwd)" || return 1
     [[ "$left" =~ ^[0-9]+$ ]] || left=""
 
     while [[ -n "$dir" && "$dir" != "/" ]]; do
@@ -304,7 +304,7 @@ _find_repo_root() {
     # What the caller named. A config file states which repository it is the
     # config for, and its directory is that repository.
     if [[ -n "${NUTSHELL_CONFIG:-}" ]] && [[ -f "$NUTSHELL_CONFIG" ]]; then
-        root="$(cd "$(dirname "$NUTSHELL_CONFIG")" && pwd)" && {
+        root="$(CDPATH= cd "$(dirname "$NUTSHELL_CONFIG")" && pwd)" && {
             printf '%s' "$root"; return 0
         }
     fi
@@ -660,12 +660,12 @@ has_annotation() {
     # a project naming its own marker still works and no metacharacter in it is
     # read as one.
     local line_num
-    line_num=$(grep -n "^[[:space:]]*${func_name}[[:space:]]*()[[:space:]]*{" "$file" 2>/dev/null | head -1 | cut -d: -f1)
+    line_num=$(grep -n "^[[:space:]]*${func_name}[[:space:]]*()[[:space:]]*{" < "$file" 2>/dev/null | head -1 | cut -d: -f1)
     [[ -z "$line_num" || "$line_num" -lt 1 ]] && return 1
 
     local start_line=$((line_num - 10))
     [[ $start_line -lt 1 ]] && start_line=1
-    sed -n "${start_line},${line_num}p" "$file" 2>/dev/null \
+    sed -n "${start_line},${line_num}p" < "$file" 2>/dev/null \
         | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
         | grep -qxF -- "$annotation"
 }
@@ -698,7 +698,7 @@ has_trivial_wrapper_exemption() {
 # Usage: extract_functions "file" -> prints function names, one per line
 extract_functions() {
     local file="$1"
-    grep -E '^\s*(function\s+)?[a-zA-Z_][a-zA-Z0-9_]*\s*\(\s*\)\s*\{?' "$file" 2>/dev/null | \
+    grep -E '^\s*(function\s+)?[a-zA-Z_][a-zA-Z0-9_]*\s*\(\s*\)\s*\{?' < "$file" 2>/dev/null | \
         awk '{
             gsub(/^[[:space:]]*(function[[:space:]]+)?/, "")
             gsub(/[[:space:]]*\(.*/, "")
@@ -712,7 +712,7 @@ extract_functions() {
 # Usage: count_code_lines "file" -> prints number
 count_code_lines() {
     local file="$1"
-    grep -v '^\s*$' "$file" 2>/dev/null | \
+    grep -v '^\s*$' < "$file" 2>/dev/null | \
         grep -v '^\s*#' | \
         wc -l | \
         tr -d ' '

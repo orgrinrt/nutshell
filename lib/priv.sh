@@ -37,7 +37,7 @@
 [ -n "${_NUTSHELL_PRIV_SH:-}" ] && return 0
 _NUTSHELL_PRIV_SH=1
 
-use log deps
+use log deps fs
 
 # Who this actually is, worked out once and before anything elevates.
 #
@@ -337,9 +337,10 @@ priv_return() {
     local u; u="$(priv_user)"
     { [ -n "$u" ] && [ "$u" != "root" ]; } || return 0
     priv_is_root || return 0
-    local p
+    local p _fso
     for p in "$@"; do
         [ -e "$p" ] || continue
-        chown -R "$u" "$p" 2>/dev/null || true
+        fs_operand "$p"
+        chown -R "$u" "$_fso" 2>/dev/null || true
     done
 }

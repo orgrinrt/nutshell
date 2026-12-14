@@ -40,7 +40,7 @@ use bench deps
 
 BENCH_REPEATS="${1:-${BENCH_REPEATS:-3}}"
 SIZES="${2:-4 1000 4000}"
-ROOT="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
+ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 
 _TJ_TMP="$(mktemp -d "${TMPDIR:-/tmp}/nut-tomljson.XXXXXX")"
 trap '[[ -n "${_TJ_TMP:-}" ]] && rm -rf "$_TJ_TMP"' EXIT

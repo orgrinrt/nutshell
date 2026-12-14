@@ -37,7 +37,7 @@
 # none. Under a shell that does not say where this file is, the line alone.
 _nutshell_refuse_old_bash() {
     _nut_init="${BASH_SOURCE:-}"
-    if [ -n "$_nut_init" ] && . "$(cd "$(dirname "$_nut_init")" && pwd)/lib/shell.sh" 2>/dev/null; then
+    if [ -n "$_nut_init" ] && . "$(CDPATH= cd "$(dirname "$_nut_init")" && pwd)/lib/shell.sh" 2>/dev/null; then
         if nut_shell_find; then
             printf 'nutshell needs bash %s or newer and this is %s; one is at %s: run this under it\n' \
                 "$NUT_SHELL_FLOOR" "${BASH_VERSION:+bash }${BASH_VERSION:-not bash}" "$_nut_shell" >&2
@@ -89,7 +89,7 @@ _nut_caller_dir() {
         /*/./*|/*/../*|*/.|*/..|*//*|/./*|/../*) ;;
         /*) [[ -d "$_ncd" ]] || _ncd=""; return 0 ;;
     esac
-    _ncd="$(cd "${1%/*}" 2>/dev/null && pwd)" || _ncd=""
+    _ncd="$(CDPATH= cd "${1%/*}" 2>/dev/null && pwd)" || _ncd=""
 }
 
 # Find our own directory (absolute path)
@@ -999,7 +999,7 @@ _nut_realpath_to() {
         /*) _nut_phys_dir "$d" && phys="$_npd" ;;
     esac
     if [[ -z "$phys" ]]; then
-        phys="$(cd -P "$d" 2>/dev/null && pwd)" || phys=""
+        phys="$(CDPATH= cd -P "$d" 2>/dev/null && pwd)" || phys=""
     fi
     if [[ -n "$phys" ]]; then
         # And the leaf, if that is a link too.
@@ -1132,7 +1132,7 @@ nut_file() {
     # path that looks like a right one. Silence is the defect, not the path.
     [[ -z "$src" ]] && { echo "nut_file: no calling file" >&2; return 1; }
     if [[ "$src" == */* ]]; then
-        dir="$(cd "${src%/*}" 2>/dev/null && pwd)" || dir=""
+        dir="$(CDPATH= cd "${src%/*}" 2>/dev/null && pwd)" || dir=""
     else
         dir="$PWD"
     fi
@@ -1153,7 +1153,7 @@ nut_dir() {
     local src="${BASH_SOURCE[1]:-}" dir
     [[ -z "$src" ]] && { echo "nut_dir: no calling file" >&2; return 1; }
     if [[ "$src" == */* ]]; then
-        dir="$(cd "${src%/*}" 2>/dev/null && pwd)" || dir=""
+        dir="$(CDPATH= cd "${src%/*}" 2>/dev/null && pwd)" || dir=""
     else
         dir="$PWD"
     fi

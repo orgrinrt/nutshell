@@ -111,7 +111,7 @@ _lib_nut_modules_of() {
 
 _render() {
     local name rel
-    printf '# lib.nut - the modules %s provides.\n' "$(basename "$(cd "$ROOT" && pwd)")"
+    printf '# lib.nut - the modules %s provides.\n' "$(basename "$(CDPATH= cd "$ROOT" && pwd)")"
     printf '#\n'
     printf '# One module per line: the name a `use` writes, then the file.\n'
     printf '# Read before any module is loaded, so it stays a format that needs\n'

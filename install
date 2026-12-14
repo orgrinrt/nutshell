@@ -193,7 +193,10 @@ _ours() {
     [[ "$t" == "$TARGET" ]]
 }
 
-# Take our link back out of every directory on stdin, one per line.
+# Take our link back out of every directory on stdin, one per line. Root is
+# asked only where the first argument is 1, the default. With 0, which is
+# `--no-system`, a link only root can take out is left, in one line that says
+# how to take it.
 #
 # The `-w` and `priv_run` split the install's own link has. Without it a
 # root-owned directory on the list, and `/usr/local/bin` is one on a stock
@@ -205,7 +208,7 @@ _ours() {
 # reaches one of them, which is how the `-w` split came to be in the user half
 # and missing from the system half in the first place.
 _unlink_from() {
-    local dir link
+    local may_elevate="${1:-1}" dir link
     while IFS= read -r dir; do
         [[ -n "$dir" ]] || continue
         link="${dir}/nutshell"
@@ -216,6 +219,8 @@ _unlink_from() {
         # a read-only mount, and that refusal was reported as nothing at all.
         if [[ -w "$dir" ]] && rm -f "$link" 2>/dev/null; then
             log_success "removed ${link}"
+        elif [[ "$may_elevate" -ne 1 ]]; then
+            log_warn "left ${link}: taking it out needs root, which --no-system does not ask for; ./install --uninstall takes it"
         elif priv_run "remove ${link}" rm -f "$link"; then
             log_success "removed ${link}"
         else
@@ -225,7 +230,7 @@ _unlink_from() {
 }
 
 _uninstall() {
-    _unlink_from < <(_user_dirs)
+    _unlink_from "${1:-1}" < <(_user_dirs)
     # `--no-system` here too: the PATH link only, and no password prompt.
     [[ "${1:-1}" -eq 1 ]] || return 0
 
@@ -332,7 +337,10 @@ _main() {
         return 1
     fi
 
-    ln -sfn "$TARGET" "$link" || { log_error "could not link ${link}"; return 1; }
+    # One line with the reason, and root is never asked: the user link is made
+    # where the user can write, or not at all.
+    local ln_err
+    ln_err="$(ln -sfn "$TARGET" "$link" 2>&1)" || { log_error "could not link ${link}: ${ln_err}"; return 1; }
     log_success "nutshell ${NUTSHELL_VERSION} linked at ${link}"
 
     if [[ "$on_path" -eq 1 ]]; then

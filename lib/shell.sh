@@ -81,9 +81,11 @@ nut_shell_ok() {
 # newline, and a timer beside it that stops the candidate when the time is up.
 # The timer counts whole seconds, one `sleep 1` at a time, so when it is
 # stopped once the candidate has answered, what it leaves running ends within
-# the second. A plain `sleep` takes whole seconds only, and macOS has no
-# `timeout`. The timer is stopped before the newline is written: once the
-# reader has its line, a write here may end this side on a closed pipe.
+# the second. A candidate still there a second after TERM is sent KILL, which
+# it cannot take no notice of. A plain `sleep` takes whole seconds only, and
+# macOS has no `timeout`. The timer is stopped before the newline is
+# written: once the reader has its line, a write here may end this side on a
+# closed pipe.
 _nut_shell_ask() {
     "$1" -c "$_NUT_SHELL_PROBE" </dev/null 2>/dev/null &
     _nsa_p=$!
@@ -94,7 +96,9 @@ _nut_shell_ask() {
             sleep 1
             _nsa_i=$((_nsa_i + 1))
         done
-        kill "$_nsa_p" 2>/dev/null
+        kill "$_nsa_p" 2>/dev/null || exit 0
+        sleep 1
+        kill -s KILL "$_nsa_p" 2>/dev/null
     ) >/dev/null 2>&1 </dev/null &
     _nsa_w=$!
     wait "$_nsa_p" 2>/dev/null

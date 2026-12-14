@@ -39,8 +39,9 @@ _text_contains_perl_impl() {
     
     local perl_path="${_TOOL_PATH_perl:-perl}"
     
-    # Exit 0 on first match, 1 if no match
-    "$perl_path" -ne "exit 0 if /${pattern}/; END { exit 1 }" "$file" 2>/dev/null
+    # 0 on the first match, 1 with none. An `exit` runs the `END` blocks, so an
+    # `END { exit 1 }` beside an `exit 0` answered 1 for every file.
+    "$perl_path" -ne "if (/${pattern}/) { \$f = 1; last } END { exit(\$f ? 0 : 1) }" "$file" 2>/dev/null
 }
 
 # Implementation function for text_count_matches (internal)

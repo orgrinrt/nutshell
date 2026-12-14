@@ -349,6 +349,32 @@ it_gives_up_on_a_hung_candidate_with_a_child_where_no_temporary_file_can_be_made
     (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "no mktemp on PATH: waited $(( SECONDS - t0 ))s on the child of a candidate that never answers"
     _sh_end
 }
+
+#[test]
+# A library's own suite, started through `#!/usr/bin/env nutshell` with the old
+# shell first on PATH, runs under the bash that is found, assertions and all.
+it_runs_a_library_suite_under_a_found_bash_when_started_under_an_old_one() {
+    local old p good lib out rc
+    old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
+    _sh_begin
+    p="$(_sh_path)"; good="$(_sh_place "$BASH")"
+    lib="$(_sh_dir)/lib"; mkdir -p "$lib/tests"
+    printf '%s\n' '#!/usr/bin/env nutshell' 'use test' \
+        'test_run "${BASH_SOURCE[0]%/*}/tests/floor_test.sh"' 'test_summary' > "$lib/test"
+    chmod +x "$lib/test"
+    printf '%s\n' '#[test]' 'it_runs_on_a_full_bash() {' \
+        '    declare -A m=([k]=v); local -n r=m' \
+        '    assert_eq "${r[k]}" "v"' '}' > "$lib/tests/floor_test.sh"
+    out="$(cd "$lib" && env -u NUTSHELL_BASH -u NUTSHELL_ROOT -u TEST_FILTER PATH="$p" NUT_SHELL_PLACES="$good" ./test 2>&1)"; rc=$?
+    assert_eq "$rc" "0" "$out"
+    assert_contains "$out" "1 passed"
+    # And with no such bash anywhere, the one line, before any test runs.
+    out="$(cd "$lib" && env -u NUTSHELL_BASH -u NUTSHELL_ROOT PATH="$p" NUT_SHELL_PLACES= ./test 2>&1)"; rc=$?
+    assert_eq "$rc" "1"
+    assert_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "1" "one line: [$out]"
+    assert_contains "$out" "install one, or name it in NUTSHELL_BASH"
+    _sh_end
+}
 #[test]
 # A `NUTSHELL_BASH` that lacks the features is not run in a loop: the run ends
 # in the same one line.

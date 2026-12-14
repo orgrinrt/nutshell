@@ -25,8 +25,8 @@ set -uo pipefail
 # BOOTSTRAP - Find ourselves and load nutshell core
 # =============================================================================
 
-_CHECK_RUNNER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-NUTSHELL_ROOT="${NUTSHELL_ROOT:-$(cd "$_CHECK_RUNNER_DIR/.." && pwd)}"
+_CHECK_RUNNER_DIR="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NUTSHELL_ROOT="${NUTSHELL_ROOT:-$(CDPATH= cd "$_CHECK_RUNNER_DIR/.." && pwd)}"
 
 # The canonical defaults file - this is the ONLY source of defaults
 NUTSHELL_DEFAULTS_FILE="${NUTSHELL_ROOT}/examples/configs/empty.nut.toml"
@@ -271,7 +271,7 @@ _find_config_file() {
 _walk_to_marker() {
     local dir="${1:-}" left="${2:-}"
     [[ -d "$dir" ]] || return 1
-    dir="$(cd "$dir" && pwd)" || return 1
+    dir="$(CDPATH= cd "$dir" && pwd)" || return 1
     [[ "$left" =~ ^[0-9]+$ ]] || left=""
 
     while [[ -n "$dir" && "$dir" != "/" ]]; do
@@ -304,7 +304,7 @@ _find_repo_root() {
     # What the caller named. A config file states which repository it is the
     # config for, and its directory is that repository.
     if [[ -n "${NUTSHELL_CONFIG:-}" ]] && [[ -f "$NUTSHELL_CONFIG" ]]; then
-        root="$(cd "$(dirname "$NUTSHELL_CONFIG")" && pwd)" && {
+        root="$(CDPATH= cd "$(dirname "$NUTSHELL_CONFIG")" && pwd)" && {
             printf '%s' "$root"; return 0
         }
     fi

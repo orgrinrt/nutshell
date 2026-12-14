@@ -150,11 +150,11 @@ nutshell_find() {
             local target; target="$(readlink "$bin")"
             case "$target" in
                 /*) bin="$target" ;;
-                *)  bin="$(cd "$(dirname "$bin")" && pwd)/${target}" ;;
+                *)  bin="$(CDPATH= cd "$(dirname "$bin")" && pwd)/${target}" ;;
             esac
             seen=$(( seen + 1 ))
         done
-        if cand="$(_nutshell_root_of "$(cd "$(dirname "$bin")/.." && pwd)/init")"; then
+        if cand="$(_nutshell_root_of "$(CDPATH= cd "$(dirname "$bin")/.." && pwd)/init")"; then
             if _nutshell_satisfies "$cand" "$want"; then
                 NUTSHELL_INIT="$cand"; NUTSHELL_FROM="installed"
                 return 0

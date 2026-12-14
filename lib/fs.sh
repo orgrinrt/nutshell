@@ -193,15 +193,16 @@ fs_realpath() {
     local path="${1:-}"
     [ -z "$path" ] && return 1
     # `cd` takes a leading `-` as an option, and a lone `-` as the last directory
-    # it was in, `--` or not, so a relative name is spelt from `.` for it.
+    # it was in, `--` or not, so a relative name is spelt from `.` for it. Each
+    # `cd` here sets `CDPATH` empty, so a relative name is never looked up in it.
     local p="$path"
     case "$p" in -*) p="./$p" ;; esac
 
     if [ -d "$p" ]; then
-        (cd "$p" && pwd -P)
+        (CDPATH= cd "$p" && pwd -P)
     elif [ -f "$p" ]; then
         local dir base
-        dir="$(cd "$(dirname -- "$p")" && pwd -P)"
+        dir="$(CDPATH= cd "$(dirname -- "$p")" && pwd -P)"
         base="$(basename -- "$p")"
         echo "${dir}/${base}"
     else
@@ -210,7 +211,7 @@ fs_realpath() {
         dir="$(dirname -- "$p")"
         base="$(basename -- "$p")"
         if [ -d "$dir" ]; then
-            echo "$(cd "$dir" && pwd -P)/${base}"
+            echo "$(CDPATH= cd "$dir" && pwd -P)/${base}"
         else
             echo "$path"
         fi

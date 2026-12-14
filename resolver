@@ -218,6 +218,9 @@ _nut_resolve() {
         validate)
             { printf '%s' "$_nr_root/lib/validate.sh"; return 0; }
             ;;
+        validate::utf8)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'validate::utf8' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/validate/utf8.sh"; return 0; }
+            ;;
         xdg)
             { printf '%s' "$_nr_root/lib/xdg.sh"; return 0; }
             ;;

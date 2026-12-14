@@ -37,7 +37,7 @@ use bench
 ENTRIES="${1:-400}"
 LOOKUPS="${2:-200}"
 
-ROOT="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
+ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 POSIXFILE="$ROOT/lib/map.sh"
 BASHFILE="$ROOT/lib/map.bash.sh"
 

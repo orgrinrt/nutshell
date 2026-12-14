@@ -21,7 +21,8 @@ extern     extern_declared extern_forget extern_lock_write extern_locked \
 fs         fs_basename fs_basename_no_ext fs_cp fs_dirname fs_error fs_exists \
            fs_extension fs_is_dir fs_is_executable fs_is_file fs_is_link \
            fs_is_nonempty fs_is_readable fs_is_writable fs_mkdir fs_mtime \
-           fs_mv fs_ready fs_realpath fs_rm fs_size fs_temp_dir fs_temp_file
+           fs_mv fs_operand fs_ready fs_realpath fs_rm fs_size fs_temp_dir \
+           fs_temp_file
 inuse      inuse_held_by_other inuse_hold inuse_hold_session inuse_holders \
            inuse_mutate inuse_release inuse_wait
 log        log_close log_debug log_error log_failed log_fatal log_flat \
@@ -40,7 +41,7 @@ toml       toml_array toml_get toml_get_or toml_has toml_has_section \
 validate   ensure_command ensure_dir ensure_file ensure_set ensure_value \
            has_command is_boolean is_email is_empty is_falsy is_hostname \
            is_integer is_ip is_ipv4 is_ipv6 is_non_negative_integer is_port \
-           is_positive_integer is_set is_truthy is_url require_command \
+           is_positive_integer is_set is_truthy is_url is_utf8 require_command \
            require_dir require_file require_set require_value
 xdg        xdg_app_cache xdg_app_cache_subdir xdg_app_config \
            xdg_app_config_subdir xdg_app_data xdg_app_data_subdir \

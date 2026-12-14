@@ -128,3 +128,20 @@ it_takes_a_commit_or_ref_that_begins_with_a_dash_as_no_option() {
     assert_eq "$(_extern_ref_commit "$m" "--all" 2>&1 | wc -l | tr -d ' ')" "1" "a ref read as an option"
     cd "$here"; rm -rf "$d"
 }
+
+#[test]
+# A ref no shallow clone can take by name, a commit, is checked out after a
+# whole clone, and one that begins with `-` is refused with the clone taken away.
+it_fetches_at_a_commit_and_refuses_a_ref_that_begins_with_a_dash() {
+    local d here="$PWD" sha
+    d="$(_to_dir)"; cd "$d" || return 1
+    git init --quiet r
+    git -C r -c user.email=t@example.com -c user.name=t commit --quiet --allow-empty -m one
+    sha="$(git -C r rev-parse HEAD)"
+    git -C r -c user.email=t@example.com -c user.name=t commit --quiet --allow-empty -m two
+    _extern_fetch x "file://$d/r" "$sha" "$d/at" >/dev/null 2>&1
+    assert_eq "$(git -C "$d/at" rev-parse HEAD 2>&1)" "$sha"
+    assert_fails _extern_fetch x "file://$d/r" "--orphan=y" "$d/dash"
+    assert_fails test -e "$d/dash"
+    cd "$here"; rm -rf "$d"
+}

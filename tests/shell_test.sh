@@ -230,7 +230,7 @@ it_asks_the_candidates_where_no_temporary_file_can_be_made() {
 
 #[test]
 # With no `rm` on PATH the candidates are asked all the same, and nothing is
-# said about it. The answer file cannot be taken away without one, and stays.
+# said about it, and the probe leaves no file behind for want of one.
 it_asks_the_candidates_with_no_rm_and_says_nothing_of_it() {
     local old p good s out t
     old="$(_sh_old)"; [[ -n "$old" ]] || { skip "no shell without the features here"; return 0; }
@@ -240,6 +240,7 @@ it_asks_the_candidates_with_no_rm_and_says_nothing_of_it() {
     t="$(_sh_dir)/tmp"; mkdir -p "$t"
     out="$(env -u NUTSHELL_BASH PATH="$p" TMPDIR="$t" NUT_SHELL_PLACES="$good" "$old" "$_SH_ROOT/bin/nutshell" "$s" 2>&1)"
     assert_eq "$out" "${BASH_VERSINFO[0]}"
+    assert_eq "$(ls -A "$t")" "" "files left in TMPDIR"
     _sh_end
 }
 

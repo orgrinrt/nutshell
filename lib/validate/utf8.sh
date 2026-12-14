@@ -7,10 +7,19 @@
 #
 # POSIX, and read by `validate`, so `is_utf8` is there under bash 5, under bash
 # 3 and under a POSIX shell alike. It runs no tool: the value's bytes are read
-# by the shell itself, in the C locale for as long as it reads them, and each
-# byte is placed by matching it against a set of the bytes it may be, so past
-# the first question, which makes the sets, there is no fork either. A shell
-# variable holds no NUL, so neither does the value.
+# by the shell itself, in the C locale for as long as it reads them.
+#
+# No byte is taken off the front of the value one at a time, since each such
+# step copies what is left, and a match against a long piece of the value costs
+# more again. The value is cut by field splitting instead, which is one pass:
+# split at the lead bytes of one kind, every field after the first has to begin
+# with the continuation bytes that kind of lead needs and no more. Seven kinds,
+# a pass for each, a pass to find a byte no sequence may hold, and a pass to
+# count the continuation bytes, which have to be exactly as many as the leads
+# took. The cost grows with the length of the value.
+#
+# The sets of bytes each kind is made of are made at the first question and
+# kept in `_U8_*`; nothing else is left set.
 # =============================================================================
 
 [ -n "${_NUTSHELL_VALIDATE_UTF8_SH:-}" ] && return 0
@@ -25,13 +34,14 @@ _u8_bytes() {
     done
     # shellcheck disable=SC2059
     printf "$_u8b_f"
+    unset _u8b_i _u8b_f
 }
 
-# The sets, made at the first question and kept. Each is a set of bytes for a
-# bracket expression, read in the C locale only.
+# The sets, made at the first question and kept, each for a bracket expression
+# or for `IFS`, read in the C locale only.
 _u8_sets() {
-    [ -z "${_U8_HI:-}" ] || return 0
-    _U8_80BF="$(_u8_bytes 0200 0277)"
+    [ -z "${_U8_C:-}" ] || return 0
+    _U8_C="$(_u8_bytes 0200 0277)"
     _U8_809F="$(_u8_bytes 0200 0237)"
     _U8_808F="$(_u8_bytes 0200 0217)"
     _U8_A0BF="$(_u8_bytes 0240 0277)"
@@ -43,8 +53,39 @@ _u8_sets() {
     _U8_F0="$(_u8_bytes 0360 0360)"
     _U8_F1F3="$(_u8_bytes 0361 0363)"
     _U8_F4="$(_u8_bytes 0364 0364)"
+    _U8_BAD="$(_u8_bytes 0300 0301)$(_u8_bytes 0365 0377)"
     _U8_HI="$(_u8_bytes 0200 0377)"
-    _U8_Q="????????????????????????????????????????????????????????????????"
+}
+
+# One kind of lead: the value split at its leads, and every field after the
+# first begins with the continuation bytes it needs, the first of them from
+# the given set, and then with no continuation byte. Adds the continuation
+# bytes the leads took to `_u8_need`.
+# Usage: _u8_kind <leads> <first> <how many follow>
+_u8_kind() {
+    IFS="$1"
+    # shellcheck disable=SC2086
+    set -- $_u8_v
+    unset IFS
+    shift
+    _u8_need=$(( _u8_need + $# * _u8_n ))
+    for _u8_f in "$@"; do
+        case "$_u8_n" in
+            1) case "$_u8_f" in
+                   [$_u8_first]|[$_u8_first][!$_U8_C]*) ;;
+                   *) return 1 ;;
+               esac ;;
+            2) case "$_u8_f" in
+                   [$_u8_first][$_U8_C]|[$_u8_first][$_U8_C][!$_U8_C]*) ;;
+                   *) return 1 ;;
+               esac ;;
+            3) case "$_u8_f" in
+                   [$_u8_first][$_U8_C][$_U8_C]|[$_u8_first][$_U8_C][$_U8_C][!$_U8_C]*) ;;
+                   *) return 1 ;;
+               esac ;;
+        esac
+    done
+    return 0
 }
 
 #[pub]
@@ -53,64 +94,40 @@ _u8_sets() {
 # nothing cut short. The empty value and plain ASCII are.
 # Usage: is_utf8 "$value" -> 0 or 1
 is_utf8() {
-    _u8_s="${1-}" _u8_cur="" _u8_rc=0
     _u8_lc_set="${LC_ALL+x}" _u8_lc="${LC_ALL-}"
+    _u8_ifs_set="${IFS+x}" _u8_ifs="${IFS-}"
+    _u8_glob=""
+    case "$-" in *f*) _u8_glob=1 ;; esac
     LC_ALL=C
     _u8_sets
-    case "$_u8_s" in
-        *[$_U8_HI]*) ;;
-        *) _u8_s="" ;;
+    # A byte that ends the value, so a lead at its very end still has a field
+    # after it, empty of what it needs: a split drops a last empty field.
+    _u8_v="${1-}x" _u8_rc=0 _u8_need=0
+    case "$_u8_v" in
+        *[$_U8_HI]*)
+            set -f
+            case "$_u8_v" in *[$_U8_BAD]*) _u8_rc=1 ;; esac
+            [ "$_u8_rc" = 1 ] || { _u8_first="$_U8_C"    _u8_n=1; _u8_kind "$_U8_C2DF" || _u8_rc=1; }
+            [ "$_u8_rc" = 1 ] || { _u8_first="$_U8_A0BF" _u8_n=2; _u8_kind "$_U8_E0"   || _u8_rc=1; }
+            [ "$_u8_rc" = 1 ] || { _u8_first="$_U8_C"    _u8_n=2; _u8_kind "$_U8_E1EF" || _u8_rc=1; }
+            [ "$_u8_rc" = 1 ] || { _u8_first="$_U8_809F" _u8_n=2; _u8_kind "$_U8_ED"   || _u8_rc=1; }
+            [ "$_u8_rc" = 1 ] || { _u8_first="$_U8_90BF" _u8_n=3; _u8_kind "$_U8_F0"   || _u8_rc=1; }
+            [ "$_u8_rc" = 1 ] || { _u8_first="$_U8_C"    _u8_n=3; _u8_kind "$_U8_F1F3" || _u8_rc=1; }
+            [ "$_u8_rc" = 1 ] || { _u8_first="$_U8_808F" _u8_n=3; _u8_kind "$_U8_F4"   || _u8_rc=1; }
+            # Every continuation byte one a lead took, and none besides.
+            [ "$_u8_rc" = 1 ] || {
+                IFS="$_U8_C"
+                # shellcheck disable=SC2086
+                set -- $_u8_v
+                [ $(( $# - 1 )) = "$_u8_need" ] || _u8_rc=1
+            }
+            [ -n "$_u8_glob" ] || set +f
+            ;;
     esac
-    while :; do
-        # Past the ASCII before the next byte that is not.
-        _u8_r="${_u8_cur%%[$_U8_HI]*}"
-        _u8_cur="${_u8_cur#"$_u8_r"}"
-        if [ -z "$_u8_cur" ]; then
-            [ -n "$_u8_s" ] || break
-            _u8_fill
-            continue
-        fi
-        _u8_take
-        # How many bytes follow the lead, and the set the first of them is in:
-        # it is narrower after E0, ED, F0 and F4, which is where an overlong
-        # form, a surrogate and a code point past the last one are told apart.
-        case "$_u8_c" in
-            [$_U8_C2DF]) _u8_n=1 _u8_set="$_U8_80BF" ;;
-            [$_U8_E0])   _u8_n=2 _u8_set="$_U8_A0BF" ;;
-            [$_U8_ED])   _u8_n=2 _u8_set="$_U8_809F" ;;
-            [$_U8_E1EF]) _u8_n=2 _u8_set="$_U8_80BF" ;;
-            [$_U8_F0])   _u8_n=3 _u8_set="$_U8_90BF" ;;
-            [$_U8_F1F3]) _u8_n=3 _u8_set="$_U8_80BF" ;;
-            [$_U8_F4])   _u8_n=3 _u8_set="$_U8_808F" ;;
-            *) _u8_rc=1; break ;;
-        esac
-        while [ "$_u8_n" -gt 0 ]; do
-            _u8_take
-            case "$_u8_c" in
-                [$_u8_set]) ;;
-                *) _u8_rc=1; break 2 ;;
-            esac
-            _u8_set="$_U8_80BF" _u8_n=$(( _u8_n - 1 ))
-        done
-    done
+    if [ -n "$_u8_ifs_set" ]; then IFS="$_u8_ifs"; else unset IFS; fi
     if [ -n "$_u8_lc_set" ]; then LC_ALL="$_u8_lc"; else unset LC_ALL; fi
-    return "$_u8_rc"
-}
-
-# The next piece of the value into `_u8_cur`, at most as long as `_U8_Q`. The
-# bytes are taken from a short piece, since taking one from the front of the
-# whole value costs the whole value each time.
-_u8_fill() {
-    _u8_r="${_u8_s#$_U8_Q}"
-    if [ "${#_u8_r}" = "${#_u8_s}" ]; then
-        _u8_cur="$_u8_cur$_u8_s" _u8_s=""
-    else
-        _u8_cur="$_u8_cur${_u8_s%"$_u8_r"}" _u8_s="$_u8_r"
-    fi
-}
-
-# The next byte into `_u8_c`, empty where the value has ended.
-_u8_take() {
-    [ -n "$_u8_cur" ] || [ -z "$_u8_s" ] || _u8_fill
-    _u8_r="${_u8_cur#?}"; _u8_c="${_u8_cur%"$_u8_r"}"; _u8_cur="$_u8_r"
+    set -- "$_u8_rc"
+    unset _u8_lc_set _u8_lc _u8_ifs_set _u8_ifs _u8_glob _u8_v _u8_rc _u8_need \
+        _u8_first _u8_n _u8_f
+    return "$1"
 }

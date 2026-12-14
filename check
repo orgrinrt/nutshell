@@ -18,11 +18,16 @@
 #
 # =============================================================================
 
+# Under a bash the library cannot run on, this moves to one that can, as the
+# interpreter moves a script (`lib/shell.sh`); POSIX up to here.
+case "$0" in */*) _nut_here="${0%/*}" ;; *) _nut_here=. ;; esac
+. "$_nut_here/lib/shell.sh" && nut_shell_ensure "$0" "$@"
+
 set -uo pipefail
 
 # Bootstrap nutshell (this is an entry point script)
 #
-# `|| exit 1`, because `init` refuses to load on a bash older than 4 and its
+# `|| exit 1`, because `init` refuses to load on a bash older than 4.3 and its
 # `return` returns to whoever sourced it: it cannot stop them. Unchecked, this
 # printed the refusal, ran its whole body with no modules loaded, found no
 # checks to run, and reported PASSED. On macOS, under `/bin/bash`, which is the

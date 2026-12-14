@@ -143,7 +143,7 @@ fs_mkdir() {
     local path="${1:-}"
     [ -z "$path" ] && return 1
     [ -d "$path" ] && return 0
-    mkdir -p "$path"
+    mkdir -p -- "$path"
 }
 
 # -----------------------------------------------------------------------------
@@ -157,7 +157,7 @@ fs_rm() {
     local path="${1:-}"
     [ -z "$path" ] && return 1
     [ ! -e "$path" ] && return 0
-    rm -rf "$path"
+    rm -rf -- "$path"
 }
 
 #[pub]
@@ -168,7 +168,7 @@ fs_cp() {
     local dst="${2:-}"
     { [ -z "$src" ] || [ -z "$dst" ]; } && return 1
     [ ! -e "$src" ] && return 1
-    cp -r "$src" "$dst"
+    cp -R -- "$src" "$dst"
 }
 
 #[pub]
@@ -179,7 +179,7 @@ fs_mv() {
     local dst="${2:-}"
     { [ -z "$src" ] || [ -z "$dst" ]; } && return 1
     [ ! -e "$src" ] && return 1
-    mv "$src" "$dst"
+    mv -- "$src" "$dst"
 }
 
 # -----------------------------------------------------------------------------
@@ -192,19 +192,23 @@ fs_mv() {
 fs_realpath() {
     local path="${1:-}"
     [ -z "$path" ] && return 1
-    
-    if [ -d "$path" ]; then
-        (cd "$path" && pwd -P)
-    elif [ -f "$path" ]; then
+    # `cd` takes a leading `-` as an option, and a lone `-` as the last directory
+    # it was in, `--` or not, so a relative name is spelt from `.` for it.
+    local p="$path"
+    case "$p" in -*) p="./$p" ;; esac
+
+    if [ -d "$p" ]; then
+        (cd "$p" && pwd -P)
+    elif [ -f "$p" ]; then
         local dir base
-        dir="$(cd "$(dirname "$path")" && pwd -P)"
-        base="$(basename "$path")"
+        dir="$(cd "$(dirname -- "$p")" && pwd -P)"
+        base="$(basename -- "$p")"
         echo "${dir}/${base}"
     else
         # Path doesn't exist - resolve what we can
         local dir base
-        dir="$(dirname "$path")"
-        base="$(basename "$path")"
+        dir="$(dirname -- "$p")"
+        base="$(basename -- "$p")"
         if [ -d "$dir" ]; then
             echo "$(cd "$dir" && pwd -P)/${base}"
         else
@@ -219,7 +223,7 @@ fs_realpath() {
 fs_dirname() {
     local path="${1:-}"
     [ -z "$path" ] && return 1
-    dirname "$path"
+    dirname -- "$path"
 }
 
 #[pub]
@@ -228,7 +232,7 @@ fs_dirname() {
 fs_basename() {
     local path="${1:-}"
     [ -z "$path" ] && return 1
-    basename "$path"
+    basename -- "$path"
 }
 
 #[pub]
@@ -237,7 +241,7 @@ fs_basename() {
 fs_extension() {
     local path="${1:-}"
     local base
-    base="$(basename "$path")"
+    base="$(basename -- "$path")"
     
     # No extension if no dot or starts with dot
     case "$base" in
@@ -259,7 +263,7 @@ fs_extension() {
 fs_basename_no_ext() {
     local path="${1:-}"
     local base
-    base="$(basename "$path")"
+    base="$(basename -- "$path")"
     
     # No extension to remove
     case "$base" in

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests for the bash floor.
 #
-# `init` uses `declare -A`, which bash 3 does not have, so it refuses to load
-# on anything below 4. macOS ships 3.2 at /bin/bash and this is a tool reached
+# `init` uses `declare -A`, and namerefs, which bash 3 does not have, so it refuses
+# to load on anything below 4.3. macOS ships 3.2 at /bin/bash and this is a tool reached
 # for when a machine is already broken, so the refusal has to be readable
 # rather than a syntax error two hundred lines further down.
 #
@@ -58,7 +58,8 @@ it_reads_its_own_guard_out_of_init() {
     # pass over a guard that is not there.
     local pat; pat="$(_guard_pattern)"
     assert_ne "$pat" ""
-    assert_contains "$pat" '3.*'
+    assert_contains "$pat" '[0-3].*'
+    assert_contains "$pat" '4.[0-2]'
 }
 
 #[test]
@@ -70,7 +71,7 @@ it_carries_the_same_floor_in_both_entry_points() {
 }
 
 #[test]
-it_refuses_every_bash_below_four_and_no_others() {
+it_refuses_every_bash_below_four_three_and_no_others() {
     local pat; pat="$(_guard_pattern)"
     local v want got
 
@@ -79,8 +80,9 @@ it_refuses_every_bash_below_four_and_no_others() {
     # by something that is not bash at all, and `10.0.0` is the row that says
     # `1.*` is a prefix of `1.` rather than of `1`.
     for v in '' 1.14.7 2.05b '3.2.57(1)-release' 3.0 4.0 '4.0.0-beta' \
-             '4.4.20(1)-release' 5.2.15 5.3 10.0.0 11.2.3; do
-        case "$v" in ''|1.*|2.*|3.*) want=refuse ;; *) want=allow ;; esac
+             '4.1' '4.2.53(1)-release' 4.2 '4.3.48(1)-release' 4.3 \
+             '4.4.20(1)-release' 5.2.15 5.3 10.0.0 11.2.3 40.0; do
+        case "$v" in ''|1.*|2.*|3.*|4.0*|4.1*|4.2*) want=refuse ;; *) want=allow ;; esac
 
         got=allow
         eval "case \"\$v\" in $pat) got=refuse ;; esac"
@@ -92,15 +94,14 @@ it_refuses_every_bash_below_four_and_no_others() {
 #[test]
 it_says_what_is_wrong_and_where_a_newer_one_comes_from() {
     # A refusal nobody can act on is a crash with better manners. The message
-    # has to carry the version it found and the reason macOS specifically hits
-    # this, because macOS is where it happens.
+    # has to carry the version it found and, in one line, what to do: where a
+    # bash that can run it is, or that there is none and how to name one.
     local out
     out="$(_as_bash3 '. "$1" 2>&1 >/dev/null' "$INIT")"
 
-    assert_contains "$out" "bash 4.0 or newer"
-    assert_contains "$out" "3.2.57"
-    assert_contains "$out" "macOS"
-    assert_contains "$out" "PATH"
+    assert_contains "$out" "bash 4.3 or newer"
+    assert_contains "$out" "bash 3.2.57"
+    assert_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "1" "one line: [$out]"
 }
 
 #[test]
@@ -116,6 +117,29 @@ it_loads_nothing_when_it_refuses() {
     ' "$INIT")"
 
     assert_eq "$out" "unset"
+}
+
+#[test]
+it_leaves_nothing_of_the_search_in_the_callers_shell() {
+    # The refusal looks for a bash to name with `lib/shell.sh`, sourced into the
+    # caller's shell. A refusal that leaves its functions and variables there
+    # leaves the caller holding a finder it never asked for. Every name the
+    # caller's shell holds after the refusal and did not hold before is listed.
+    local out
+    out="$(_as_bash3 '
+        _b="$(compgen -v; compgen -A function)"
+        . "$1" >/dev/null 2>&1
+        for _n in $(compgen -v; compgen -A function); do
+            case "$_n" in _|_b|_n|BASH_*|PIPESTATUS|FUNCNAME) continue ;; esac
+            case "
+$_b
+" in *"
+$_n
+"*) ;; *) printf "%s " "$_n" ;; esac
+        done
+        printf "done"
+    ' "$INIT")"
+    assert_eq "$out" "done"
 }
 
 #[test]
@@ -200,7 +224,7 @@ it_writes_the_refusal_where_a_terminal_will_show_it() {
     on_err="$(_as_bash3 '. "$1" 2>&1 >/dev/null' "$INIT")"
 
     assert_empty "$on_out"
-    assert_contains "$on_err" "bash 4.0 or newer"
+    assert_contains "$on_err" "bash 4.3 or newer"
 }
 
 # --- the manifest's gate form ------------------------------------------------

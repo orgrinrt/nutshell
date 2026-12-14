@@ -19,7 +19,7 @@ use string
 # which is the character being asked for. Under bash, the quoting bash has,
 # through `eval` so a POSIX shell never parses it: each capture is a fork, and
 # this file loads with `json`, before a script's first line.
-if [ -n "${BASH_VERSION:-}" ]; then
+if [ -n "${BASH_VERSION:-}" ]; then  # any bash: $'...' quoting
     eval "_JSON_NL=\$'\\n' _JSON_TAB=\$'\\t'"
 else
     _JSON_NL="$(printf '\n.')"; _JSON_NL="${_JSON_NL%.}"

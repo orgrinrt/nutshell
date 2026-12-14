@@ -113,8 +113,14 @@ _nut_hexs() {
 # POSIX shell never parses it and keeps the walk above, which gives the same
 # hex, so a key is the same whichever shell made it. A byte the table lacks
 # goes through `_nut_hex`, as above.
-if [ -n "${BASH_VERSION:-}" ]; then
-    eval '
+#
+# Taken by a bash that has `declare -g` and associative arrays, 4.2 or newer,
+# and not by any bash: a bash 3 sets `BASH_VERSION` too, refuses `declare -g`,
+# and then files every byte under one index of an indexed array, so each key it
+# made was wrong. An older bash keeps the walk above, as a POSIX shell does.
+case "${BASH_VERSION:-}" in
+    ""|[0-3].*|4.[01]|4.[01].*) ;;
+    *) eval '
     declare -gA _NUT_HEXT=()
     _nut_hexs() {
         local i n="${#1}" c
@@ -132,8 +138,8 @@ if [ -n "${BASH_VERSION:-}" ]; then
                 _nut_hex "$c"; _nhs+="$_nh"
             fi
         done
-    }'
-fi
+    }' ;;
+esac
 
 # One byte as two hex digits, without a fork.
 #

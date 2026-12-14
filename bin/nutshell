@@ -27,20 +27,31 @@
 # through the shebang or sourced `init` directly.
 # =============================================================================
 
-# The floor, before anything that needs it. `init` carries the same refusal,
-# and it is repeated here because this file is also an entry point: run under
-# bash 3 it would otherwise get as far as sourcing init before saying so, and
-# it used to get all the way to exit 0.
+# The floor, before anything that needs it. The shebang takes whatever bash
+# `env` finds first, and on macOS that is 3.2. Where the running shell is not a
+# bash the library can run on, `lib/shell.sh` finds one by asking each candidate
+# for the features and the run moves to it, or it says in one line that there
+# is none and exits 1. It used to refuse here and leave the finding to the
+# person, and before that it got all the way to exit 0.
 #
-# Spelled through `case` on the version string rather than `BASH_VERSINFO`,
-# so the block itself parses under any shell.
+# Everything up to the `esac` parses under any shell, since it runs before the
+# shell is known. The `case` is `nut_shell_full` written out, so a current bash
+# pays for no file read; the slow arm asks the module, which answers the same.
 case "${BASH_VERSION:-}" in
-    ""|1.*|2.*|3.*)
-        printf 'nutshell needs bash 4.0 or newer.\n' >&2
-        printf '  this is: %s\n' "${BASH_VERSION:-not bash at all}" >&2
-        printf '  macOS ships 3.2 at /bin/bash. Install a current one and put\n' >&2
-        printf '  it first on PATH, or run this under it directly.\n' >&2
-        exit 1 ;;
+    ""|[0-3].*|4.[0-2]|4.[0-2].*)
+        _nut_self="${BASH_SOURCE:-$0}"
+        while [ -L "$_nut_self" ]; do
+            _nut_link="$(readlink "$_nut_self")"
+            case "$_nut_link" in /*) _nut_self="$_nut_link" ;; *) _nut_self="$(dirname "$_nut_self")/$_nut_link" ;; esac
+        done
+        _nut_lib="$(cd "$(dirname "$_nut_self")/.." && pwd)/lib/shell.sh"
+        # shellcheck source=../lib/shell.sh
+        . "$_nut_lib" || { printf 'nutshell: cannot load %s\n' "$_nut_lib" >&2; exit 1; }
+        nut_shell_ensure "$_nut_self" "$@" ;;
+    *)
+        unset _NUT_SHELL_MOVED
+        [ -n "${NUTSHELL_BASH:-}" ] || NUTSHELL_BASH="$BASH"
+        export NUTSHELL_BASH ;;
 esac
 
 set -uo pipefail

@@ -22,7 +22,7 @@ _fs_size_perl_impl() {
     
     # perl stat returns list: (dev, ino, mode, nlink, uid, gid, rdev, size, ...)
     # Index 7 is size
-    "$perl_path" -e 'print((stat($ARGV[0]))[7])' "$path"
+    "$perl_path" -e 'print((stat($ARGV[0]))[7])' -- "$path"
 }
 
 # Implementation function for fs_mtime (internal)
@@ -34,7 +34,7 @@ _fs_mtime_perl_impl() {
     
     # perl stat returns list: (..., atime, mtime, ctime)
     # Index 9 is mtime
-    "$perl_path" -e 'print((stat($ARGV[0]))[9])' "$path"
+    "$perl_path" -e 'print((stat($ARGV[0]))[9])' -- "$path"
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it

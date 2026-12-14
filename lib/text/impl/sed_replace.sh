@@ -10,6 +10,9 @@
 # Can also be executed directly for standalone use/testing.
 # =============================================================================
 
+# Declared: the file operand is spelt by `fs_operand`.
+use fs
+
 # Implementation function (internal)
 _text_replace_sed_impl() {
     local pattern="${1:-}"

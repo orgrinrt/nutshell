@@ -13,6 +13,9 @@
 # or when perl is available but grep isn't (rare).
 # =============================================================================
 
+# Declared: the file operand is spelt by `fs_operand`.
+use fs
+
 # Implementation function for text_grep (internal)
 _text_grep_perl_impl() {
     local pattern="${1:-}"

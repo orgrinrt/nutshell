@@ -13,6 +13,9 @@
 # It requires writing to a temp file and moving it back.
 # =============================================================================
 
+# Declared: the file operand is spelt by `fs_operand`.
+use fs
+
 # Implementation function (internal)
 _text_replace_awk_impl() {
     local pattern="${1:-}"

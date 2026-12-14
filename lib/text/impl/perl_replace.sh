@@ -13,6 +13,9 @@
 # consistent behavior across platforms (unlike BSD vs GNU sed).
 # =============================================================================
 
+# Declared: the file operand is spelt by `fs_operand`.
+use fs
+
 # Implementation function (internal)
 _text_replace_perl_impl() {
     local pattern="${1:-}"

@@ -145,3 +145,21 @@ it_fetches_at_a_commit_and_refuses_a_ref_that_begins_with_a_dash() {
     assert_fails test -e "$d/dash"
     cd "$here"; rm -rf "$d"
 }
+
+#[test]
+# The readers of a whole file read a name that begins with `-`, and `-` itself,
+# as that file.
+it_reads_a_json_or_script_file_whose_name_begins_with_a_dash() {
+    use json check-runner
+    local d here="$PWD" n
+    d="$(_to_dir)"; cd "$d" || return 1
+    for n in -n -; do
+        printf '{"a":1}\n' > "$n"
+        assert_eq "$(json_read "$n" </dev/null 2>&1)" '{"a":1}' "[$n] json_read"
+        printf '#[pub]\nf() {\n    :\n}\n\n# c\n' > "$n"
+        assert_eq "$(extract_functions "$n" </dev/null 2>&1)" "f" "[$n] extract_functions"
+        assert_eq "$(count_code_lines "$n" </dev/null 2>&1)" "3" "[$n] count_code_lines"
+        assert_ok has_annotation "$n" f '#[pub]' </dev/null
+    done
+    cd "$here"; rm -rf "$d"
+}

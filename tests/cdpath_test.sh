@@ -45,18 +45,22 @@ it_finds_its_own_checkout_when_started_by_a_relative_path_under_cdpath() {
 }
 
 #[test]
-# Every `cd` the library and its entry points make reads no `CDPATH`. Each site
-# is a line of its own here, so the one that is not is named.
+# Every `cd` in the tree outside the tests reads no `CDPATH`: the library, its
+# entry points, the benches and the examples. Each line is read for every `cd`
+# in a command's place, a second one on the line too, and the line that has
+# one not spelt so is named.
 it_spells_every_cd_so_that_cdpath_is_not_read() {
-    local f line n=0
-    while IFS= read -r line; do
-        n=$((n + 1))
-        case "$line" in
-            *"CDPATH= cd "*) ;;
-            *) fail "reads CDPATH: $line" ;;
-        esac
-    done < <(cd "$_CP_ROOT" && grep -nE '(^|[;&|({ ]|\$\()cd ' \
-        $(find lib bin -type f) init install release test check bench resolver find-nutshell nutshell.sh \
-        | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#')
+    local f line rest n=0
+    local re='(^|[[:space:];&|({`])cd([[:space:]]|$)'
+    while IFS= read -r f; do
+        case "$f" in *.sh) ;; *) [[ -x "$f" ]] && head -n 1 "$f" | grep -q '^#!.*sh' || continue ;; esac
+        while IFS= read -r line; do
+            case "$line" in *cd*) ;; *) continue ;; esac
+            [[ "$line" =~ ^[[:space:]]*# ]] && continue
+            rest="${line//CDPATH= cd /}"
+            [[ "$line" =~ $re ]] && n=$((n + 1))
+            [[ "$rest" =~ $re ]] && fail "reads CDPATH: ${f#"$_CP_ROOT"/}: $line"
+        done < "$f"
+    done < <(find "$_CP_ROOT" -path "$_CP_ROOT/tests" -prune -o -path "$_CP_ROOT/.git" -prune -o -type f -print)
     assert_ne "$n" "0" "no cd found at all"
 }

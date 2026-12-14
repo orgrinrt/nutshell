@@ -24,6 +24,11 @@ _u8_ask() {
     PATH="" "$1" -c '. "$1" && is_utf8 "$2"; printf "%s" "$?"' x "$_U8_ROOT/lib/validate/utf8.sh" "$2" 2>&1
 }
 
+# Runs of `a` that put the next character across byte 64 and byte 128, so
+# a sequence lies over the edge of any piece of 64 bytes the value is read in.
+_U8_A61="$(printf "%61s" "")"; _U8_A61="${_U8_A61// /a}"
+_U8_A62="${_U8_A61}a" _U8_A63="${_U8_A61}aa" _U8_A127="${_U8_A63}${_U8_A63}a"
+
 # Each value as `printf` escapes, then the answer it is owed.
 _U8_CASES=(
     ''                          0 'empty'
@@ -61,6 +66,14 @@ _U8_CASES=(
     'a\303b'                    1 'a lead byte followed by ascii'
     '\342\202\254\342'          1 'cut short at the end of good ones'
     'caf\351'                   1 'latin-1'
+    "${_U8_A63}\\303\\251"            0 'two bytes over byte 64'
+    "${_U8_A62}\\342\\202\\254"       0 'three bytes over byte 64'
+    "${_U8_A61}\\360\\235\\204\\236"  0 'four bytes over byte 64'
+    "${_U8_A127}\\303\\251\\303\\251" 0 'two over byte 128'
+    "${_U8_A63}\\303b"                1 'a lead at byte 64 and ascii after it'
+    "${_U8_A62}\\342\\202b"           1 'three bytes cut after byte 64'
+    "${_U8_A61}\\360\\235\\204"       1 'four bytes cut at the end, past byte 64'
+    "${_U8_A62}\\303\\251\\251"      1 'a stray continuation byte after byte 64'
 )
 
 #[test]
@@ -78,11 +91,13 @@ it_answers_each_case_alike_under_every_shell() {
 
 #[test]
 it_answers_in_this_shell_and_leaves_its_locale_as_it_was() {
-    local v
+    local v loc
+    loc="$(locale -a 2>/dev/null | grep -i -m 1 -e 'utf-*8$')"
+    [[ -n "$loc" ]] || { skip "no UTF-8 locale in locale -a here"; return 0; }
     v="$(printf 'caf\303\251')"
-    LC_ALL=C.UTF-8
+    LC_ALL="$loc"
     assert_ok is_utf8 "$v"
-    assert_eq "$LC_ALL" "C.UTF-8"
+    assert_eq "$LC_ALL" "$loc"
     assert_eq "${#v}" "4" "the locale this shell reads characters in"
     unset LC_ALL
     assert_fails is_utf8 "$(printf 'caf\351')"

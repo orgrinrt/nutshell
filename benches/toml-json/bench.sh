@@ -45,34 +45,7 @@ ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 _TJ_TMP="$(mktemp -d "${TMPDIR:-/tmp}/nut-tomljson.XXXXXX")"
 trap '[[ -n "${_TJ_TMP:-}" ]] && rm -rf "$_TJ_TMP"' EXIT
 mkdir -p "$_TJ_TMP/cold"
-
-# _tj_gen <bytes> <file> -> a tracker-shaped file of at least that many bytes
-_tj_gen() {
-    local want="$1" file="$2" i=0 chunk="" key
-    local note='Commits 1a00511d and 42599414 on main carry the state file at 5814 and 249840 lines from the coordinator doubling sets; #2874 restored it and #2875 guards the set. Every clone fetches the blob, and removing it needs a history rewrite of main, which is op'"'"'s call.\n\nMoved from the kaski ticket registry (kind question). State at the move: waiting at 2026-10-31T16:34:50Z by coord, held by op.\nOptions: leave it; rewrite main to drop the blob; fold into the orphan data tree work\nRepos: clause-dev\nSubjects: workflow\nOp said, verbatim: \"file a ticket that is primarily mine, but it is something you have to carry\".'
-    while :; do
-        key="a_ticket_about_thing_number_${i}_in_the_workspace_lane"
-        chunk+="[[action]]"$'\n'
-        chunk+="key = \"${key}\""$'\n'
-        chunk+="what = \"a ticket about thing number ${i} in the workspace lane, with a long enough title\""$'\n'
-        chunk+='owner = "op"'$'\n'
-        chunk+='lane = "tickets-workspace"'$'\n'
-        chunk+="done_when = \"file..shared/tickets/closed/${key}\""$'\n'
-        (( i % 5 )) || chunk+="source = \"kaski@f1a2e3cc7f40:mock/registry/ticket/items/${key}.toml\""$'\n'
-        chunk+="note = \"entry ${i}: ${note}\""$'\n'
-        if (( i % 7 == 0 )); then
-            chunk+='detail = """'$'\n'
-            chunk+="The detail of ${i}, over several lines."$'\n'
-            chunk+='A second line, with a "quote" and a back\\slash folded \'$'\n'
-            chunk+='   into the one before it.'$'\n'
-            chunk+='"""'$'\n'
-        fi
-        chunk+=$'\n'
-        i=$(( i + 1 ))
-        (( ${#chunk} < want )) || break
-    done
-    printf '%s' "$chunk" > "$file"
-}
+. "$ROOT/benches/toml-json/shape.sh"
 
 
 # One start of `toml_to_json` over a file, as the answer's checksum.
@@ -142,7 +115,7 @@ _tj_case() {
 _tj_rc=0
 for _tj_kb in $SIZES; do
     _tj_file="$_TJ_TMP/${_tj_kb}kb.toml"
-    _tj_gen "$(( _tj_kb * 1000 ))" "$_tj_file"
+    bench_tracker_toml "$(( _tj_kb * 1000 ))" "$_tj_file"
     _tj_top=0 _tj_yq=$_TJ_HAS_YQ _tj_label="${_tj_kb} KB"
     (( _tj_kb >= 4000 )) && _tj_top=1
     (( _tj_kb > 1000 )) && _tj_yq=0

@@ -188,6 +188,9 @@ _nut_resolve() {
         toml::impl::from_json)
             { [ "$_nr_reach" = public ] && { echo "nutshell: 'toml::impl::from_json' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/toml/impl/from_json.sh"; return 0; }
             ;;
+        toml::impl::left_out)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'toml::impl::left_out' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/toml/impl/left_out.sh"; return 0; }
+            ;;
         toml::impl::taplo)
             { [ "$_nr_reach" = public ] && { echo "nutshell: 'toml::impl::taplo' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/toml/impl/taplo.sh"; return 0; }
             ;;
@@ -208,6 +211,9 @@ _nut_resolve() {
             ;;
         toml::write)
             { printf '%s' "$_nr_root/lib/toml/write.sh"; return 0; }
+            ;;
+        toml::reader)
+            { printf '%s' "$_nr_root/lib/toml/reader.sh"; return 0; }
             ;;
         toml::find)
             { printf '%s' "$_nr_root/lib/toml/find.sh"; return 0; }

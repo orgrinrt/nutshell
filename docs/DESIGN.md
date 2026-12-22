@@ -80,7 +80,9 @@ Core: may use the two above
                 finds the row of an array of tables whose key holds one,
                 reads a field of it and sets one, parsing that row and not
                 the file (uses toml/find.sh, toml/write.sh), toml/comment.sh
-                gives a key's comments
+                gives a key's comments. A key a tool's reading lacks and the
+                file has is said on stderr and read by bash;
+                toml/reader.sh names who read a file
   xdg.sh      - XDG directories (uses os, validate)
 ```
 
@@ -386,7 +388,7 @@ This enables:
 before every script, about 230ms and 22 files, and a script that called
 `log_info` or `deps_has` with no `use` worked because of it. `prelude.nut` keeps
 that working: one row per module, the name a `use` writes and then the public
-functions that load put in reach, 165 of them. The table is read with `read`,
+functions that load put in reach, 170 of them. The table is read with `read`,
 before any module is loaded, so it needs no parser.
 
 For each function in it that is not already defined, the interpreter defines a

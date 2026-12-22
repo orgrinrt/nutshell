@@ -21,6 +21,12 @@
 # why not. Writing is the floor's line editor in `lib/toml/write.sh` whatever
 # reads.
 #
+# A tool that leaves out what the file holds is not taken at its word in
+# silence: a key it does not give is looked for by the floor wherever the text
+# may hold it, and an empty table for a text that is not empty is no answer.
+# Either is said on stderr, with the tool and its path, and the floor's reading
+# is the one given. `toml_reader`, in `lib/toml/reader.sh`, names who read a file.
+#
 # A scalar reads as one text whoever reads it, the floor's:
 #   string    the value, decoded
 #   integer   decimal, `0xFF` as `255`
@@ -220,7 +226,8 @@ _toml_open_values() {
     [[ "$c" =~ $_TOML_RE_WIDE ]] && { _TOML_FROM=bash; _toml_open "$f"; return; }
     _TOML_ID=""
     local body="$c"; _toml_bom_cut body
-    if _toml_tool_json "$body" && use super::toml::impl::from_json && _toml_json_tree "$f" "$_tt_json"; then
+    if _toml_tool_json "$body" && use super::toml::impl::from_json super::toml::impl::left_out \
+        && _toml_json_tree "$f" "$_tt_json" && { [[ -n "${_TOML_K[R]}" ]] || ! _toml_left_all "$f" "$body"; }; then
         # Set again: the pick may have had deps read its pins through the floor.
         _TOML_ID="json$_TOML_US$f" _TOML_SRC="$c" _TOML_RC=0 _TOML_FROM=json
         return 0
@@ -236,6 +243,17 @@ _toml_full() {
     _TOML_FROM=bash
     _toml_open "$1" || return $?
     _toml_lookup
+}
+
+# _toml_locate <file> <path> -> `_tl_node`, the node of the path in the tree now
+# open or, where a tool's tree lacks it and the file does not, in the floor's;
+# rc 1 where the file has none, 2 where the floor refuses the file
+_toml_locate() {
+    _toml_path_split "$2" || return 1
+    _toml_lookup && return 0
+    [[ "$_TOML_FROM" == json ]] && use super::toml::impl::left_out && _toml_left_may || return 1
+    _toml_full "$1" || return $?
+    _toml_left_say "$1" "gives no $2, and the file holds it"
 }
 
 # _toml_open_at <file> <path> -> the file read and `_tl_node` the node of the
@@ -288,8 +306,7 @@ _toml_value() {
     local file="$1" key="$2"
     [[ -n "$file" && -n "$key" ]] || return 1
     _toml_open_values "$file" || return $?
-    _toml_path_split "$key" || return 1
-    _toml_lookup || return 1
+    _toml_locate "$file" "$key" || return $?
     # Only a scalar is the same whoever read it; anything else is given as the
     # file wrote it, or not at all, which the floor knows.
     case "${_TOML_T[$_tl_node]}" in
@@ -408,8 +425,7 @@ toml_array() {
     _arr=()
     [[ -n "$__toml_file" && -n "$__toml_key" ]] || return 1
     _toml_open_values "$__toml_file" || return $?
-    _toml_path_split "$__toml_key" || return 1
-    _toml_lookup || return 1
+    _toml_locate "$__toml_file" "$__toml_key" || return $?
     local __toml_n __toml_i
     # From the JSON only for scalars, alone or in an array, as `toml_get`.
     case "${_TOML_T[$_tl_node]}" in

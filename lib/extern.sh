@@ -82,6 +82,17 @@ _extern_manifest() {
     return 1
 }
 
+#[pub]
+# The `nut.toml` a `use <dep>::<module>` reads: the nearest one from the asking
+# file's directory up, else from the running script's, else from the working
+# directory. Given a directory, the one a file in that directory gets.
+# Usage: extern_manifest [<directory>] -> prints the path, returns 1 when there is none
+extern_manifest() {
+    local _NUT_ASKING_FROM="${1:-${_NUT_ASKING_FROM:-}}" found
+    found="$(_extern_manifest)" || return 1
+    printf '%s\n' "$found"
+}
+
 # Where fetched dependencies live: one central, content-addressed store shared
 # by every project on the machine, the same arrangement pnpm and yarn 2 settled
 # on. Two projects on the same commit of the same dependency have one copy of
@@ -167,16 +178,34 @@ EOF
 }
 
 #[pub]
+# What the manifest declares for a dependency. A failure names the manifest that
+# was read and the reader that read it, since both are found rather than given,
+# and what the reader itself said stands on stderr above that.
 # Usage: extern_declared shebang -> prints "<url> <ref>", or fails
 extern_declared() {
-    local name="$1" manifest url ref
-    manifest="$(_extern_manifest)" || { log_error "no nut.toml above ${PWD}"; return 1; }
-
-    url="$(toml_get "$manifest" "deps.${name}.git")" || {
-        log_error "nut.toml declares no dependency named '${name}'"
+    local name="$1" manifest url ref rc=0 reader
+    manifest="$(_extern_manifest)" || {
+        log_error "no nut.toml above ${_NUT_ASKING_FROM:+${_NUT_ASKING_FROM}, }${NUTSHELL_SCRIPT_DIR:+${NUTSHELL_SCRIPT_DIR}, }${PWD}"
         return 1
     }
-    ref="$(toml_get "$manifest" "deps.${name}.ref" 2>/dev/null)"
+
+    url="$(toml_get "$manifest" "deps.${name}.git")" || rc=$?
+    if [ "$rc" -eq 2 ]; then
+        log_error "${manifest} is not TOML, so what it declares for '${name}' is not known"
+        return 1
+    elif [ "$rc" -ne 0 ] && [ ! -r "$manifest" ]; then
+        log_error "${manifest} cannot be read, so what it declares for '${name}' is not known"
+        return 1
+    elif [ "$rc" -ne 0 ]; then
+        # The reader said its own words on the read above.
+        use toml::reader
+        reader="$(toml_reader "$manifest" 2>/dev/null)" || reader="no reader"
+        case "$reader" in *' '*) reader="${reader%% *} at ${reader#* }" ;; esac
+        log_error "${manifest} declares no dependency named '${name}', read by ${reader}"
+        return 1
+    fi
+    # A ref left out is the default branch, and a read of one says nothing.
+    ref="$(toml_get "$manifest" "deps.${name}.ref")"
     printf '%s %s' "$url" "${ref:-HEAD}"
 }
 

@@ -86,6 +86,7 @@ toml::impl::bash         lib/toml/impl/bash.sh        internal
 toml::impl::bash_lex     lib/toml/impl/bash_lex.sh    internal
 toml::impl::bash_path    lib/toml/impl/bash_path.sh   internal
 toml::impl::from_json    lib/toml/impl/from_json.sh   internal
+toml::impl::left_out     lib/toml/impl/left_out.sh    internal
 toml::impl::taplo        lib/toml/impl/taplo.sh       internal
 toml::impl::yq           lib/toml/impl/yq.sh          internal
 toml::cache              lib/toml/cache.sh            internal
@@ -93,6 +94,7 @@ toml::emit               lib/toml/emit.sh             internal
 toml::large              lib/toml/large.sh            internal
 toml::json               lib/toml/json.sh
 toml::write              lib/toml/write.sh
+toml::reader             lib/toml/reader.sh
 toml::find               lib/toml/find.sh
 toml::rows               lib/toml/rows.sh
 toml::comment            lib/toml/comment.sh

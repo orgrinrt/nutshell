@@ -180,10 +180,10 @@ _trw_rows() {
     _toml_path_split "$2" || return 1
     seg="${_tp_pseg[0]}"
     _tf_look_for "$4"
-    if ! IFS= read -r -d '' _trw_text < "$f" && (( ${#_tp_pseg[@]} == 1 )); then
+    if ! IFS= read -r -d '' _trw_text < "$f"; then
         _tf_may "$_trw_text" || return 1
         mapfile -t _trw_lines <<< "$_trw_text"
-        if _trw_scan "$seg" "$3"; then
+        if (( ${#_tp_pseg[@]} == 1 )) && _trw_scan "$seg" "$3"; then
             _trw_walked=1
             for i in ${_trw_may[@]+"${_trw_may[@]}"}; do
                 _trw_parse "$f" "$i" || return 2
@@ -280,13 +280,20 @@ toml_row_set() {
     [[ -n "$file" && -n "${2:-}" && -n "${3:-}" && -n "${5:-}" ]] || return 1
     _trw_one "$file" "$2" "$3" "$4" || return $?
     key="$2.$_trw_at.$5"
-    (( _trw_walked )) || { toml_set "$file" "$key" "${6-}"; return; }
-    _tw_rows_before="$_trw_at"
+    # The row's lines, or every line where the whole file was read for it.
+    from=0 rest=${#_trw_lines[@]}
+    if (( _trw_walked )); then
+        _tw_rows_before="$_trw_at"
+        from="${_trw_from[_trw_at]}" rest=$(( _trw_to[_trw_at] + 1 ))
+    fi
     _tw_walk "$_trw_path.$5" || return $?
-    from="${_trw_from[_trw_at]}" rest=$(( _trw_to[_trw_at] + 1 ))
     _tw_lines=("${_trw_lines[@]:from:rest-from}")
+    _tw_end="$_TW_NL"
+    (( rest < ${#_trw_lines[@]} )) || _tw_end=""
     _tw_put "${6-}"
     printf -v text '%s\n' "${_tw_lines[@]}"
+    # The tree in place is of a text no file holds yet.
+    _TOML_ID=""
     _toml_parse_text "$file" "$text" "$from" || { _tw_deny "the row would not be TOML, $_TOML_ERR"; return 2; }
     _tw_lines=("${_trw_lines[@]:0:from}" "${_tw_lines[@]}" "${_trw_lines[@]:rest}")
     # The empty line after the last line end is that line end.

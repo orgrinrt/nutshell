@@ -1,5 +1,0 @@
-arm,best_ms,worst_ms,ratio_to_baseline,ran
-toml_set by the row's index  cold,14613,16687,within the noise,yes
-toml_set by the row's index  warm,1958,2427,13%,yes
-awk over the lines,12,13,0%,yes
-toml_row_set,1356,1774,9%,yes

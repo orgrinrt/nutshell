@@ -205,7 +205,7 @@ extern_declared() {
         return 1
     fi
     # A ref left out is the default branch, and a read of one says nothing.
-    ref="$(toml_get "$manifest" "deps.${name}.ref")"
+    ref="$(toml_get "$manifest" "deps.${name}.ref")" || ref=""
     printf '%s %s' "$url" "${ref:-HEAD}"
 }
 

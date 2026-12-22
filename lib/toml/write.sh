@@ -163,7 +163,7 @@ _tw_out() {
     {
         (( n < 2 )) || printf '%s\n' "${_tw_lines[@]:0:n-1}"
         (( n < 1 )) || printf '%s%s' "${_tw_lines[n-1]}" "$_tw_end"
-    } > "$tmp" || { rm -f "$tmp"; return 1; }
+    } >| "$tmp" || { rm -f "$tmp"; return 1; }
     (( ! shut )) || chmod u-w "$tmp" || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
 }
@@ -171,17 +171,24 @@ _tw_out() {
 # _tw_edit <first> <last> [line] -> `_tw_lines` with lines <first> to <last>
 # swapped for the line, or dropped without one; <last> one before <first> puts
 # the line in between. The new line ends in `\r` where the one before it does,
-# and the file's BOM stays at the head of the file.
+# and the file's BOM stays at the head of the file. A line put after a last line
+# with no end gives that one an end, spelled as on the line above it.
 _tw_edit() {
     local a="$1" b="$2" new=("${@:3}") bom=$'\xef\xbb\xbf'
     if (( ${#new[@]} && b >= 0 )); then
-        [[ "${_tw_lines[b]}" == *$'\r' ]] && new[0]+=$'\r'
+        if [[ "${_tw_lines[b]}" == *$'\r' ]]; then
+            new[0]+=$'\r'
+        elif (( a > b && b && b == ${#_tw_lines[@]} - 1 )) && [[ -z "$_tw_end" && "${_tw_lines[b-1]}" == *$'\r' ]]; then
+            _tw_lines[b]+=$'\r'
+        fi
     fi
-    if (( a == 0 && ${#new[@]} )) && [[ "${_tw_lines[0]-}" == "$bom"* ]]; then
+    if (( a == 0 )) && [[ "${_tw_lines[0]-}" == "$bom"* ]]; then
         _tw_lines[0]="${_tw_lines[0]#"$bom"}"
-        new[0]="$bom${new[0]}"
+        if (( ${#new[@]} )); then new[0]="$bom${new[0]}"
+        elif (( b + 1 < ${#_tw_lines[@]} )); then _tw_lines[b+1]="$bom${_tw_lines[b+1]}"
+        fi
     fi
-    _tw_lines=("${_tw_lines[@]:0:a}" "${new[@]}" "${_tw_lines[@]:b+1}")
+    _tw_lines=("${_tw_lines[@]:0:a}" ${new[@]+"${new[@]}"} "${_tw_lines[@]:b+1}")
 }
 
 #[pub]
@@ -203,7 +210,7 @@ _tw_edit() {
 # that is not there is rc 1.
 # Usage: toml_set "file.toml" "section.key" "value" -> returns 2 for a shape one line cannot change
 toml_set() {
-    local file="${1:-}" key="${2:-}" value="${3-}" verb=set
+    local file="${1:-}" key="${2:-}" value="${3-}" verb=set IFS=$' \t\n'
     [[ -n "$file" && -n "$key" ]] || return 1
     [[ -f "$file" ]] || { : > "$file" 2>/dev/null || return 1; }
     _tw_place "$file" "$key" set || return $?
@@ -219,7 +226,7 @@ _tw_put() {
     local written span e
     written="$(_toml_write_value "$1")"
     if [[ -n "$_tw_node" ]]; then
-        IFS=" " read -r -a span <<< "${_TOML_W[$_tw_node]}"
+        read -r -a span <<< "${_TOML_W[$_tw_node]}"
         _tw_edit "${span[0]}" "${span[1]}" "${_TOML_P[$_tw_node]}${written}${_TOML_C[$_tw_node]}"
     elif [[ -z "$_tw_head" ]]; then
         e="${_TOML_E[$_tw_parent]}"
@@ -264,12 +271,12 @@ _toml_write_value() {
 # nothing else. A key that is not there leaves the file as it was.
 # Usage: toml_unset "file.toml" "section.key" -> returns 2 for a shape one line cannot change
 toml_unset() {
-    local file="${1:-}" key="${2:-}" verb=unset span
+    local file="${1:-}" key="${2:-}" verb=unset span IFS=$' \t\n'
     [[ -f "$file" && -n "$key" ]] || return 1
     _tw_place "$file" "$key" unset || return $?
     [[ -n "$_tw_node" ]] || return 0
     _tw_read "$file"
-    IFS=" " read -r -a span <<< "${_TOML_W[$_tw_node]}"
+    read -r -a span <<< "${_TOML_W[$_tw_node]}"
     # The line above a last line that goes was ended, and stays so.
     (( span[1] < ${#_tw_lines[@]} - 1 )) || _tw_end="$_TW_NL"
     _tw_edit "${span[0]}" "${span[1]}"
@@ -290,7 +297,7 @@ toml_unset() {
 # value, or inside an inline table.
 # Usage: toml_append_table "file.toml" "row" -> prints row.3, returns 2 for a path one header cannot add to
 toml_append_table() {
-    local file="${1:-}" key="${2:-}" verb="append a table to" node=R seg t i last e k n=0 addr="" whole=""
+    local file="${1:-}" key="${2:-}" verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" IFS=$' \t\n'
     [[ -n "$file" && -n "$key" ]] || return 1
     [[ -f "$file" ]] || { : > "$file" 2>/dev/null || return 1; }
     _toml_open "$file" || return $?

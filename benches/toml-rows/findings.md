@@ -28,34 +28,35 @@ which no tool's reading serves, so bash reads it.
 Warm is the file's text as an earlier process left it, and every edit changes the
 text, so a program that finds, sets and finds again pays the cold row.
 
-## After: runs `20261222220359` and `20261222220404` (100 KB), `20261222220426` and `20261222220558` (4 MB), `20261222220722` and `20261222220853` (a real one)
+## After: runs `20261222224411` and `20261222224415` (100 KB), `20261222224436` and `20261222224559` (4 MB), `20261222224716` and `20261222224838` (a real one)
 
 | find a row, ms | 100 KB | 4 MB | 4 MB, a real one |
 |---|---|---|---|
-| the whole file as JSON, cold | 81 | 1844 | 15203 |
-| the whole file as JSON, warm | 43 | 442 | 477 |
-| awk over the lines | 4 | 5 | 5 |
-| **toml_row_find** | 120 | 1025 | 1071 |
+| the whole file as JSON, cold | 73 | 1531 | 12777 |
+| the whole file as JSON, warm | 34 | 548 | 392 |
+| awk over the lines | 3 | 6 | 5 |
+| **toml_row_find** | 112 | 1079 | 867 |
 
 | set a field, ms | 100 KB | 4 MB | 4 MB, a real one |
 |---|---|---|---|
-| toml_set by the row's index, cold | 401 | 14388 | 14613 |
-| toml_set by the row's index, warm | 126 | 2322 | 1958 |
-| awk over the lines | 5 | 15 | 12 |
-| **toml_row_set** | 183 | 1470 | 1356 |
+| toml_set by the row's index, cold | 385 | 12644 | 12417 |
+| toml_set by the row's index, warm | 86 | 1556 | 1838 |
+| awk over the lines | 4 | 10 | 12 |
+| **toml_row_set** | 133 | 1357 | 1620 |
 
 Every arm of a case gave the same answer: the same index, and for the edit the
 same bytes of the whole file.
 
-- An edit of a large file is about ten times cheaper than a cold one by index,
-  and cheaper than a warm one too, with no state kept between processes.
-- A find in a large file bash has to read is fourteen times cheaper than the cold
-  parse, and twice as cheap where taplo reads it. Against a warm one it is twice
-  as dear: a program that only asks, of a file nobody edits, is better served by
-  the JSON.
+- An edit of a large file is eight to nine times cheaper than a cold one by
+  index, and a little cheaper than a warm one, with no state kept between
+  processes.
+- A find in a large file bash has to read is about fifteen times cheaper than the
+  cold parse, and 1.4 times cheaper where taplo reads it. Against a warm one it is
+  twice as dear: a program that only asks, of a file nobody edits, is better
+  served by the JSON.
 - At 100 KB a find by the whole file is the cheaper one, cold or warm. The walk
   pays for itself somewhere between the two sizes, which was not looked for.
-- awk is two orders below all of it. It is also wrong on a file that spells a key
+- awk is two orders below all of it at 4 MB. It is also wrong on a file that spells a key
   another way or holds a header inside a string, which is what the rest pays for.
 
 Two things in the walk were slow for reasons that show in no profile of the parse:

@@ -128,3 +128,9 @@ it_prints_the_manifest_a_directory_answers_to() {
     assert_eq "$_RD_OUT" $'@/unit/nut.toml\n@/unit/nut.toml\n@/unit/other/nut.toml'
     assert_eq "$_RD_ERR" ""
 }
+
+#[test]
+it_declares_a_dependency_with_no_ref_for_a_caller_that_stops_at_the_first_failure() {
+    _rd_run '' '[deps.lib]\ngit = "file:///x"\n' 'use extern; set -euo pipefail; extern_declared lib; echo; echo end'
+    assert_eq "$_RD_RC/$_RD_OUT" $'0/file:///x HEAD\nend'
+}

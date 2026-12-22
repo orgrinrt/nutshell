@@ -350,3 +350,65 @@ it_ends_the_line_above_a_last_key_it_takes_out_and_keeps_a_read_only_mode() {
     assert_eq "$_rk_b" $'a = 1\n'
     assert_eq "${mode:0:10}" "-r--r--r--"
 }
+
+#[test]
+it_refuses_a_value_that_is_no_toml_where_it_read_the_whole_file_too() {
+    local d body rc=0; d="$(_rk_dir)"
+    printf '[[x.r]]\nid = "a"\nn = 1' > "$d/t.toml"
+    toml_row_set "$d/t.toml" x.r id a n '[oops]' 2> "$d/err" || rc=$?
+    _rk_bytes "$d/t.toml"; body="$_rk_b"
+    # The refused text is no tree a read of the file as it is would answer from.
+    local n; n="$(toml_row_set "$d/t.toml" x.r id a n '[oops]' 2>/dev/null; toml_get "$d/t.toml" x.r.0.n)"
+    toml_row_set "$d/t.toml" x.r id a n 2
+    _rk_bytes "$d/t.toml"
+    local err; err="$(cat "$d/err")"
+    rm -rf "$d"
+    assert_eq "$rc" "2"
+    assert_contains "$err" "cannot set x.r.0.n"
+    assert_eq "$body" $'[[x.r]]\nid = "a"\nn = 1'
+    assert_eq "$n" "1"
+    assert_eq "$_rk_b" $'[[x.r]]\nid = "a"\nn = 2'
+}
+
+#[test]
+it_adds_past_line_ten_whatever_the_callers_IFS_is() {
+    local ifs want got
+    local s='for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf "k%s = 1\n" "$i"; done > l.toml
+        printf "[[r]]\nx = 1\n[z]\ny = 1\n" >> l.toml
+        toml_set l.toml new 1; toml_append_table l.toml r; toml_unset l.toml k11; cat l.toml'
+    want="$(_rk_strict "$s")"
+    assert_contains "$want" $'k12 = 1\nnew = 1\n[[r]]'
+    for ifs in 1 2 0123456789 ,; do
+        got="$(_rk_strict "$s" "$ifs")"
+        assert_eq "$got" "$want" "IFS=${ifs}"
+    done
+}
+
+#[test]
+it_ends_a_last_line_the_way_the_lines_above_it_end() {
+    local d; d="$(_rk_dir)"
+    printf '[[r]]\r\nid = "b"' > "$d/t.toml"
+    printf 'a = 1\r\nb = 2' > "$d/u.toml"
+    toml_row_set "$d/t.toml" r id b n 1
+    toml_set "$d/u.toml" c 3
+    _rk_bytes "$d/t.toml"; local t="$_rk_b"
+    _rk_bytes "$d/u.toml"
+    rm -rf "$d"
+    assert_eq "$t" $'[[r]]\r\nid = "b"\r\nn = 1'
+    assert_eq "$_rk_b" $'a = 1\r\nb = 2\r\nc = 3'
+}
+
+#[test]
+it_keeps_the_mark_at_the_head_of_a_file_whose_first_key_goes() {
+    local d; d="$(_rk_dir)"
+    printf '\xef\xbb\xbfa = 1\nb = 2\n' > "$d/t.toml"
+    toml_unset "$d/t.toml" a
+    _rk_bytes "$d/t.toml"
+    rm -rf "$d"
+    assert_eq "$_rk_b" $'\xef\xbb\xbfb = 2\n'
+}
+
+#[test]
+it_writes_for_a_caller_that_lets_no_redirection_overwrite_a_file() {
+    assert_eq "$(_rk_strict 'set -o noclobber; toml_set c.toml id z; cat c.toml')" $'id = "z"\nend'
+}

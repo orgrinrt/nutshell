@@ -140,7 +140,8 @@ _tw_deny() {
 _tw_read() {
     local c=""
     mapfile -t _tw_lines < "$1"
-    IFS= read -r -d '' c < "$1"
+    # No NUL to stop at, so the read of a whole file fails, which is no failure.
+    IFS= read -r -d '' c < "$1" || true
     _tw_end="$_TW_NL"
     [[ -z "$c" || "${c: -1}" == "$_TW_NL" ]] || _tw_end=""
 }
@@ -150,18 +151,20 @@ _tw_read() {
 #
 # Renamed into place, so a reader never sees a half-written file and a crash
 # partway leaves the original intact. The file that takes its place is a copy of
-# it first, so it has the mode the file had and not the 600 `mktemp` gives, and
-# its last line ends as it did.
+# it first, so it has the mode the file had and not the 600 `mktemp` gives, a
+# read-only one included, and its last line ends as it did.
 #[pub(lib)]
 _tw_out() {
-    local tmp _fso dest n=${#_tw_lines[@]}
+    local tmp _fso dest n=${#_tw_lines[@]} shut=0
     fs_operand "$1"; dest="$_fso"
     tmp="$(mktemp "$dest.XXXXXX")" || return 1
     cp -p "$dest" "$tmp" || { rm -f "$tmp"; return 1; }
+    [[ -w "$tmp" ]] || { shut=1; chmod u+w "$tmp" || { rm -f "$tmp"; return 1; }; }
     {
         (( n < 2 )) || printf '%s\n' "${_tw_lines[@]:0:n-1}"
         (( n < 1 )) || printf '%s%s' "${_tw_lines[n-1]}" "$_tw_end"
     } > "$tmp" || { rm -f "$tmp"; return 1; }
+    (( ! shut )) || chmod u-w "$tmp" || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
 }
 
@@ -216,7 +219,7 @@ _tw_put() {
     local written span e
     written="$(_toml_write_value "$1")"
     if [[ -n "$_tw_node" ]]; then
-        read -r -a span <<< "${_TOML_W[$_tw_node]}"
+        IFS=" " read -r -a span <<< "${_TOML_W[$_tw_node]}"
         _tw_edit "${span[0]}" "${span[1]}" "${_TOML_P[$_tw_node]}${written}${_TOML_C[$_tw_node]}"
     elif [[ -z "$_tw_head" ]]; then
         e="${_TOML_E[$_tw_parent]}"
@@ -266,7 +269,9 @@ toml_unset() {
     _tw_place "$file" "$key" unset || return $?
     [[ -n "$_tw_node" ]] || return 0
     _tw_read "$file"
-    read -r -a span <<< "${_TOML_W[$_tw_node]}"
+    IFS=" " read -r -a span <<< "${_TOML_W[$_tw_node]}"
+    # The line above a last line that goes was ended, and stays so.
+    (( span[1] < ${#_tw_lines[@]} - 1 )) || _tw_end="$_TW_NL"
     _tw_edit "${span[0]}" "${span[1]}"
     _tw_out "$file"
 }

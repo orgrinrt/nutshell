@@ -134,7 +134,7 @@ else
         _TR_FILE="$_TR_TMP/${_tr_kb}kb.toml" _TR_ARR=action _TR_KEY=key _TR_FIELD=note
         bench_tracker_toml "$(( _tr_kb * 1000 ))" "$_TR_FILE"
         _TR_AT=$(( $(grep -c '^\[\[action\]\]$' "$_TR_FILE") / 2 ))
-        _TR_VAL="a_ticket_about_thing_number_${_TR_AT}_in_the_storage_part_"
+        _TR_VAL="an_item_about_thing_number__${_TR_AT}_in_the_storage_part_"
         _tr_cases "$_tr_kb" || _tr_rc=1
     done
 fi

@@ -11,9 +11,9 @@
 #
 # The cursor is `_TL`, the file's lines, `_tp_ln`, the line it is on, and
 # `_tp_s`, what is left of that line. `_tp_from` is how many lines of the file
-# come before the text being read, so an error names the file's line. Every reader consumes from the front of
-# `_tp_s` and leaves the rest. A scalar is stored under the node it is given,
-# in `_TOML_T` and `_TOML_V`.
+# come before the text being read, so an error names the file's line. Every
+# reader consumes from the front of `_tp_s` and leaves the rest. A scalar is
+# stored under the node it is given, in `_TOML_T` and `_TOML_V`.
 
 # A guard of its own rather than `nut_once`, for the same reason as every file
 # that can be sourced before the module system exists.

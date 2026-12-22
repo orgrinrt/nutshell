@@ -68,7 +68,7 @@ _tf_may() {
 # not checked.
 # Usage: toml_find id T-4 tickets/*.toml -> prints the matching files; returns 1 when none match, 2 when a candidate is not TOML
 toml_find() {
-    local key="${1:-}" want="${2-}" f c rc=0 found=0
+    local key="${1:-}" want="${2-}" f c r rc=0 found=0
     [[ -n "$key" ]] || return 1
     shift 2 || return 1
     _tf_look_for "$want"
@@ -76,12 +76,13 @@ toml_find() {
         [[ -f "$f" && -r "$f" ]] || continue
         if (( _tf_scan )); then
             c=""
-            IFS= read -r -d '' c < "$f"
+            IFS= read -r -d '' c < "$f" || true
             _tf_may "$c" || continue
         fi
-        _toml_value "$f" "$key"
-        case $? in
-            0) [[ "$_tx_out" == "$want" ]] && { printf '%s\n' "$f"; found=1; } ;;
+        r=0
+        _toml_value "$f" "$key" || r=$?
+        case "$r" in
+            0) [[ "$_tx_out" != "$want" ]] || { printf '%s\n' "$f"; found=1; } ;;
             2) rc=2 ;;
         esac
     done

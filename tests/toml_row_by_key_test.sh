@@ -292,3 +292,61 @@ it_keeps_the_mode_and_the_missing_last_line_end_of_a_file_any_write_edits() {
     assert_eq "${mode:0:10}" "-rw-r-----"
     assert_eq "$after" "b = 2x"
 }
+
+# _rk_strict <script> [<IFS>] -> what a shell of its own prints where the script
+# runs under `set -euo pipefail` in a directory with two files of rows, and `end`
+# where it got to its last line
+_rk_strict() {
+    local d; d="$(_rk_dir)"
+    printf '[[r]]\nid = "a"\nn = 1\n' > "$d/a.toml"
+    printf '[[r]]\nid = "b"\nn = 2\n' > "$d/b.toml"
+    printf 'id = "b"\n' > "$d/c.toml"
+    ( cd "$d" && bash -c '. "$1/init" || exit 1; use toml toml::find toml::rows toml::write
+        set -euo pipefail; [[ -z "$3" ]] || IFS="$3"; eval "$2"; echo end' _ "$NUTSHELL_ROOT" "$1" "${2:-}" 2>&1 )
+    rm -rf "$d"
+}
+
+#[test]
+it_edits_a_file_for_a_caller_that_stops_at_the_first_failure() {
+    assert_eq "$(_rk_strict 'toml_set c.toml k v; cat c.toml')" $'id = "b"\nk = "v"\nend'
+    assert_eq "$(_rk_strict 'toml_unset b.toml r.0.n; cat b.toml')" $'[[r]]\nid = "b"\nend'
+    assert_eq "$(_rk_strict 'toml_append_table a.toml r')" $'r.1\nend'
+    assert_eq "$(_rk_strict 'toml_row_set a.toml r id a n 5; toml_row_get a.toml r id a n')" $'5\nend'
+}
+
+#[test]
+it_looks_past_a_file_with_no_match_for_a_caller_that_stops_at_the_first_failure() {
+    assert_eq "$(_rk_strict 'toml_row_find r id b a.toml b.toml')" $'b.toml\tr.0\nend'
+    assert_eq "$(_rk_strict 'toml_find id b a.toml c.toml')" $'c.toml\nend'
+}
+
+#[test]
+it_finds_and_sets_a_row_whatever_the_callers_IFS_is() {
+    local ifs
+    for ifs in , 0123 r; do
+        assert_eq "$(_rk_strict 'toml_row_set b.toml r id b n 5; toml_row_find r id b a.toml b.toml; toml_row_get b.toml r id b n; toml_set c.toml id z; toml_unset c.toml id' "$ifs")" \
+            $'b.toml\tr.0\n5\nend' "IFS=${ifs}"
+    done
+}
+
+#[test]
+it_counts_the_rows_past_a_byte_the_callers_locale_cannot_read() {
+    local d got; d="$(_rk_dir)"
+    printf '[[t]]\nid = "a"\n[["t"]] # \xe9\nid = "b"\n[[t]]\nid = "c"\n' > "$d/t.toml"
+    got="$(unset LC_ALL; LANG=C.UTF-8 bash -c '. "$1/init"; use toml::rows; toml_row_find t id c "$2"' _ "$NUTSHELL_ROOT" "$d/t.toml")"
+    rm -rf "$d"
+    assert_eq "${got#*$'\t'}" "t.2"
+}
+
+#[test]
+it_ends_the_line_above_a_last_key_it_takes_out_and_keeps_a_read_only_mode() {
+    local d; d="$(_rk_dir)"
+    printf 'a = 1\nb = 2' > "$d/t.toml"
+    chmod 444 "$d/t.toml"
+    toml_unset "$d/t.toml" b
+    _rk_bytes "$d/t.toml"
+    local mode; mode="$(ls -l "$d/t.toml")"
+    rm -rf "$d"
+    assert_eq "$_rk_b" $'a = 1\n'
+    assert_eq "${mode:0:10}" "-r--r--r--"
+}

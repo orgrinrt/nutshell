@@ -37,7 +37,8 @@ _toml_left_all() {
 
 # Whether the file may hold the path in `_tp_pseg` that the tool's tree lacks.
 # It does not where a segment stands nowhere in the text, which costs no parse;
-# an escape may spell any character, so a text with a backslash rules nothing out.
+# an escape may spell any character, so a text with a backslash rules nothing out,
+# and bash then reads the file, seconds where it is large, once in a process.
 # Usage: _toml_left_may -> returns 1 where the file cannot hold it
 #[pub(lib)]
 _toml_left_may() {

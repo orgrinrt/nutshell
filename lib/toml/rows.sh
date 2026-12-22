@@ -60,7 +60,7 @@ _trw_pick() {
         [[ "$w" == *[!A-Za-z0-9_-]* ]] || re+="|^[[:blank:]]*${w}[[:blank:]]*="
     done
     _trw_see=() _trw_first=1
-    out="$(printf '%s' "$_trw_text" | grep -nE -- "$re" 2>/dev/null; exit "${PIPESTATUS[1]}")" || rc=$?
+    out="$(printf '%s' "$_trw_text" | LC_ALL=C grep -nE -- "$re" 2>/dev/null; exit "${PIPESTATUS[1]}")" || rc=$?
     if (( rc > 1 )); then
         _trw_see=("${!_TL[@]}") _trw_first=0
     elif (( rc == 0 )); then
@@ -234,12 +234,13 @@ _trw_one() {
 # named on stderr and makes the return 2, whatever else matched.
 # Usage: toml_row_find task id T-4 a.toml b.toml -> prints b.toml, a tab and task.17; returns 1 when no row matches, 2 when a candidate is not TOML
 toml_row_find() {
-    local array="${1:-}" key="${2:-}" want="${3-}" f i rc=0 found=0
+    local array="${1:-}" key="${2:-}" want="${3-}" f i r rc=0 found=0 IFS=$' \t\n'
     [[ -n "$array" && -n "$key" ]] || return 1
     shift 3 || return 1
     for f in "$@"; do
-        _trw_rows "$f" "$array" "$key" "$want"
-        case $? in
+        r=0
+        _trw_rows "$f" "$array" "$key" "$want" || r=$?
+        case "$r" in
             0) for i in "${_trw_hit[@]}"; do printf '%s\t%s.%s\n' "$f" "$array" "$i"; done
                found=1 ;;
             2) rc=2 ;;
@@ -257,6 +258,7 @@ toml_row_find() {
 # that hold the value are an ambiguity, refused with both named.
 # Usage: toml_row_get "tasks.toml" task id T-4 note -> prints the value; returns 1 when the row or the field is not there, 2 when two rows match
 toml_row_get() {
+    local IFS=$' \t\n'
     [[ -n "${1:-}" && -n "${2:-}" && -n "${3:-}" && -n "${5:-}" ]] || return 1
     _trw_one "$1" "$2" "$3" "$4" || return $?
     _toml_path_split "$_trw_path.$5" && _toml_lookup && _toml_text "$_tl_node" || return 1
@@ -274,7 +276,7 @@ toml_row_get() {
 # array that is none, is refused and the file is as it was.
 # Usage: toml_row_set "tasks.toml" task id T-4 status done -> returns 1 when no row matches, 2 when two do or one line cannot change it
 toml_row_set() {
-    local file="${1:-}" key verb=set from rest text _tw_rows_before=0
+    local file="${1:-}" key verb=set from rest text _tw_rows_before=0 IFS=$' \t\n'
     [[ -n "$file" && -n "${2:-}" && -n "${3:-}" && -n "${5:-}" ]] || return 1
     _trw_one "$file" "$2" "$3" "$4" || return $?
     key="$2.$_trw_at.$5"

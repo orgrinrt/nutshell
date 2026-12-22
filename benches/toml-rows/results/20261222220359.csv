@@ -1,0 +1,5 @@
+arm,best_ms,worst_ms,ratio_to_baseline,ran
+the whole file as JSON  cold,81,95,within the noise,yes
+the whole file as JSON  warm,43,51,53%,yes
+awk over the lines,4,4,4%,yes
+toml_row_find,120,142,148%,yes

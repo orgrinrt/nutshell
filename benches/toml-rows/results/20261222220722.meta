@@ -1,0 +1,7 @@
+case      one row of a 4094 KB array of tables found by its key, 3 starts per arm
+size      4094
+repeats   3
+baseline  the whole file as JSON, cold
+bash      5.2.21(1)-release
+host      Linux x86_64
+taken     2026-12-22T22:07:22Z

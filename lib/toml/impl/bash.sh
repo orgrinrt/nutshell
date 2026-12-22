@@ -84,11 +84,12 @@ _toml_load() {
     return "$_TOML_RC"
 }
 
-# _toml_parse_text <id> <text> -> the tree, or rc 2 and `_TOML_ERR`
+# _toml_parse_text <id> <text> [<lines before it>] -> the tree, or rc 2 and
+# `_TOML_ERR`; the count where the text is a part of a file
 #[pub(lib)]
 _toml_parse_text() {
     local LC_ALL=C
-    _tp_id="$1"
+    _tp_id="$1" _tp_from="${3:-0}"
     _TOML_T=() _TOML_V=() _TOML_R=() _TOML_K=() _TOML_N=() _TOML_F=()
     _TOML_HDR=() _TOML_ERR=""
     _TOML_W=() _TOML_P=() _TOML_C=() _TOML_E=()
@@ -117,7 +118,9 @@ _toml_parse_text() {
     return 0
 }
 
-# _tp_key -> `_tp_kseg` holds the segments of a bare, quoted or dotted key
+# The segments of the bare, quoted or dotted key at the cursor.
+# Usage: _tp_key -> fills `_tp_kseg`, returns 2 where there is none
+#[pub(lib)]
 _tp_key() {
     _tp_kseg=()
     local seg
@@ -301,7 +304,9 @@ _tp_keyval() {
     _TOML_E[$tbl]=$_tp_ln
 }
 
-# _tv_value <node> -> the value at the cursor, typed and stored under <node>
+# The value at the cursor, typed and stored under a node.
+# Usage: _tv_value <node> -> returns 2 where it is no TOML value
+#[pub(lib)]
 _tv_value() {
     local p="$1" m_s="$_tp_s" m_ln=$_tp_ln
     case "${_tp_s:0:1}" in

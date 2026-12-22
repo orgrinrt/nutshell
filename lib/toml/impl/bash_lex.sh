@@ -10,7 +10,8 @@
 # It calls nothing above it. `lib/toml/impl/bash.sh` builds the tree on it.
 #
 # The cursor is `_TL`, the file's lines, `_tp_ln`, the line it is on, and
-# `_tp_s`, what is left of that line. Every reader consumes from the front of
+# `_tp_s`, what is left of that line. `_tp_from` is how many lines of the file
+# come before the text being read, so an error names the file's line. Every reader consumes from the front of
 # `_tp_s` and leaves the rest. A scalar is stored under the node it is given,
 # in `_TOML_T` and `_TOML_V`.
 
@@ -36,16 +37,18 @@ declare -gA _TOML_T=() _TOML_V=() _TOML_R=()
 declare -ga _TL=()
 _tp_id=""
 _tp_ln=0
+_tp_from=0
 _tp_s=""
 _TOML_ERR=""
 
 #[pub(super)]
 _tp_err() {
-    _TOML_ERR="toml: ${_tp_id}:$(( _tp_ln + 1 )): $1"
+    _TOML_ERR="toml: ${_tp_id}:$(( _tp_from + _tp_ln + 1 )): $1"
     return 2
 }
 
-#[pub(super)]
+# Usage: _tp_skip_ws -> moves the cursor past the blanks on its line
+#[pub(lib)]
 _tp_skip_ws() { _tp_s="${_tp_s#"${_tp_s%%[![:blank:]]*}"}"; }
 
 #[pub(super)]
@@ -69,7 +72,8 @@ _tp_skip_wsnl() {
 }
 
 # What may follow a value or a header: nothing, or a comment.
-#[pub(super)]
+# Usage: _tp_eol -> returns 2 where anything else does
+#[pub(lib)]
 _tp_eol() {
     _tp_skip_ws
     [[ -z "$_tp_s" || "$_tp_s" == '#'* ]] && return 0

@@ -28,9 +28,23 @@ _TW_TAB=$'\t'
 _TW_BS=$'\b'
 _TW_FF=$'\f'
 
+# How many rows of the array stand before the lines being edited, where those
+# are one row's alone (`lib/toml/rows.sh`), so a refusal names the file's row.
+_tw_rows_before=0
+
 # _tw_place <file> <key> <verb> -> where the key goes, or rc 2 and why
+# Reads the file through the reader and walks the key's path in its tree.
+_tw_place() {
+    local file="$1" key="$2" verb="$3"
+    _toml_open "$file" || return $?
+    _tw_walk "$key"
+}
+
+# Where a path goes in the tree now in place, a refusal said of the caller's
+# `file`, `key` and `verb`.
+# Usage: _tw_walk <path> -> sets where, returns 2 and says why where one line cannot change it
 #
-# Reads the file through the reader and walks the key's path in its tree. Sets
+# Sets
 # `_tw_node`, the key's node, `_tw_parent`, the table it goes in, `_tw_leaf`,
 # its last segment as TOML spells it, and `_tw_head`, the header to open when
 # the table has no part of the file to add to. The key is not there when
@@ -45,10 +59,10 @@ _TW_FF=$'\f'
 #   a key a dotted key made, or one in a table a dotted key made, which is not
 #     on a line of its own and whose table a header would define twice;
 #   a key whose path runs into a value or an array.
-_tw_place() {
-    local file="$1" key="$2" verb="$3" node=R seg t i last shown="" whole="" via=0
-    _toml_open "$file" || return $?
-    _toml_path_split "$key" || return 1
+#[pub(lib)]
+_tw_walk() {
+    local node=R seg t i last shown="" whole="" via=0
+    _toml_path_split "$1" || return 1
     last=$(( ${#_tp_pseg[@]} - 1 ))
     for (( i = 0; i < last; i++ )); do
         _toml_seg_show "${_tp_pseg[i]}"; whole+="${whole:+.}${_ts_out}"
@@ -112,24 +126,42 @@ _tw_row() {
         return 1
     fi
     _tw_row_node="$1$_TOML_US$idx"
-    shown+=".$idx"
+    shown+=".$(( idx + _tw_rows_before ))"
 }
 
+# Usage: _tw_deny <why> -> says on stderr that the caller's `verb` of its `key` is refused
+#[pub(lib)]
 _tw_deny() {
     printf 'toml: %s: cannot %s %s: %s\n' "$file" "$verb" "$key" "$1" >&2
 }
 
-# _tw_out <file> -> `_tw_lines` written to the file, through a rename
+# _tw_read <file> -> `_tw_lines`, and `_tw_end`, the line end the last line has
+# in the file, empty where it has none
+_tw_read() {
+    local c=""
+    mapfile -t _tw_lines < "$1"
+    IFS= read -r -d '' c < "$1"
+    _tw_end="$_TW_NL"
+    [[ -z "$c" || "${c: -1}" == "$_TW_NL" ]] || _tw_end=""
+}
+
+# `_tw_lines` written to the file, through a rename.
+# Usage: _tw_out <file> -> returns 1 where it could not be written, the file as it was
 #
 # Renamed into place, so a reader never sees a half-written file and a crash
-# partway leaves the original intact.
+# partway leaves the original intact. The file that takes its place is a copy of
+# it first, so it has the mode the file had and not the 600 `mktemp` gives, and
+# its last line ends as it did.
+#[pub(lib)]
 _tw_out() {
-    local tmp _fso dest
+    local tmp _fso dest n=${#_tw_lines[@]}
     fs_operand "$1"; dest="$_fso"
     tmp="$(mktemp "$dest.XXXXXX")" || return 1
-    if (( ${#_tw_lines[@]} )); then
-        printf '%s\n' "${_tw_lines[@]}" > "$tmp" || { rm -f "$tmp"; return 1; }
-    fi
+    cp -p "$dest" "$tmp" || { rm -f "$tmp"; return 1; }
+    {
+        (( n < 2 )) || printf '%s\n' "${_tw_lines[@]:0:n-1}"
+        (( n < 1 )) || printf '%s%s' "${_tw_lines[n-1]}" "$_tw_end"
+    } > "$tmp" || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
 }
 
@@ -168,12 +200,21 @@ _tw_edit() {
 # that is not there is rc 1.
 # Usage: toml_set "file.toml" "section.key" "value" -> returns 2 for a shape one line cannot change
 toml_set() {
-    local file="${1:-}" key="${2:-}" value="${3-}" verb=set written span e
+    local file="${1:-}" key="${2:-}" value="${3-}" verb=set
     [[ -n "$file" && -n "$key" ]] || return 1
     [[ -f "$file" ]] || { : > "$file" 2>/dev/null || return 1; }
     _tw_place "$file" "$key" set || return $?
-    written="$(_toml_write_value "$value")"
-    mapfile -t _tw_lines < "$file"
+    _tw_read "$file"
+    _tw_put "$value"
+    _tw_out "$file"
+}
+
+# The key `_tw_walk` placed, holding a value.
+# Usage: _tw_put <value> -> changes `_tw_lines`
+#[pub(lib)]
+_tw_put() {
+    local written span e
+    written="$(_toml_write_value "$1")"
     if [[ -n "$_tw_node" ]]; then
         read -r -a span <<< "${_TOML_W[$_tw_node]}"
         _tw_edit "${span[0]}" "${span[1]}" "${_TOML_P[$_tw_node]}${written}${_TOML_C[$_tw_node]}"
@@ -184,7 +225,6 @@ toml_set() {
         (( ${#_tw_lines[@]} )) && _tw_lines+=("")
         _tw_lines+=("[${_tw_head}]" "${_tw_leaf} = ${written}")
     fi
-    _tw_out "$file"
 }
 
 # A value as TOML writes it.
@@ -225,7 +265,7 @@ toml_unset() {
     [[ -f "$file" && -n "$key" ]] || return 1
     _tw_place "$file" "$key" unset || return $?
     [[ -n "$_tw_node" ]] || return 0
-    mapfile -t _tw_lines < "$file"
+    _tw_read "$file"
     read -r -a span <<< "${_TOML_W[$_tw_node]}"
     _tw_edit "${span[0]}" "${span[1]}"
     _tw_out "$file"
@@ -278,7 +318,7 @@ toml_append_table() {
                 _tw_deny "$addr is a value, not an array of tables"; return 2 ;;
         esac
     done
-    mapfile -t _tw_lines < "$file"
+    _tw_read "$file"
     e=${#_tw_lines[@]}
     if (( n )); then
         e=-1

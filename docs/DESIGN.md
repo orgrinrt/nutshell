@@ -76,7 +76,10 @@ Core: may use the two above
                 and a file of 4 KB or more by toml/large.sh: the JSON kept
                 for its text, or taplo's own JSON where taplo is the
                 reader, else the bash reader. toml/find.sh names
-                the files of many where a key holds a value, toml/comment.sh
+                the files of many where a key holds a value, toml/rows.sh
+                finds the row of an array of tables whose key holds one,
+                reads a field of it and sets one, parsing that row and not
+                the file (uses toml/find.sh, toml/write.sh), toml/comment.sh
                 gives a key's comments
   xdg.sh      - XDG directories (uses os, validate)
 ```

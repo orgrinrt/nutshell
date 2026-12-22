@@ -238,6 +238,20 @@ _toml_full() {
     _toml_lookup
 }
 
+# _toml_open_at <file> <path> -> the file read and `_tl_node` the node of the
+# path; rc 1 where it has none, 2 where the file is refused
+_toml_open_at() {
+    _toml_open "$1" || return $?
+    _toml_path_split "$2" && _toml_lookup || return 1
+}
+
+# _toml_open_rows <file> <path> -> the same, of an array of tables and nothing else
+_toml_open_rows() {
+    [[ -n "$1" && -n "$2" ]] || return 1
+    _toml_open_at "$1" "$2" || return $?
+    [[ "${_TOML_T[$_tl_node]}" == aot ]]
+}
+
 # _toml_children <node> -> `_tc_keys`, the keys of a table in file order
 _toml_children() {
     local k="${_TOML_K[$1]-}"
@@ -352,9 +366,7 @@ toml_keys() {
 toml_has_section() {
     local file="${1:-}" section="${2:-}"
     [[ -n "$file" && -n "$section" ]] || return 1
-    _toml_open "$file" || return $?
-    _toml_path_split "$section" || return 1
-    _toml_lookup || return 1
+    _toml_open_at "$file" "$section" || return $?
     case "${_TOML_T[$_tl_node]}" in
         aot) return 0 ;;
         table) [[ "${_TOML_F[$_tl_node]-}" != *X* ]] ;;
@@ -368,9 +380,7 @@ toml_has_section() {
 toml_subsections() {
     local file="${1:-}" parent="${2:-}" k child
     [[ -n "$file" && -n "$parent" ]] || return 1
-    _toml_open "$file" || return $?
-    _toml_path_split "$parent" || return 1
-    _toml_lookup || return 1
+    _toml_open_at "$file" "$parent" || return $?
     [[ "${_TOML_T[$_tl_node]}" == table ]] || return 1
     _toml_children "$_tl_node"
     for k in "${_tc_keys[@]}"; do
@@ -464,12 +474,7 @@ toml_inline_has() { toml_inline_get "${1:-}" "${2:-}" >/dev/null 2>&1; }
 # Fails where the path names anything other than an array of tables.
 # Usage: toml_table_count "file.toml" "products" -> prints 3
 toml_table_count() {
-    local file="${1:-}" path="${2:-}"
-    [[ -n "$file" && -n "$path" ]] || return 1
-    _toml_open "$file" || return $?
-    _toml_path_split "$path" || return 1
-    _toml_lookup || return 1
-    [[ "${_TOML_T[$_tl_node]}" == aot ]] || return 1
+    _toml_open_rows "${1:-}" "${2:-}" || return $?
     printf '%s\n' "${_TOML_N[$_tl_node]}"
 }
 
@@ -478,12 +483,8 @@ toml_table_count() {
 # be extended with a key and handed to `toml_get`.
 # Usage: toml_tables "file.toml" "products" -> prints products.0, products.1, ...
 toml_tables() {
-    local file="${1:-}" path="${2:-}" i n
-    [[ -n "$file" && -n "$path" ]] || return 1
-    _toml_open "$file" || return $?
-    _toml_path_split "$path" || return 1
-    _toml_lookup || return 1
-    [[ "${_TOML_T[$_tl_node]}" == aot ]] || return 1
+    local path="${2:-}" i n
+    _toml_open_rows "${1:-}" "$path" || return $?
     n="${_TOML_N[$_tl_node]}"
     for (( i = 0; i < n; i++ )); do
         printf '%s.%s\n' "$path" "$i"
@@ -506,9 +507,7 @@ toml_is_true() {
 toml_section_pairs() {
     local file="${1:-}" section="${2:-}" k child
     [[ -n "$file" && -n "$section" ]] || return 1
-    _toml_open "$file" || return $?
-    _toml_path_split "$section" || return 1
-    _toml_lookup || return 1
+    _toml_open_at "$file" "$section" || return $?
     [[ "${_TOML_T[$_tl_node]}" == table ]] || return 1
     _toml_children "$_tl_node"
     for k in "${_tc_keys[@]}"; do

@@ -1,0 +1,7 @@
+case      one field of one row of a 4094 KB array of tables set, 3 starts per arm
+size      4094
+repeats   3
+baseline  toml_set by the row's index, cold
+bash      5.2.21(1)-release
+host      Linux x86_64
+taken     2026-12-22T22:48:38Z

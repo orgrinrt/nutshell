@@ -8,7 +8,9 @@
 # is a value, over thousands of files. Parsing each is too slow for that, so a
 # file is first scanned as text for the value and parsed only where it is there.
 # The scan can only rule a file out, never in: the reader decides, so a value
-# inside a comment or under another key is rejected by the parse.
+# inside a comment or under another key is rejected by the parse. The row of an
+# array of tables that holds a value is `lib/toml/rows.sh`'s to find, by the
+# same scan over a row's lines.
 
 [ -n "${_NUTSHELL_TOML_FIND_SH:-}" ] && return 0
 _NUTSHELL_TOML_FIND_SH=1
@@ -21,6 +23,33 @@ use super::toml
 _TOML_RE_FIND_NUM='^[+-]?[0-9]'
 _TOML_RE_FIND_DATE='^[0-9]{4}-[0-9]{2}-[0-9]{2}'
 _TOML_RE_FIND_TIME='^[0-9]{2}:[0-9]{2}'
+
+# What `_tf_may` scans for, `_tf_scan` 0 where no scan can rule anything out.
+# Usage: _tf_look_for <value> -> sets `_tf_scan`, `_tf_num` and `_tf_needle`
+#
+# No text to scan for where it is empty, or spans lines, which a file may spell
+# with carriage returns or a trailing backslash, or is an array or an inline
+# table, which `toml_get` prints on one line however the file spells it.
+#[pub(lib)]
+_tf_look_for() {
+    _tf_scan=1 _tf_num=0 _tf_needle="$1"
+    [[ -n "$1" && "$1" != *$'\n'* && "$1" != *$'\r'* ]] || _tf_scan=0
+    case "$1" in '['*|'{'*) _tf_scan=0 ;; esac
+    if [[ "$1" =~ $_TOML_RE_FIND_DATE ]]; then _tf_needle="${1:0:10}"
+    elif [[ "$1" =~ $_TOML_RE_FIND_TIME ]]; then _tf_needle="${1%%Z*}"
+    elif [[ "$1" =~ $_TOML_RE_FIND_NUM ]]; then _tf_num=1
+    fi
+    return 0
+}
+
+# Whether a text may spell the value `_tf_look_for` was given.
+# Usage: _tf_may <text> -> returns 0 where it may, 1 where it cannot
+#[pub(lib)]
+_tf_may() {
+    (( _tf_scan )) || return 0
+    [[ "$1" == *"$_tf_needle"* || "$1" == *'\'* ]] && return 0
+    (( _tf_num )) && [[ "$1" == *[_+]* || "$1" == *0[xob]* ]]
+}
 
 #[pub]
 # Print the files in which a key holds a value, in the order they were given.
@@ -39,32 +68,21 @@ _TOML_RE_FIND_TIME='^[0-9]{2}:[0-9]{2}'
 # not checked.
 # Usage: toml_find id T-4 tickets/*.toml -> prints the matching files; returns 1 when none match, 2 when a candidate is not TOML
 toml_find() {
-    local key="${1:-}" want="${2-}" needle f c scan=1 num=0 rc=0 found=0
+    local key="${1:-}" want="${2-}" f c r rc=0 found=0
     [[ -n "$key" ]] || return 1
     shift 2 || return 1
-    # No text to scan for where it is empty, or spans lines, which a file may
-    # spell with carriage returns or a trailing backslash, or is an array or an
-    # inline table, which `toml_get` prints on one line however the file
-    # spells it.
-    [[ -n "$want" && "$want" != *$'\n'* && "$want" != *$'\r'* ]] || scan=0
-    case "$want" in '['*|'{'*) scan=0 ;; esac
-    needle="$want"
-    if [[ "$want" =~ $_TOML_RE_FIND_DATE ]]; then needle="${want:0:10}"
-    elif [[ "$want" =~ $_TOML_RE_FIND_TIME ]]; then needle="${want%%Z*}"
-    elif [[ "$want" =~ $_TOML_RE_FIND_NUM ]]; then num=1
-    fi
+    _tf_look_for "$want"
     for f in "$@"; do
         [[ -f "$f" && -r "$f" ]] || continue
-        if (( scan )); then
+        if (( _tf_scan )); then
             c=""
-            IFS= read -r -d '' c < "$f"
-            [[ "$c" == *"$needle"* || "$c" == *'\'* ]] || {
-                (( num )) && [[ "$c" == *[_+]* || "$c" == *0[xob]* ]] || continue
-            }
+            IFS= read -r -d '' c < "$f" || true
+            _tf_may "$c" || continue
         fi
-        _toml_value "$f" "$key"
-        case $? in
-            0) [[ "$_tx_out" == "$want" ]] && { printf '%s\n' "$f"; found=1; } ;;
+        r=0
+        _toml_value "$f" "$key" || r=$?
+        case "$r" in
+            0) [[ "$_tx_out" != "$want" ]] || { printf '%s\n' "$f"; found=1; } ;;
             2) rc=2 ;;
         esac
     done

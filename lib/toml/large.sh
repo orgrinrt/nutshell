@@ -25,7 +25,7 @@
 [ -n "${_NUTSHELL_TOML_LARGE_SH:-}" ] && return 0
 _NUTSHELL_TOML_LARGE_SH=1
 
-use super::toml super::toml::impl::bash super::toml::impl::bash_path super::toml::cache super::toml::emit
+use super::toml super::toml::impl::bash super::toml::impl::bash_path super::toml::cache super::toml::emit super::toml::impl::left_out
 
 # The size in bytes from which a file takes this path, measured rather than
 # guessed: `benches/toml-json` prices both routes from 1 KB up, and taplo's
@@ -56,7 +56,7 @@ _tj_large() {
     ! IFS= read -r -d '' c < "$f" || return 3
     (( ${#c} >= _TOML_JSON_LARGE )) || return 3
     if ! _toml_jcache_load "$f" "$c"; then
-        if _tj_tool "$c"; then
+        if _tj_tool "$c" "$f"; then
             by="$_TOML_TOOL"
         else
             _TOML_ID=""
@@ -68,15 +68,16 @@ _tj_large() {
     printf '%s\n' "$_tj_json"
 }
 
-# _tj_tool <text> -> `_tj_json`, the text as taplo's compact JSON; rc 1 where
-# taplo is not the backend, refuses the text, or gives something the floor
-# writes otherwise
+# _tj_tool <text> <file> -> `_tj_json`, the text as taplo's compact JSON; rc 1
+# where taplo is not the backend, refuses the text, gives something the floor
+# writes otherwise, or an empty table for a text that is not empty, which is said
 _tj_tool() {
     local body="$1"
     [[ -z "${_TOML_FLOOR_ONLY:-}" ]] || return 1
     _toml_bom_cut body
     _toml_taplo_compact "$body" || return 1
     [[ "$_tt_json" =~ $_TJ_RE_ODD ]] && return 1
+    [[ "$_tt_json" != "$_TOML_LB$_TOML_RB" ]] || ! _toml_left_all "$2" "$body" || return 1
     _tj_same_wide "$1" "$_tt_json" || return 1
     _tj_json="$_tt_json"
 }

@@ -13,15 +13,18 @@
 # taplo 0.10 refuses a value TOML does not have, and lets some tables be made
 # twice: `[a.b]`, `[a]`, `[a]`, and inside an element of an array of tables one
 # that a dotted key, an inline table or an array has made already, and an inline
-# table with a key twice. So what makes each table is followed through the file, by
-# the rules TOML gives, and taplo answers where nothing is made twice.
+# table with a key twice. It keeps a carriage return at the end of a line of a
+# string, which bash reads as the line end alone. So what makes each table is
+# followed through the file, by the rules TOML gives, and taplo answers where
+# nothing is made twice and no string goes over such a line.
 #
 # mikefarah yq 4.44 takes any table and any key twice, `1__0`, `.5`, `5.` and `\e`
 # among others, and reads a header with no key of its own as something else:
 # `[a]` and then `[c]` loses `a`, `[[a]]` and then `[b.c]` puts the keys of `b.c`
-# in `a`. So it answers only for a plain file: every header and key of bare
-# words, each header with a key under it, and each value a scalar or an array of
-# them on the one line.
+# in `a`; and `[a.0]` under `[[a]]` is its first element to it. So it answers only
+# for a plain file: every header and key of bare words, none in a header after the
+# first beginning as a number, each header with a key under it, and each value a
+# scalar or an array of them on the one line.
 
 [ -n "${_NUTSHELL_TOML_IMPL_STRICT_SH:-}" ] && return 0
 _NUTSHELL_TOML_IMPL_STRICT_SH=1
@@ -34,7 +37,16 @@ use deps
 # table under one element is another than its namesake under the next.
 _TOML_STRICT_AWK='
 function bad() { refused = 1; exit 1 }
-function blanks() { sub(/^[ \t]+/, "", s) }
+function trimmed(t) { sub(/^[ \t]+/, "", t); return t }
+
+# `s` is what is next of the line, a piece of it at a time: cutting a token off the
+# whole of a long line copies the line for each. A token that does not fit has the
+# piece made longer.
+function more(n) {
+    if (pos > length(line)) return 0
+    s = s substr(line, pos, n); pos += n
+    return 1
+}
 
 # A quoted key without its escapes, so two spellings of a key are one. One with a
 # character by its number is not read here.
@@ -49,53 +61,67 @@ function plainly(key,   out, i, c) {
     return out key
 }
 
-# The key path `s` begins with, into `part` and `parts`.
-function keys(   seg) {
-    parts = 0
+# The key path `s` begins with, taken off it into `part`, and how many it has.
+function keys(   seg, n) {
+    n = 0
     while (1) {
-        blanks()
+        if (length(s) < 256) more(1024)
+        s = trimmed(s)
         if (match(s, /^[A-Za-z0-9_-]+/)) seg = substr(s, 1, RLENGTH)
         else if (match(s, /^\047[^\047]*\047/)) seg = substr(s, 2, RLENGTH - 2)
         else if (match(s, /^"([^"\\]|\\.)*"/)) seg = substr(s, 2, RLENGTH - 2)
+        else if (s ~ /^["\047]/ && more(length(s))) continue
         else bad()
         quoted = (substr(s, 1, 1) == "\"")
         s = substr(s, RLENGTH + 1)
-        part[++parts] = (quoted ? plainly(seg) : seg)
-        blanks()
-        if (substr(s, 1, 1) != ".") return
+        part[++n] = (quoted ? plainly(seg) : seg)
+        s = trimmed(s)
+        if (substr(s, 1, 1) != ".") return n
         s = substr(s, 2)
     }
 }
 
-# The rest of a value on this line, to where it ends or the line does. `quote` is
-# the string over several lines it is in, `depth` how many brackets are open.
+# The rest of a value on this line, taken off `s`, and whether it goes on after it.
+# `quote` is the string over several lines it is in, `depth` how many brackets are
+# open.
 function value(   c) {
-    while (s != "") {
+    while (1) {
+        if (length(s) < 64) more(1024)
+        if (s == "") break
         if (quote == "\"") {
             if (match(s, /^[^"\\]+/)) s = substr(s, RLENGTH + 1)
             else if (substr(s, 1, 1) == "\\") s = substr(s, 3)
-            else if (substr(s, 1, 3) == "\"\"\"") { sub(/^"""("?"?)/, "", s); quote = "" }
+            else if (substr(s, 1, 3) == "\"\"\"") closed()
             else s = substr(s, 2)
             continue
         }
         if (quote != "") {
             c = index(s, "\047\047\047")
-            if (!c) { s = ""; break }
-            s = substr(s, c + 3); sub(/^\047\047?/, "", s); quote = ""
+            if (c) { s = substr(s, c); if (length(s) < 5) more(1024); closed() }
+            else { s = substr(s, length(s) - 1); if (!more(1024)) s = "" }
             continue
         }
         c = substr(s, 1, 1)
-        if (c == "#") s = ""
+        if (c == "#") { s = ""; pos = length(line) + 1 }
         else if (substr(s, 1, 3) == "\"\"\"" || substr(s, 1, 3) == "\047\047\047") { quote = c; s = substr(s, 4) }
-        else if (c == "\"") { if (!match(s, /^"([^"\\]|\\.)*"/)) bad(); s = substr(s, RLENGTH + 1) }
-        else if (c == "\047") { if (!match(s, /^\047[^\047]*\047/)) bad(); s = substr(s, RLENGTH + 1) }
+        else if (c == "\"") { if (match(s, /^"([^"\\]|\\.)*"/)) s = substr(s, RLENGTH + 1); else if (!more(length(s))) bad() }
+        else if (c == "\047") { if (match(s, /^\047[^\047]*\047/)) s = substr(s, RLENGTH + 1); else if (!more(length(s))) bad() }
         else if (c == "[") { depth++; scope[depth] = ""; s = substr(s, 2) }
         else if (c == "{") { depth++; scope[depth] = "\035" (++scopes); s = substr(s, 2); inline() }
         else if (c == ",") { s = substr(s, 2); if (depth && scope[depth] != "") inline() }
         else if (c == "]" || c == "}") { depth--; s = substr(s, 2) }
         else { match(s, /^[^][{},"\047#]+/); s = substr(s, RLENGTH + 1) }
     }
-    open = (quote != "" || depth > 0)
+    # taplo keeps a carriage return before a line end in a string, and bash does not.
+    if (cr && quote != "") bad()
+    return (quote != "" || depth > 0)
+}
+
+# The three quotes that end a string, and the one or two before them that are its own.
+function closed(   q) {
+    q = substr(s, 1, 1); s = substr(s, 4); quote = ""
+    if (substr(s, 1, 1) == q) s = substr(s, 2)
+    if (substr(s, 1, 1) == q) s = substr(s, 2)
 }
 
 function header(rows,   i, p) {
@@ -119,9 +145,9 @@ function header(rows,   i, p) {
 
 # The next key of the inline table that is open, which is a table of its own.
 function inline() {
-    blanks()
+    s = trimmed(s)
     if (substr(s, 1, 1) == "}") return
-    keys()
+    parts = keys()
     if (substr(s, 1, 1) != "=") bad()
     pair(scope[depth])
 }
@@ -148,20 +174,21 @@ BEGIN {
     scalar = "(" text "|true|false|" number "|" date ")"
     array = "\\[[ \t]*(" scalar "([ \t]*,[ \t]*" scalar ")*[ \t]*,?)?[ \t]*\\]"
     after = "[ \t]*(#.*)?$"
-    plain_header = "^[ \t]*(\\[" bare "(\\." bare ")*\\]|\\[\\[" bare "(\\." bare ")*\\]\\])" after
+    # yq takes a name that begins as a number does for the index of an array.
+    under = "(\\.(-?[A-Za-z_-][A-Za-z0-9_-]*|-))*"
+    plain_header = "^[ \t]*(\\[" bare under "\\]|\\[\\[" bare under "\\]\\])" after
     plain_pair = "^[ \t]*" bare "[ \t]*=[ \t]*(" scalar "|" array ")" after
 }
 
-{ sub(/\r$/, ""); s = $0 }
-open { value(); next }
-{ blanks() }
+{ cr = sub(/\r$/, ""); line = open ? $0 : trimmed($0); s = substr(line, 1, 1024); pos = 1025 }
+open { open = value(); next }
 s == "" || s ~ /^#/ { next }
 s ~ /^\[/ {
     if (plain && ($0 !~ plain_header || !keyed)) bad()
     keyed = 0
     rows = (substr(s, 1, 2) == "[[")
     s = substr(s, rows ? 3 : 2)
-    keys()
+    parts = keys()
     if (substr(s, 1, 1) != "]") bad()
     header(rows)
     next
@@ -169,11 +196,11 @@ s ~ /^\[/ {
 {
     if (plain && $0 !~ plain_pair) bad()
     keyed = 1
-    keys()
+    parts = keys()
     if (substr(s, 1, 1) != "=") bad()
     pair(at)
     s = substr(s, 2); depth = 0; quote = ""
-    value()
+    open = value()
 }
 END { if (plain && !keyed) refused = 1; exit refused }
 '

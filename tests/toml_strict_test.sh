@@ -153,6 +153,17 @@ _TS_ROWS=$(cat <<'CASES'
 2~[a.b.c.d]\nx=1\n[a.b.c]\ny=2\n[["a.b"]]\n[a.b.c]\nz=3\n~
 2~[a.b.c]\nx=1\n[a.b]\ny=1\n[["a]x"]]\n[a.b]\nz=3\n~
 0~[a]\nb = """x"""" # """\n[c]\nd = '''\n[c]\n'''\n~{"a":{"b":"x\""},"c":{"d":"[c]\n"}}
+0~a = """\r\nx\r\ny"""\r\nb = 1\r\n~{"a":"x\ny","b":1}
+0~a = '''x\r\ny'''\r\n~{"a":"x\ny"}
+0~a = """x \\\r\n  y"""\r\n~{"a":"x y"}
+0~[a]\r\nb = "x"\r\n\r\n[c]\r\nd = [\r\n1,\r\n]\r\n~{"a":{"b":"x"},"c":{"d":[1]}}
+0~[[a]]\nb = 1\n[a.0]\nb = 2\n~{"a":[{"b":1,"0":{"b":2}}]}
+0~[[a]]\nb = 1\n[a.1]\nb = 2\n~{"a":[{"b":1,"1":{"b":2}}]}
+0~[[a]]\nb = 1\n[[a.1]]\nb = 2\n~{"a":[{"b":1,"1":[{"b":2}]}]}
+0~[a]\nb = 1\n[a.-1]\nb = 2\n~{"a":{"b":1,"-1":{"b":2}}}
+0~a = """x"""""\nb = """"y"""\n~{"a":"x\"\"","b":"\"y"}
+2~"q\\"k" = 1\n'q"k' = 2\n~
+0~"q\\"k".a = 1\n["q\\"k".b]\nc = 1\n~{"q\"k":{"a":1,"b":{"c":1}}}
 CASES
     )
 
@@ -243,14 +254,18 @@ it_refuses_a_row_a_reader_gets_wrong() {
 # together at random, most of them making something twice
 _ts_generate() {
     local i l k lines
-    local -a names=(a b c a.b b.c a.b.c '"a"' "'b'" '"a.b"' 'a . b' '"a,b"' '"a]x"' '"a b".c')
+    local -a names=(a b c a.b b.c a.b.c '"a"' "'b'" '"a.b"' 'a . b' '"a,b"' '"a]x"' '"a b".c'
+        0 a.0 a.1 b.-1 '"a\"b"' "'a\"b'")
     local -a vals=(1 '"x"' true '[1, 2]' '[]' '{}' '{a = 1}' '{b.c = 1}' '{a = {b = 1}}' '[{a = 1}]' 1.5
         '"[a]"' "'#'" '"a\"b"' '{a = 1, a = 2}' '{a.b = 1, a.b.c = 2}' '"""x""""' '1_0'
         $'"""\n[a]\n[[a]]\n"""' $'\'\'\'\n[a.b]\n\'\'\'' $'[\n  [1],\n  ["[a]"], # [a]\n]')
     for (( i = 0; i < $2; i++ )); do
         # A third of them plain, which is what yq is asked for.
         local n=${#names[@]} v=${#vals[@]}
+        local eol=$'\n'
         (( i % 3 )) || { n=6 v=5; }
+        # And some as an editor on Windows leaves them.
+        (( i % 7 )) || eol=$'\r\n'
         lines=$(( RANDOM % 7 + 1 ))
         for (( l = 0; l < lines; l++ )); do
             k="${names[RANDOM % n]}"
@@ -261,6 +276,7 @@ _ts_generate() {
                 *) printf '%s = %s\n' "$k" "${vals[RANDOM % v]}" ;;
             esac
         done > "$1/$i.toml"
+        [[ "$eol" == $'\n' ]] || { lines="$(<"$1/$i.toml")"; printf '%s\r\n' "${lines//$'\n'/$'\r\n'}" > "$1/$i.toml"; }
     done
 }
 
@@ -294,4 +310,17 @@ it_answers_generated_files_alike_with_every_reader() {
     assert_ne "$(grep -c '^[0-9]* 0 ' "$d/bash")" "0" "some of them are TOML"
     rm -rf "$d"
     [[ "$ran" == 1 ]] || skip "neither taplo nor yq is here to compare"
+}
+
+#[test]
+it_looks_at_a_long_line_in_a_time_that_grows_with_it() {
+    # Each token was cut off the whole of the line, which copies what is left.
+    local text t0
+    text="a = [$(printf '1,%.0s' {1..150000})1]"
+    text+=$'\n'"b = {$(printf 'k%s = "x\\"y", ' {1..20000})z = 1}"
+    use toml toml::impl::strict
+    t0="$SECONDS"
+    assert_ok _toml_strict taplo "$text"
+    assert_ok test "$(( SECONDS - t0 ))" -lt 10
+    assert_fails _toml_strict taplo "${text%?}, z = 2}"
 }

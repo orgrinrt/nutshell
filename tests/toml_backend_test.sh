@@ -129,7 +129,7 @@ for f in "$3"/*.toml; do
 done
 printf 'backend\t%s\n' "$_TOML_BACKEND"
 EOF
-    ( cd / && XDG_CACHE_HOME="$d/cache" "${NUTSHELL_ROOT}/bin/nutshell" "$d/sub/s.sh" "$FIX" "$_TB_GET" "$d/bad" 2>&1 )
+    ( cd / && TMPDIR="$d" XDG_CACHE_HOME="$d/cache" "${NUTSHELL_ROOT}/bin/nutshell" "$d/sub/s.sh" "$FIX" "$_TB_GET" "$d/bad" 2>&1 )
 }
 
 # _tb_check <backend> <output> -> asserts the backend ran and read every fixture

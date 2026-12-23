@@ -139,8 +139,8 @@ inuse_hold() {
     fs_mkdir "$d" 2>/dev/null || return 1
     printf '%s\n' "$1" > "$d/.path" 2>/dev/null
     : > "$d/${BASHPID:-$$}" 2>/dev/null || return 1
-    _INUSE_HELD="${_INUSE_HELD:-}${_INUSE_HELD:+$'\n'}$1"
     _inuse_arm_trap
+    _INUSE_HELD="${_INUSE_HELD:-}${_INUSE_HELD:+$'\n'}$1"
     return 0
 }
 
@@ -214,18 +214,30 @@ EOF
 # Appended, never assigned. A helper that overwrites the caller's EXIT trap is
 # how a tool loses its own cleanup, and this one is installed from inside a
 # library the caller did not think about.
+#
+# Once a shell, a subshell being one of its own: it holds for itself and ends by
+# itself, and what its parent holds is not its to release. In a subshell `trap -p`
+# prints the parent's trap although the subshell has none, until something is
+# trapped there, so a word that is no signal is, which clears that and sets
+# nothing. The parent's trap added to here would run with the parent at work.
 _inuse_arm_trap() {
-    [ -n "${_INUSE_TRAP_ARMED:-}" ] && return 0
-    _INUSE_TRAP_ARMED=1
+    [ "${_INUSE_TRAP_ARMED:-}" = "${BASHPID:-$$}" ] && return 0
+    _INUSE_TRAP_ARMED="${BASHPID:-$$}"
+    _INUSE_HELD=""
     local prev
-    prev="$(trap -p EXIT 2>/dev/null | sed "s/^trap -- '//; s/' EXIT\$//")"
-    if [ -n "$prev" ]; then
-        # shellcheck disable=SC2064
-        trap "_inuse_release_all; ${prev}" EXIT
-    else
-        trap '_inuse_release_all' EXIT
-    fi
+    trap : NUT_NO_SIGNAL 2>/dev/null || :
+    prev="$(trap -p EXIT 2>/dev/null)"
+    # Printed as the words of a `trap` call, so they are read as those.
+    eval "set -- ${prev}"
+    prev="${3:-}"
+    # The status the shell ends with is what the caller's trap finds in `$?`. The
+    # `&&` lets it be other than 0 under `set -e`.
+    # shellcheck disable=SC2064
+    trap "_inuse_rc=\$?; _inuse_release_all; _inuse_status \"\$_inuse_rc\" && :${prev:+$'\n'}${prev}" EXIT
 }
+
+# _inuse_status <n> -> returns it
+_inuse_status() { return "$1"; }
 
 #[pub]
 # Wait until nobody else is holding that path.

@@ -283,10 +283,12 @@ toml_row_get() {
 # twice, is refused with the file as it was.
 #
 # The file is walked and not parsed where the array is named by one key, so a row
-# goes onto thousands in the time of one read and one write.
+# goes onto thousands in the time of one read and one write. What is not parsed is not
+# checked, as in `toml_row_set`: a file that is no TOML somewhere else gets its row all
+# the same, where `toml_append_table` refuses it, and so does this for a path.
 # Usage: toml_row_append "tasks.toml" task id T-5 status open -> prints task.17; returns 2 for a path one header cannot add to or fields that make no table
 toml_row_append() {
-    local file="${1:-}" array="${2:-}" key="${2:-}" verb="append a row to" e i IFS=$' \t\n'
+    local file="${1:-}" array="${2:-}" key="${2:-}" verb="append a row to" e i n IFS=$' \t\n'
     local _twf_out=() _twk_out _ts_out
     [[ -n "$file" && -n "$array" ]] || return 1
     shift 2
@@ -302,7 +304,10 @@ toml_row_append() {
                 e="${_trw_to[i]}"
                 while (( e > _trw_low )) && [[ "${_TL[e]}" =~ $_TOML_RE_BLANK ]]; do e=$(( e - 1 )); done
             fi
-            _tw_read "$file"
+            # The lines the place was found in, and not the file again, which another
+            # may have written to since.
+            _tw_lines=("${_trw_lines[@]}") _tw_end="" n=$(( ${#_trw_lines[@]} - 1 ))
+            [[ -n "${_tw_lines[n]}" ]] || { unset "_tw_lines[n]"; _tw_end=$'\n'; }
             _tw_key "${_tp_pseg[0]}" || return 2
             _tw_row_in "$e" "[[$_twk_out]]" ${_twf_out[@]+"${_twf_out[@]}"}
             _toml_seg_show "${_tp_pseg[0]}"

@@ -510,3 +510,29 @@ it_appends_to_many_rows_without_reading_each() {
     assert_eq "$(tail -n 4 "$d/f.toml")" $'state = "open"\n\n[[task]]\nid = "T-x"'
     rm -rf "$d"
 }
+
+#[test]
+it_puts_a_row_in_the_text_it_found_its_place_in() {
+    # The file was read again for the lines, and with another's write in between the
+    # row went where its place had been, inside a string of theirs.
+    local d; d="$(mktemp -d)"
+    printf '[[t]]\nid = 1\n[b]\nc = 1\n' > "$d/f.toml"
+    (
+        eval "$(declare -f _trw_scan | sed '1s/.*/_tra_scan()/')"
+        _trw_scan() { _tra_scan "$@" || return 1; printf 's = """\none\ntwo\nthree"""\n[[t]]\n' > "$d/f.toml"; }
+        assert_eq "$(toml_row_append "$d/f.toml" t id 2)" "t.1"
+    ) || fail "the append"
+    assert_eq "$(cat "$d/f.toml")" $'[[t]]\nid = 1\n\n[[t]]\nid = 2\n[b]\nc = 1'
+    rm -rf "$d"
+}
+
+#[test]
+it_checks_no_more_of_a_file_than_it_reads_for_a_row() {
+    # As `toml_row_set`: the walk does not parse the other rows, and touches none.
+    local d; d="$(mktemp -d)"
+    printf '[[t]]\nid = 1\nid = 1\n' > "$d/f.toml"
+    assert_eq "$(toml_row_append "$d/f.toml" t id 2)" "t.1"
+    assert_eq "$(cat "$d/f.toml")" $'[[t]]\nid = 1\nid = 1\n\n[[t]]\nid = 2'
+    assert_fails toml_append_table "$d/f.toml" t 2>/dev/null
+    rm -rf "$d"
+}

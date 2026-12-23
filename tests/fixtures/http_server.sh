@@ -116,33 +116,38 @@ srv_start() {
     ) >/dev/null 2>&1 &
     _SRV_PID=$!
     _SRV_PORT="$port"
-    srv_ready "$dir"
+    srv_ready "$dir" 0
 }
 
-# srv_ready <dir> -> returns once the server for the next request listens, or the
-# last one has been served
+# srv_ready <dir> <n> -> returns once <n> requests have been served and the server
+# for the next listens, or the last one has been served; one that never does fails
+# the test
+#
+# How many is the caller's to say: a request the client gave up on may not be on
+# file yet, so what is there says nothing of what was sent.
 #
 # The one before has gone by then: while it had its connection its socket still
 # took another, which it dropped when it ended. Read from the kernel's table, so
 # the wait makes no connection of its own; a host without it waits a while.
 srv_ready() {
-    local hex i up
+    local hex i up n="$2"
     hex="$(printf '%04X' "$_SRV_PORT")"
     for ((i = 0; i < 400; i++)); do
-        up=""; [[ -r "$1/up" ]] && up="$(cat "$1/up")"
+        up=0; [[ -s "$1/up" ]] && up="$(cat "$1/up")"
         [[ "$up" == over ]] && return 0
-        if [[ "$up" == "$(( $(srv_requests "$1") + 1 ))" ]]; then
+        if [[ "$up" -gt "$n" ]]; then
             [[ -r /proc/net/tcp ]] || { sleep 0.3; return 0; }
             grep -q ":${hex} 00000000:0000 0A" /proc/net/tcp && return 0
         fi
         sleep 0.025
     done
-    return 0
+    fail "the server for request $((n + 1)) never listened"
+    return 1
 }
 
 # srv_requests <dir> -> how many requests the server was sent
 # Each is on file before it is answered, so the count is whole once the client is
-# back.
+# back with an answer. A client that gave up may be back sooner: `srv_ready` first.
 srv_requests() {
     local f n=0
     for f in "$1"/req.*; do

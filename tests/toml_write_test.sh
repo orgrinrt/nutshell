@@ -8,7 +8,7 @@
 # eats the file around it looks correct in every test that only reads the
 # value back.
 
-use toml toml::write test
+use toml toml::write toml::rows test
 
 _tw_dir() { mktemp -d; }
 
@@ -839,4 +839,40 @@ it_keeps_the_mark_of_a_file_whose_only_key_goes() {
     assert_eq "$_tw_b" $'\xef\xbb\xbf'
     _tw_after '\xef\xbb\xbf' toml_set a 1
     assert_eq "$_tw_b" $'\xef\xbb\xbfa = 1\n'
+}
+
+# --- a link stays a link -----------------------------------------------------
+
+#[test]
+it_writes_the_file_a_link_leads_to_and_leaves_the_link() {
+    local d; d="$(_tw_dir)"
+    mkdir "$d/real" "$d/links"
+    printf '[[r]]\nid = "a"\n' > "$d/real/x.toml"
+    ln -s ../real/x.toml "$d/links/one.toml"
+    ln -s "$d/links/one.toml" "$d/two.toml"
+    assert_ok toml_set "$d/two.toml" k 1
+    assert_ok toml_row_set "$d/two.toml" r id a n 2
+    assert_ok toml_append_table "$d/links/one.toml" r
+    assert_ok toml_unset "$d/links/one.toml" k
+    ( cd "$d/links" && toml_set one.toml k 3 )
+    _tw_bytes "$d/real/x.toml"
+    assert_eq "$_tw_b" $'k = 3\n[[r]]\nid = "a"\nn = 2\n\n[[r]]\n'
+    assert_ok test -L "$d/two.toml"
+    assert_ok test -L "$d/links/one.toml"
+    assert_eq "$(ls "$d/real" "$d/links" | tr '\n' ' ')" "$d/links: one.toml  $d/real: x.toml "
+    rm -rf "$d"
+}
+
+#[test]
+it_makes_the_file_a_link_names_and_does_not_have() {
+    local d; d="$(_tw_dir)"
+    ln -s new.toml "$d/l.toml"
+    assert_ok toml_set "$d/l.toml" a 1
+    assert_ok test -L "$d/l.toml"
+    _tw_bytes "$d/new.toml"
+    assert_eq "$_tw_b" $'a = 1\n'
+    ln -s round.toml "$d/round.toml"
+    assert_fails toml_set "$d/round.toml" a 1
+    assert_ok test -L "$d/round.toml"
+    rm -rf "$d"
 }

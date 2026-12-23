@@ -171,11 +171,13 @@ _tw_read() {
 # Renamed into place, so a reader never sees a half-written file and a crash
 # partway leaves the original intact. The file that takes its place is a copy of
 # it first, so it has the mode the file had and not the 600 `mktemp` gives, a
-# read-only one included, and its last line ends as it did.
+# read-only one included, and its last line ends as it did. A path that is a link
+# stays one: the file it leads to is the one replaced.
 #[pub(lib)]
 _tw_out() {
-    local tmp _fso dest n=${#_tw_lines[@]} shut=0
-    fs_operand "$1"; dest="$_fso"
+    local tmp _fsl dest n=${#_tw_lines[@]} shut=0
+    fs_follow "$1" || return 1
+    dest="$_fsl"
     tmp="$(mktemp "$dest.XXXXXX")" || return 1
     cp -p "$dest" "$tmp" || { rm -f "$tmp"; return 1; }
     [[ -w "$tmp" ]] || { shut=1; chmod u+w "$tmp" || { rm -f "$tmp"; return 1; }; }

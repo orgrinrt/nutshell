@@ -209,6 +209,9 @@ _nut_resolve() {
         toml::impl::left_out)
             { [ "$_nr_reach" = public ] && { echo "nutshell: 'toml::impl::left_out' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/toml/impl/left_out.sh"; return 0; }
             ;;
+        toml::impl::strict)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'toml::impl::strict' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/toml/impl/strict.sh"; return 0; }
+            ;;
         toml::impl::taplo)
             { [ "$_nr_reach" = public ] && { echo "nutshell: 'toml::impl::taplo' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/toml/impl/taplo.sh"; return 0; }
             ;;

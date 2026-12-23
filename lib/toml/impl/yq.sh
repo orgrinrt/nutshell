@@ -19,6 +19,8 @@
 # No guard against a second load: `lib/toml.sh` loads this again to bind the
 # functions below once a reset has put its stubs back.
 
+use super::toml::impl::strict
+
 # The types whose text this tool gives other than `lib/toml.sh` names it: none.
 _TOML_TOOL_REWRITES=""
 
@@ -26,6 +28,7 @@ _TOML_TOOL_REWRITES=""
 # A file with no keys comes back from yq as `null`, which is the empty table.
 #[pub(super)]
 _toml_tool_json() {
+    _toml_strict yq "$1" || return 1
     _tt_json="$(printf '%s' "$1" | NUT_TOML_FLOAT="${_TOML_US}f" "$_TOML_TOOL" -p toml -o json \
         '(.. | select(tag == "!!float")) |= {strenv(NUT_TOML_FLOAT): to_string}' 2>/dev/null)" || return 1
     [[ "$_tt_json" != null ]] || _tt_json="{}"

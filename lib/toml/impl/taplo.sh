@@ -13,6 +13,8 @@
 # No guard against a second load: `lib/toml.sh` loads this again to bind the
 # functions below once a reset has put its stubs back.
 
+use super::toml::impl::strict
+
 # The types whose text this tool gives other than `lib/toml.sh` names it:
 # a float, `1e3` as `1000.0` and `1.50` as `1.5`, and a date-time, `+00:00`
 # as `Z` and `.500` as `.5`. `from_json.sh` flags each, and the floor answers it.
@@ -21,6 +23,7 @@ _TOML_TOOL_REWRITES="float dt"
 # _toml_tool_json <text> -> `_tt_json`, the text as JSON; non-zero where taplo refuses it
 #[pub(super)]
 _toml_tool_json() {
+    _toml_strict taplo "$1" || return 1
     _tt_json="$(printf '%s' "$1" | "$_TOML_TOOL" get -o json 2>/dev/null)"
 }
 
@@ -33,6 +36,7 @@ _toml_tool_json() {
 # at the line's start, so no string's text is touched.
 #[pub(super)]
 _toml_tool_compact() {
+    _toml_strict taplo "$1" || return 1
     _tt_json="$(printf '%s' "$1" | "$_TOML_TOOL" get -o json 2>/dev/null \
         | LC_ALL=C sed -E 's/^ +//; s/^("([^"\\]|\\.)*"): /\1:/' | LC_ALL=C tr -d '\n'; \
         exit "${PIPESTATUS[1]}")" || return 1

@@ -17,8 +17,8 @@
 # JSON has the values and not how the file wrote them, so whatever turns on
 # that, a table's header or an inline table, `[[x]]` or an array of inline
 # tables, header order, the text of an array as written, is answered by the
-# floor, and so is any file a tool refuses: the floor then reads it or names
-# why not. Writing is the floor's line editor in `lib/toml/write.sh` whatever
+# floor, and so is any file a tool refuses, or may read where TOML refuses it
+# (`lib/toml/impl/strict.sh`): the floor then reads it or names why not. Writing is the floor's line editor in `lib/toml/write.sh` whatever
 # reads.
 #
 # A tool that leaves out what the file holds is not taken at its word in
@@ -168,9 +168,6 @@ _toml_tool_pick() {
         nut_reload super::toml::impl::taplo
         _TOML_BACKEND=taplo
     elif deps_has yq >/dev/null && [[ "$(deps_variant yq)" == mikefarah ]]; then
-        # FIXME(1d1168da9656): mikefarah yq 4.44.3 reads a key or a table
-        # defined twice instead of refusing the file, so where it is the only
-        # tool an invalid file reads; taplo goes first for that.
         _TOML_TOOL="$(deps_path yq)"
         nut_reload super::toml::impl::yq
         _TOML_BACKEND=yq

@@ -294,3 +294,54 @@ it_lists_loaded_modules_by_the_names_a_use_takes() {
     assert_eq "$out" "$(printf '%s\n' "$out" | sort -u)"
     rm -rf "$d"
 }
+
+#[test]
+it_keeps_a_function_a_sourced_file_defines_over_a_later_use() {
+    # The script's own text does not hold the definition, only what brings it
+    # in: a file it sources, a module of its unit, or an `eval`.
+    _st_dir || return 0
+    printf '[package]\nname = "u"\nversion = "0.1.0"\n' > "$_ST_D/nut.toml"
+    printf 'mine lib/mine.sh\n' > "$_ST_D/lib.nut"
+    mkdir "$_ST_D/lib"
+    printf 'log_warn() { printf "mine\\n"; }\n' > "$_ST_D/lib/mine.sh"
+    local how out
+    for how in '. "${NUTSHELL_SCRIPT_DIR}/lib/mine.sh"' 'if :; then source "${NUTSHELL_SCRIPT_DIR}/lib/mine.sh"; fi' \
+        ':;. "${NUTSHELL_SCRIPT_DIR}/lib/mine.sh"' 'use super::mine' 'eval "log_warn() { printf \"mine\\n\"; }"'; do
+        out="$(_st_run "$how"$'\nuse log\nlog_warn x\nlog_info y')"
+        assert_eq "$out" $'mine\n[INFO] y' "$how"
+    done
+    # Brought in after the module, it is over it as it always was.
+    out="$(_st_run $'use log\n. "${NUTSHELL_SCRIPT_DIR}/lib/mine.sh"\nuse fs\nlog_warn x')"
+    assert_eq "$out" "mine"
+    rm -rf "$_ST_D"
+}
+
+#[test]
+it_loads_once_a_module_whose_stub_a_capture_calls_later_on() {
+    _st_dir || return 0
+    local text out
+    while IFS= read -r text; do
+        [ -n "$text" ] || continue
+        printf -v text '%b' "$text"
+        out="$(_st_run 'nutshell_loaded fs && printf "before "'$'\n'"$text")"
+        assert_eq "$out" "before b" "$text"
+    done <<'CASES'
+x="$(printf /a/b | { read -r p; fs_basename "$p"; })"; printf "%s" "$x"
+x="$(printf '' ; fs_basename /a/b)"; printf "%s" "$x"
+x="$(true &&\nfs_basename /a/b)"; printf "%s" "$x"
+x="$(p="$(printf /a/b)"; fs_basename "$p")"; printf "%s" "$x"
+x="$(if fs_exists /; then printf b; fi)"; printf "%s" "$x"
+x="$( (true); ! fs_exists / || printf b)"; printf "%s" "$x"
+CASES
+    # A name that is an argument there, or a call outside, loads nothing.
+    while IFS= read -r text; do
+        [ -n "$text" ] || continue
+        out="$(_st_run "$text"$'\nprintf "[%s]" "$(nutshell_modules | tr "\\n" " ")"')"
+        assert_eq "$out" "[]" "$text"
+    done <<'CASES'
+x="$(printf fs_basename; echo log_info)"
+x="$(echo a)"; false && fs_basename /a
+x="$(echo "$(echo a) fs_basename" b)"; false && fs_exists /
+CASES
+    rm -rf "$_ST_D"
+}

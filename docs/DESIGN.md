@@ -362,9 +362,10 @@ nothing; the stubs cost about 2ms a start, measured in `benches/start-cost`.
 
 Before the script runs, the interpreter reads its text once, cut at each `(`
 and at each `function `, for two things the rules below use: the functions of
-the table it defines (`name()`, `name ()`, `function name`), and those it calls
-as the first word of a `$(`. That is about 0.2ms for a short script and 2.5ms
-for a 13KB one. Text in a file the script sources is not read.
+the table it defines (`name()`, `name ()`, `function name`), and those a `$(` of
+it calls, as the first word of any command there. That is about 0.2ms for a
+short script and 2.5ms for a 13KB one. Text in a file the script sources is not
+read, only that there is one.
 
 Three rules keep a script working as it did when both modules loaded first:
 
@@ -374,17 +375,18 @@ Three rules keep a script working as it did when both modules loaded first:
   by a later `use` of its module, or of a module that loads it. Where the text
   defines one, `use` asks `_nut_prelude_keep`, before the module is first
   sourced, which of those are there and are not stubs, and puts them back
-  afterwards; that is one fork. A script that defines none pays nothing. One
-  defined in a sourced file is not seen, and a later `use` goes over it.
+  afterwards; that is one fork. A script that defines none pays nothing. Where
+  the text sources a file, evals or loads another unit's module, any of them may
+  be defined there, so every function of the module is looked at.
 - A stub called inside `$(...)` loads its module in that subshell, and the load
   is lost with it, so every call pays the whole load again: twenty
   `$(fs_basename)` calls took 1508ms a start, some 75ms each, where with `fs`
   loaded first they take a few milliseconds. So a module whose function the
-  text calls first in a `$(` is loaded once before the script runs, and the
-  twenty calls take 79ms (`benches/start-cost`). A call reached through a pipe
-  or a later word in the `$(`, or from a sourced file, is not seen, and still
-  pays the load in each subshell; a script that wants none of this cost writes
-  the `use`.
+  text calls in a `$(`, first or after a `|`, a `;`, a `&` or a line's end, is
+  loaded once before the script runs, and the twenty calls take 79ms
+  (`benches/start-cost`). A call from a sourced file is not seen, and still pays
+  the load in each subshell; a script that wants none of this cost writes the
+  `use`.
 
 ## Impl File Contract
 

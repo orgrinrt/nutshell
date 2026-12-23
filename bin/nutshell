@@ -144,9 +144,10 @@ _nut_prelude_stubs
 # Now that `use` loads the module, it would go over the script's function;
 # `use` calls this first, sources, then evals what it left. Only names in
 # `_NUT_PRELUDE_OWN`, the table's functions the script's text defines, are
-# looked at, and `use` calls this only where there is one, so a script that
-# defines none pays nothing: a capture is a fork, and this runs on the first
-# load of every module the table names.
+# looked at, or every name where the text brings in more text, which may define
+# any. `use` calls this only where there is one, so a script that defines none
+# and brings in none pays nothing: a capture is a fork, and this runs on the
+# first load of every module the table names.
 _NUT_PRELUDE_FILES=""
 _nut_prelude_keep() {
     _NUT_PK=""
@@ -166,7 +167,7 @@ _nut_prelude_keep() {
     fns="${fns%%$'\n'*}"
     mod="${fns%% *}"; fns="${fns#* }"
     for f in $fns; do
-        [[ "$_NUT_PRELUDE_OWN" == *" $f "* ]] || continue
+        [[ "$_NUT_PRELUDE_OWN" == "*" || "$_NUT_PRELUDE_OWN" == *" $f "* ]] || continue
         declare -F "$f" >/dev/null && have+=" $f"
     done
     [[ -n "$have" ]] || return 0
@@ -563,14 +564,16 @@ export NUTSHELL_SCRIPT NUTSHELL_SCRIPT_DIR
 # is lost with it, so a loop of `x="$(fs_basename "$p")"` paid the whole load
 # on every pass. A function of the table written first in a `$(` of the text
 # has its module loaded here, once, before the script runs, as the interpreter
-# loaded `extern` and `log` before every script on dev. A call reached through
-# a pipe, a later word in the `$(` or a file the script sources is still lazy,
-# and pays the load in each subshell.
+# loaded `extern` and `log` before every script on dev. So has one written first
+# in any later command of the capture, after a `|`, a `;`, a `&` or a line's end
+# and the words a command may follow. A call in a file the script sources is
+# still lazy, and pays the load in each subshell.
 #
 # And the functions of the table the text defines, `name()`, `name ()` or
-# `function name`, go in `_NUT_PRELUDE_OWN` for `_nut_prelude_keep`. One
-# defined in a file the script sources is not seen, and a later `use` of its
-# module goes over it.
+# `function name`, go in `_NUT_PRELUDE_OWN` for `_nut_prelude_keep`. A text that
+# sources a file, evals or loads a module of another unit may be given any of
+# them there, and says `*`: it is not read, and `use` then looks at what is
+# defined, one fork a module of the table.
 #
 # The text is cut at each `(` and at each `function ` by the shell's own field
 # splitting, globbing off, one pass each; only 80 bytes at the edge of a piece
@@ -592,11 +595,16 @@ _nut_prelude_owner() {
     [[ -n "$_npo" ]]
 }
 _nut_prelude_scan() {
-    local text="" mods="" own=" " f prev="" p IFS noglob="" _npo
+    local text="" mods="" own=" " f prev="" p IFS noglob="" _npo depth=0 i j
     local word_end='(^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*$'
     local word_start='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)'
-    local -a parts defs
+    local before='^[[:space:]]*(([!{]|if|then|elif|else|while|until|do)[[:space:]]+)+'
+    local -a parts defs segs cmds
     IFS= read -r -d '' text < "$1"
+    if [[ "$text" == *[[:space:]\;\&\|\{\(]'. '* || "$text" == '. '* || "$text" == *'source '* \
+        || "$text" == *'eval '* || "$text" == *'use '*'::'* ]]; then
+        _NUT_PRELUDE_OWN="*"
+    fi
     [[ "$text" == *'('* || "$text" == *'function '* ]] || return 0
     [[ "$-" == *f* ]] && noglob=1
     set -f
@@ -605,13 +613,24 @@ _nut_prelude_scan() {
     IFS=$'\x1e'
     defs=( ${text//'function '/$'\x1e'} )
     IFS=$' \t\n'
-    [[ -n "$noglob" ]] || set +f
     for p in "${parts[@]}"; do
-        if [[ "${prev: -1}" == '$' ]]; then
-            # `$(` then its first word: a call in a capture.
-            f=""; [[ "${p:0:80}" =~ $word_start ]] && f="${BASH_REMATCH[1]}"
-            _nut_prelude_owner "$f" && [[ " $mods " != *" $_npo "* ]] && mods+=" $_npo"
-        elif [[ "$p" =~ ^[[:space:]]*\) ]]; then
+        if (( depth > 0 )) || [[ "${prev: -1}" == '$' ]]; then
+            # In a capture: the first word of each command there. What follows
+            # a `)` goes on with the command before it, up to the next one.
+            depth=$(( depth + 1 ))
+            IFS=')'; segs=( $p" " ); IFS=$' \t\n'
+            for (( i = 0; i < ${#segs[@]} && depth > 0; i++ )); do
+                IFS=';|&'; cmds=( ${segs[i]//$'\n'/;} ); IFS=$' \t\n'
+                for (( j = (i > 0); j < ${#cmds[@]}; j++ )); do
+                    f="${cmds[j]:0:80}"
+                    [[ "$f" =~ $before ]] && f="${f:${#BASH_REMATCH[0]}}"
+                    [[ "$f" =~ $word_start ]] || continue
+                    _nut_prelude_owner "${BASH_REMATCH[1]}" && [[ " $mods " != *" $_npo "* ]] && mods+=" $_npo"
+                done
+                (( i == ${#segs[@]} - 1 )) || depth=$(( depth - 1 ))
+            done
+        fi
+        if [[ "$p" =~ ^[[:space:]]*\) ]]; then
             # `name (` then `)`: a definition.
             f="$prev"; (( ${#f} > 80 )) && f="${f: -80}"
             [[ "$f" =~ $word_end ]] || { prev="$p"; continue; }
@@ -625,7 +644,8 @@ _nut_prelude_scan() {
         f="${BASH_REMATCH[1]}"
         _nut_prelude_owner "$f" && own+="${f} "
     done
-    [[ "$own" == " " ]] || _NUT_PRELUDE_OWN="$own"
+    [[ -n "$noglob" ]] || set +f
+    [[ "$own" == " " || -n "$_NUT_PRELUDE_OWN" ]] || _NUT_PRELUDE_OWN="$own"
     # shellcheck disable=SC2086
     [[ -z "$mods" ]] || use $mods
 }

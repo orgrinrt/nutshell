@@ -99,43 +99,6 @@ _NUTSHELL_ROOT="$_ncd"
 
 # Export for use by modules
 export NUTSHELL_ROOT="${_NUTSHELL_ROOT}"
-# Read from the manifest rather than written here.
-#
-# It was a constant somebody had to remember to bump, and forgetting it is
-# silent: `init` said 0.6.0 while the newest tag was 0.6.1, because that
-# release was documentation and its bump got reverted before merging. A
-# release with nothing else to change is exactly when it is forgotten.
-#
-# Read as text, not through the toml module, because this runs before any
-# module is loaded and the parser is itself a module. One key, one shape.
-# _nutshell_read_version -> `_NUT_VER`, the version `[package]` names
-_nutshell_read_version() {
-    local f="${_NUTSHELL_ROOT}/nut.toml" line in_pkg=0
-    [ -r "$f" ] || return 1
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            \[package\]*) in_pkg=1; continue ;;
-            \[*\]*)       in_pkg=0; continue ;;
-        esac
-        [ "$in_pkg" -eq 1 ] || continue
-        case "$line" in
-            version*=*)
-                line="${line#*=}"
-                line="${line#"${line%%[![:space:]]*}"}"
-                line="${line#[\"\']}"
-                line="${line%%[!0-9.]*}"
-                [ -n "$line" ] || continue
-                _NUT_VER="$line"; return 0 ;;
-        esac
-    done < "$f"
-    return 1
-}
-# Into a variable rather than captured, since a capture is a fork before a
-# script has run a line.
-_NUT_VER=""
-_nutshell_read_version 2>/dev/null
-export NUTSHELL_VERSION="$_NUT_VER"
-
 # Script identity belongs to the interpreter invocation, not to ancestry. The
 # interpreter exports NUTSHELL_SCRIPT and NUTSHELL_SCRIPT_DIR after this file
 # runs, so its own script keeps them; a process that sources init directly
@@ -656,11 +619,57 @@ _nut_gate() {
     esac
 }
 
+# What `nut.toml` says that is wanted before a module can be: the version of this
+# library and its features. The toml module is what reads the file, and loading
+# it for these would cost more than all the rest of a start, so what it read is
+# kept in `package.nut` by `bin/nut-gen-package`, with the text it was read from,
+# and taken only where `nut.toml` is that text to the byte. An edited one is read
+# through the module until the file is generated again, slower and never wrong,
+# and the `resolver_current` check says so.
+# _nut_package_load -> `_NUT_VER`, and `_NUT_FEATURE_ROWS`, `|<name>=<names it turns on>` each
+_NUT_PACKAGE_READY=0 _NUT_VER="" _NUT_FEATURE_ROWS=""
+_nut_package_load() {
+    [[ "$_NUT_PACKAGE_READY" == 1 ]] && return 0
+    _NUT_PACKAGE_READY=1
+    local text="" kept="" word rest ver="" rows=""
+    [[ -r "${_NUTSHELL_ROOT}/nut.toml" ]] || return 1
+    if [[ -r "${_NUTSHELL_ROOT}/package.nut" ]]; then
+        IFS= read -r -d '' text < "${_NUTSHELL_ROOT}/nut.toml"
+        {
+            while IFS=' ' read -r word rest; do
+                case "$word" in
+                    version) ver="$rest" ;;
+                    feature) rows+="|${rest%% *}=${rest#* }" ;;
+                    ---)     break ;;
+                esac
+            done
+            IFS= read -r -d '' kept
+        } < "${_NUTSHELL_ROOT}/package.nut"
+        if [[ -n "$text" && "$kept" == "$text" ]]; then
+            _NUT_VER="$ver" _NUT_FEATURE_ROWS="$rows"
+            return 0
+        fi
+    fi
+    _nut_package_read
+}
+
+# The same, from `nut.toml` itself. The reader in bash alone, since a tool is
+# picked by asking `deps`, whose modules may be gated on a feature.
+_nut_package_read() {
+    local IFS=' ' f="${_NUTSHELL_ROOT}/nut.toml" _TOML_FLOOR_ONLY=1 name
+    local -a names=()
+    use toml 2>/dev/null || return 1
+    _NUT_VER="$(toml_get "$f" package.version)" || _NUT_VER=""
+    _NUT_VER="${_NUT_VER%%[!0-9.]*}"
+    _NUT_FEATURE_ROWS=""
+    while IFS= read -r name; do
+        [[ -n "$name" && "$name" != *[!A-Za-z0-9_-]* ]] || continue
+        toml_array "$f" "features.${name}" names || continue
+        _NUT_FEATURE_ROWS+="|${name}=${names[*]}"
+    done < <(toml_keys "$f" features)
+}
+
 # Which features are on, worked out once from `nut.toml` and the environment.
-#
-# Read here rather than through `toml`, because a gate is what `use` consults
-# and `use` is what would load `toml`. A dozen lines of `[features]` parsing
-# beats a cycle.
 #
 # The shape is cargo's: a table of names, each a list of other names it turns
 # on, and a `default` set that `NUT_NO_DEFAULT_FEATURES` drops. `NUT_FEATURES`
@@ -678,7 +687,7 @@ _nut_features_load() {
     [ "$_NUT_FEATURES_READY" = "1" ] && return 0
     _NUT_FEATURES_READY=1
 
-    local toml="${_NUTSHELL_ROOT}/nut.toml" line insec=0 seen=0 key rest want
+    local want
     _NUT_FEATURES=""
 
     want=""
@@ -690,64 +699,8 @@ _nut_features_load() {
     case "$want" in
         ' '|'') return 0 ;;
     esac
-    [ -r "$toml" ] || { _NUT_FEATURES=" ${NUT_FEATURES:-} "; return 0; }
-
-    # `<name> = [...]` inside `[features]`, one per line. A feature whose list
-    # names others turns those on too, which is the one bit of cargo's model
-    # that is not just a set.
-    local names="" lists="" n more
-    while IFS= read -r line || [ -n "$line" ]; do
-        # Leading space is legal TOML. Without this an indented `[features]`
-        # was not a table at all, so every feature came back undeclared and
-        # every module gated on one silently did not load.
-        line="${line#"${line%%[![:space:]]*}"}"
-        case "$line" in
-            \[features\]*) insec=1; seen=1; continue ;;
-            # Stop at the end of the section rather than reading to the end of
-            # the file. `[features]` sits at line 51 of 329 here, and walking
-            # the remaining 278 in shell was most of what a parse cost.
-            \[*\]*) [ "$seen" = "1" ] && break; insec=0; continue ;;
-        esac
-        [ "$insec" = "1" ] || continue
-        case "$line" in ''|'#'*) continue ;; esac
-        case "$line" in *=*) ;; *) continue ;; esac
-        key="${line%%=*}"; rest="${line#*=}"
-        key="${key%"${key##*[![:space:]]}"}"; key="${key#"${key%%[![:space:]]*}"}"
-        case "$key" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
-        # A value may span lines, which is legal and was being read as an empty
-        # list: `default = [` on its own line took everything after the `[`,
-        # found nothing, and dropped every entry the list actually named.
-        case "$rest" in
-            *\[*)
-                while :; do
-                    case "$rest" in *\]*) break ;; esac
-                    IFS= read -r more || break
-                    rest="${rest} ${more}"
-                done ;;
-        esac
-        # The list, with the brackets, quotes and commas taken out.
-        #
-        # Chopped rather than handed to `tr`. The substitution and the pipe and
-        # the exec came to 9.2ms per parse, on a file with two rows in it, and
-        # this runs on every lookup of a feature-gated module. A commit that
-        # measured a full twelve-module load at 363ms was spending 28 of them
-        # here. The loop below leaves the process.
-        rest="${rest#*\[}"; rest="${rest%%]*}"
-        n=""
-        while [ -n "$rest" ]; do
-            case "$rest" in
-                [\"\',]*) rest="${rest#?}"; continue ;;
-            esac
-            n="${n}${rest%%[\"\',]*}"
-            case "$rest" in
-                *[\"\',]*) rest="${rest#*[\"\',]}" ;;
-                *) rest="" ;;
-            esac
-        done
-        rest="$n"
-        names="${names} ${key}"
-        lists="${lists}|${key}=${rest}"
-    done < "$toml"
+    _nut_package_load || { _NUT_FEATURES=" ${NUT_FEATURES:-} "; return 0; }
+    local lists="$_NUT_FEATURE_ROWS" n
 
     # Walk what was asked for, adding what each one names, until nothing new
     # appears. A feature naming itself, or a cycle, terminates because a name
@@ -761,8 +714,8 @@ _nut_features_load() {
             # a gate it does not know and for the same reason: a feature that
             # is a typo turns nothing on, and the module gated on the correct
             # spelling is then simply absent with nothing said about it.
-            case " $names " in
-                *" $cur "*) ;;
+            case "$lists" in
+                *"|${cur}="*) ;;
                 *) printf 'nutshell: unknown feature %s\n' "$cur" >&2 ;;
             esac
             _NUT_FEATURES="${_NUT_FEATURES} ${cur}"
@@ -1219,3 +1172,8 @@ _nut_deps_pin_check() { use deps::pins || return 0; _deps_pin_check "$@"; }
 # loaded module: it is part of the interpreter, and `nutshell_modules` lists
 # what a script asked for.
 _nut_loaded_set LOADED_AS key "${_NUTSHELL_ROOT}/lib/key.sh"
+
+# The version, of this library and so of the script that loads it. Last, since an
+# edited manifest is read by a module.
+_nut_package_load 2>/dev/null
+export NUTSHELL_VERSION="$_NUT_VER"

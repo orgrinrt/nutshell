@@ -380,9 +380,11 @@ STUB
     done
 }
 
+# The probe's file goes in the test's own directory: under this PATH its `rm` may
+# be a wrapper that finds nothing it needs, and the file stays.
 _stat_flag_under() {
     local dir="$1"
-    bash -c '
+    TMPDIR="$dir" bash -c '
         PATH="$1"; export PATH
         . "$2"/init || exit 1
         use checkcache
@@ -434,7 +436,7 @@ it_reads_a_real_mtime_and_size_through_whichever_stat_it_picked() {
     # nothing about the answer. The note is here rather than inside the quoted
     # program below, where an apostrophe ends the quoting.
     local got
-    got="$(bash -c '
+    got="$(TMPDIR="$d" bash -c '
         PATH="$1"; export PATH
         . "$2"/init || exit 1
         use checkcache

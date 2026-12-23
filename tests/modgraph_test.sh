@@ -120,6 +120,7 @@ it_keeps_two_libraries_cache_apart() {
     modgraph_build "$other"
 
     assert_ne "$(_mg_cache_file "$a")" "$(_mg_cache_file "$other")"
+    rm -rf "$other"
 }
 
 #[test]
@@ -403,6 +404,7 @@ it_keys_the_cache_on_files_below_the_top_directory() {
     printf 'one() { :; }\ntwo() { :; }\n' > "$d/lib/sub/x.sh"
     after="$(_mg_cache_file "$d/lib")"
     assert_ne "$before" "$after"
+    rm -rf "$d"
 }
 
 #[test]
@@ -419,6 +421,7 @@ it_keys_the_cache_on_the_manifest() {
     printf 'y   lib/x.sh\n' > "$d/lib.nut"
     after="$(_mg_cache_file "$d/lib")"
     assert_ne "$before" "$after"
+    rm -rf "$d"
 }
 
 #[test]

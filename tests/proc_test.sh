@@ -364,14 +364,31 @@ _pr_outlives() {
     if [ "$_pr_way" != "setsid perl" ]; then
         assert_eq "$(ps -o sid= -p "$pid" | tr -d ' ')" "$pid" "a session of its own without: ${_pr_way:-nothing}"
     fi
-    kill -HUP "$pid" 2>/dev/null
-    [ "$_pr_way" != "setsid perl" ] || assert_ok kill -0 "$pid" "it does not heed a hang-up"
-    kill "$pid" 2>/dev/null; return 0
+    kill "$pid"
+    assert_ok _pr_gone "$pid"
 }
 #[test]
 it_leaves_a_program_started_apart_running_when_its_caller_has_ended() {
     _pr_begin
     _pr_apart_each _pr_outlives || assert_eq "one of them" "all well"
+    _pr_end
+}
+
+_pr_stays() {
+    # The program sends them to itself, so each is acted on before its next line.
+    local signals="INT QUIT"
+    [ "$_pr_way" != "setsid perl" ] || signals="$signals HUP"
+    rm -f "$_PRT/done"
+    # shellcheck disable=SC2086
+    proc_apart "$_PRT/log" "$_PRT/signals" $signals > /dev/null
+    assert_ok _pr_come "$_PRT/done"
+    assert_eq "$(cat "$_PRT/done" 2>/dev/null)" "$signals" "without: ${_pr_way:-nothing}"
+}
+#[test]
+it_starts_a_program_apart_that_heeds_no_interrupt_and_no_hang_up_it_can_be_sent() {
+    _pr_begin
+    _pr_prog signals 'for s in "$@"; do kill -"$s" "$$"; done; echo "$*" > "${0%/*}/done"'
+    _pr_apart_each _pr_stays || assert_eq "one of them" "all well"
     _pr_end
 }
 
@@ -397,9 +414,10 @@ it_gives_a_program_started_apart_none_of_the_callers_descriptors() {
 it_starts_nothing_apart_that_it_cannot() {
     _pr_begin
     a_function() { :; }
+    : > "$_PRT/plain"
     local want log what
     local rc out
-    for out in "2|$_PRT/log" "2||ls" "2|$_PRT/log|a_function" "2|$_PRT/log|export" "127|$_PRT/log|no-such-program" "1|$_PRT/none/log|ls"; do
+    for out in "2|$_PRT/log" "2||ls" "2|$_PRT/log|a_function" "2|$_PRT/log|export" "127|$_PRT/log|no-such-program" "127|$_PRT/log|$_PRT/none/x" "2|$_PRT/log|$_PRT/plain" "2|$_PRT/log|$_PRT" "1|$_PRT/none/log|ls"; do
         IFS='|' read -r want log what <<< "$out"
         rc=0; out="$(proc_apart "$log" ${what:+"$what"} 2>"$_PRT/err")" || rc=$?
         assert_eq "$rc:$out" "$want:" "${what:-no command} to ${log:-no file}"

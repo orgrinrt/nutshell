@@ -91,7 +91,8 @@ _proc_timeout() {
 # held by one is not held on by it.
 #
 # The directory and the environment are the caller's. It does not heed an
-# interrupt, as nothing started in the background by a script does; `kill` ends it.
+# interrupt or a quit from the keyboard, as nothing started in the background by a
+# script does; `kill` ends it.
 # It is a program and not a function, which no other process can run. One that is
 # there and cannot be run, a script without its interpreter say, has a pid and the
 # reason in the file.
@@ -103,7 +104,7 @@ proc_apart() {
     # The program of the name, whatever builtin or function the caller has of it.
     case "$1" in */*) ;; *) at="$(deps_path "$1")" || at="" ;; esac
     if [ -d "$at" ] || [ ! -x "$at" ]; then
-        type "$1" >/dev/null 2>&1 || { echo "[ERROR] proc_apart: no '$1' here" >&2; return 127; }
+        [ -e "$at" ] || type "$1" >/dev/null 2>&1 || { echo "[ERROR] proc_apart: no '$1' here" >&2; return 127; }
         echo "[ERROR] proc_apart: '$1' is no program, so no other process can run it" >&2; return 2
     fi
     shift; set -- "$at" "$@"
@@ -130,7 +131,9 @@ _proc_apart() {
         [ "${#fd}" -eq 1 ] || [ -n "${BASH_VERSION:-}" ] || continue  # any bash: reads all the digits
         eval "exec $fd>&-"
     done
-    set -- -c 'echo "$$" >&3; exec 3>&-; exec "$@"' sh "$@"
+    # What is ignored stays so in the command. A shell gives what it starts in the
+    # background that, and the `exec` here would undo it.
+    set -- -c 'trap "" INT QUIT; echo "$$" >&3; exec 3>&-; exec "$@"' sh "$@"
     case "$way" in
         setsid) exec "$(deps_path setsid)" sh "$@" ;;
         perl)   exec "$(deps_path perl)" -MPOSIX -e 'POSIX::setsid(); exec { $ARGV[0] } @ARGV' sh "$@" ;;

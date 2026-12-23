@@ -126,9 +126,9 @@ _toml_cache_trusted() {
 # With `tool`, the tree of the JSON the picked tool gave for the text, which is
 # kept beside the floor's under the tool's name. The tool is picked before this
 # is asked, so a tool that is hidden or pinned elsewhere never answers from here.
-# Read whole from one open descriptor first, then that descriptor's file
-# checked, then what was read run: a tree swapped in after the check is never
-# the one that runs.
+# Opened once, that descriptor's file checked, then read from it and run: a file
+# swapped in after the check is never the one that runs, and one that is not to be
+# trusted is never read, whatever its size.
 #[pub(super)]
 _toml_cache_load() {
     local f="$1" _tc_src="$2" kind="${3-}" _tcb _tca _tcr _tcm g fd ok=1 fresh=0
@@ -150,8 +150,7 @@ _toml_cache_load() {
             [[ "$_tca" -nt "$g" ]] || return 1
         done
         { exec {fd}< "$_tca"; } 2>/dev/null || return 1
-        IFS= read -r -d '' _tcm <&"$fd"
-        _toml_cache_trusted "$_tca" "$fd" "$_tcr" || ok=0
+        if _toml_cache_trusted "$_tca" "$fd" "$_tcr"; then IFS= read -r -d '' _tcm <&"$fd"; else ok=0; fi
         exec {fd}<&-
         [[ "$ok" == 1 ]] || return 1
         fresh=1
@@ -232,14 +231,16 @@ _toml_jcache_load() {
     done
     _toml_cache_by
     { exec {fd}< "$_tca"; } 2>/dev/null || return 1
-    IFS= read -r hdr <&"$fd"
-    if [[ "$hdr" == "${_tcb}|${#src}|"* ]]; then
+    # Checked before a byte is read, as above, and the line read no further than
+    # one of these goes.
+    if ! _toml_cache_trusted "$_tca" "$fd" "$_tcr"; then
+        ok=0
+    elif IFS= read -r -n "$(( ${#_tcb} + 64 ))" hdr <&"$fd"; [[ "$hdr" == "${_tcb}|${#src}|"* ]]; then
         IFS= read -r -N "${#src}" kept <&"$fd"
         IFS= read -r -d '' json <&"$fd"
     else
         ok=0
     fi
-    _toml_cache_trusted "$_tca" "$fd" "$_tcr" || ok=0
     exec {fd}<&-
     (( ok )) || return 1
     [[ "$kept" == "$src" && "$hdr" == "${_tcb}|${#src}|${#json}" ]] || return 1

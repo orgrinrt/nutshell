@@ -748,3 +748,27 @@ it_runs_the_tool_again_once_what_reads_its_json_is_newer() {
         assert_eq "$out" "tool 1 tool 2" "$g"
     done
 }
+
+#[test]
+it_reads_nothing_of_a_kept_file_it_does_not_trust() {
+    # A file others can write was read whole before it was looked at, so one of any
+    # size was. What is read of one is counted by the time it takes: 60 MB against a
+    # file that is not kept at all.
+    local of at base t0 spent
+    for of in "" .json; do
+        if [[ -n "$of" ]]; then _tc_large; else _tc_fresh; fi
+        _tc_place
+        local ask='toml_get "$f" package.name >/dev/null; '
+        [[ -z "$of" ]] || ask='toml_to_json "$f" >/dev/null; '
+        _tc_ask "$ask" NUT_DEPS_HIDE="taplo yq" >/dev/null
+        at="$_TC_AT$of"
+        assert_ok test -f "$at"
+        base="$(_tc_ask 'rm -f "'"$at"'"; t="${EPOCHREALTIME/./}"; '"$ask"'echo $(( ${EPOCHREALTIME/./} - t ))' NUT_DEPS_HIDE="taplo yq" | tail -n 1)"
+        head -c 60000000 /dev/zero | tr '\0' 'x' > "$at"
+        touch -d 'now + 60 seconds' "$at"
+        chmod 666 "$at"
+        spent="$(_tc_ask 't="${EPOCHREALTIME/./}"; '"$ask"'echo $(( ${EPOCHREALTIME/./} - t ))' NUT_DEPS_HIDE="taplo yq" | tail -n 1)"
+        assert_ok test "$spent" -lt "$(( base * 2 + 100000 ))"
+        rm -rf "$_TC_D"
+    done
+}

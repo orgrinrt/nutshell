@@ -5,7 +5,8 @@
 # Part of nutshell - Everything you need, in a nutshell.
 # https://github.com/orgrinrt/nutshell
 #
-# This file provides GNU stat-based implementation of fs_size and fs_mtime.
+# This file provides GNU stat-based implementation of fs_size, fs_mtime, fs_mode
+# and fs_owner.
 # When sourced, it REPLACES the stubs in fs.sh with the real functions.
 # =============================================================================
 
@@ -29,6 +30,19 @@ _fs_mtime_stat_gnu_impl() {
     deps_run stat -c%Y -- "$path"
 }
 
+# The mode and the owner of what a link leads to, in octal and as a number.
+_fs_mode_stat_gnu_impl() {
+    local path="${1:-}"
+    [ ! -e "$path" ] && return 1
+    deps_run stat -L -c%a -- "$path"
+}
+
+_fs_owner_stat_gnu_impl() {
+    local path="${1:-}"
+    [ ! -e "$path" ] && return 1
+    deps_run stat -L -c%u -- "$path"
+}
+
 # Sourced, always: the resolver is the only thing that opens this file, and it
 # sources it. The `if [[ "${BASH_SOURCE[0]}" != "${0}" ]]` this replaces asked
 # whether that was so, which is a question with one answer and a bad
@@ -42,4 +56,14 @@ _fs_size() {
 #[pub(super)]
 _fs_mtime() {
     _fs_mtime_stat_gnu_impl "$@"
+}
+
+#[pub(super)]
+_fs_mode() {
+    _fs_mode_stat_gnu_impl "$@"
+}
+
+#[pub(super)]
+_fs_owner() {
+    _fs_owner_stat_gnu_impl "$@"
 }

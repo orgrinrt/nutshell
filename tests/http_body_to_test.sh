@@ -56,23 +56,98 @@ it_leaves_nothing_of_the_file_or_of_a_try_before_in_an_empty_body() { _hb_each _
 
 _hb_broken() {
     srv_start "$PORT" "$DIR" 'cut:HTTP/1.1 200 OK\r\nContent-Length: 50\r\nConnection: close\r\n\r\nshort' \
-        'cut:HTTP/1.1 200 OK\r\nContent-Length: 50\r\nConnection: close\r\n\r\nshort'
+        'cut:HTTP/1.1 200 OK\r\nContent-Length: 50\r\nConnection: close\r\n\r\nshort' "200:whole"
     printf 'old' > "$DIR/out"
     assert_fails http_get "$URL" --body-to "$DIR/out"
     assert_eq "$(http_status)|$(cat "$DIR/out")" "|old" "$1"
     assert_contains "$(http_body)" "$1 error: "
     assert_eq "$(find "$DIR" -name 'out.*' | grep -c .)" "0" "$1, nothing beside it"
+    http_get "$URL" >/dev/null || true
+    assert_eq "$(http_status)" "200" "$1, one that answers"
     assert_fails http_get "$URL" --body-to "$DIR/no/such/out"
     assert_contains "$(http_body)" "Cannot write"
+    assert_eq "$(http_status)$(http_headers)" "" "$1, and no status of the call before"
+    assert_fails http_get "$URL" --body-to "$DIR"
+    assert_contains "$(http_body)" "Cannot write" "$1, a directory"
 }
 
 #[test]
 it_leaves_the_file_as_it_was_where_there_was_no_answer() { _hb_each _hb_broken; }
 
-_hb_gzip() {
-    local packed; packed="$(printf 'plain words\n' | gzip -nc | od -An -v -tx1 | tr -d ' \n')"
-    local n="$(( ${#packed} / 2 ))" text=""
+_hb_open() {
+    # A 503 and then the answer: a pipe and what the caller has open get one body.
+    srv_start "$PORT" "$DIR" "503:the page of a try" "200:first" "200:second" "200:third" "200:fourth" "200:fifth"
+    mkfifo "$DIR/pipe"; ( cat "$DIR/pipe" > "$DIR/piped" ) &
+    assert_ok http_get "$URL" --body-to "$DIR/pipe"
+    wait "$!"
+    assert_eq "$(cat "$DIR/piped")" "first" "$1, a pipe"
+    { echo before; http_get "$URL" --body-to /dev/stdout; echo ":$?"; } > "$DIR/cap"
+    assert_eq "$(cat "$DIR/cap")" "before
+second:0" "$1, the output, where it is a file"
+    assert_eq "$(http_get "$URL" --body-to /dev/stdout | cat)" "third" "$1, and a pipe"
+    { echo before >&7; http_get "$URL" --body-to /dev/fd/7; echo ":$?" >&7; } 7> "$DIR/cap"
+    assert_eq "$(cat "$DIR/cap")" "before
+fourth:0" "$1, a descriptor"
+    { echo before; http_download "$URL" /dev/stdout; echo ":$?"; } > "$DIR/cap"
+    assert_eq "$(cat "$DIR/cap")" "before
+fifth:0" "$1, a download"
+}
+
+#[test]
+it_writes_a_body_once_to_a_pipe_and_to_what_the_caller_has_open() { _hb_each _hb_open; }
+
+# _hb_packed <text> -> `$text`, it packed, in printf's escapes, and `$n` how long that is
+_hb_packed() {
+    local packed; packed="$(printf '%s' "$1" | gzip -nc | od -An -v -tx1 | tr -d ' \n')"
+    n="$(( ${#packed} / 2 ))" text=""
     while [[ -n "$packed" ]]; do text+="\\x${packed:0:2}"; packed="${packed:2}"; done
+}
+
+_hb_gzip_not_whole() {
+    local n text; _hb_packed 'plain words, and some more of them to have some length'
+    local cut="${text:0:$(( ${#text} / 8 * 4 ))}" short long
+    # Broken off before its length, and whole by its length and no whole gzip.
+    long="cut:HTTP/1.1 200 OK\\r\\nContent-Encoding: gzip\\r\\nContent-Length: $n\\r\\nConnection: close\\r\\n\\r\\n$cut"
+    short="$(_hb_raw 'Content-Encoding: gzip\r\n' "$cut" "$(( ${#cut} / 4 ))" '200 OK')"
+    srv_start "$PORT" "$DIR" "$long" "$long" "$long" "$long" "$short" "$short"
+    printf 'old' > "$DIR/out"
+    assert_fails http_get "$URL" --compressed --body-to "$DIR/out"
+    assert_eq "$(http_status)|$(cat "$DIR/out")" "|old" "$1, broken off"
+    assert_fails http_download "$URL" "$DIR/out" --compressed
+    assert_eq "$(cat "$DIR/out")" "old" "$1, a download broken off"
+    # curl gives what it could unpack of this one, and says nothing.
+    [[ "$1" == wget ]] || return 0
+    assert_fails http_get "$URL" --compressed --body-to "$DIR/out"
+    assert_eq "$(http_status)|$(cat "$DIR/out")" "|old" "$1, no whole gzip"
+}
+
+#[test]
+it_takes_no_compressed_answer_that_broke_off_for_a_whole_one() {
+    deps_has gzip || { skip "no gzip on this machine"; return 0; }
+    _hb_each _hb_gzip_not_whole
+}
+
+_hb_gzip_named() {
+    local n text answer; _hb_packed 'plain words'
+    answer="$(_hb_raw 'Content-Type: application/x-gzip\r\ncontent-encoding: GZIP\r\n' "$text" "$n" '200 OK')"
+    URL="${URL%/x}/x.tgz"
+    srv_start "$PORT" "$DIR" "$answer" "$answer" "$(_hb_raw '' "$text" "$n" '200 OK')"
+    assert_ok http_get "$URL" --compressed
+    assert_eq "$(http_body)" "plain words" "$1"
+    assert_ok http_download "$URL" "$DIR/out" --compressed
+    assert_eq "$(cat "$DIR/out")" "plain words" "$1, a download"
+    assert_ok http_get "$URL" --compressed --body-to "$DIR/out"
+    assert_eq "$(wc -c < "$DIR/out" | tr -d ' ')" "$n" "$1, a file that is gzip itself stays so"
+}
+
+#[test]
+it_gives_a_compressed_answer_plain_whatever_its_name_and_type() {
+    deps_has gzip || { skip "no gzip on this machine"; return 0; }
+    _hb_each _hb_gzip_named
+}
+
+_hb_gzip() {
+    local n text; _hb_packed $'plain words\n'
     local answer; answer="$(_hb_raw 'Content-Encoding: gzip\r\n' "$text" "$n" '200 OK')"
     srv_start "$PORT" "$DIR" "$answer" "$answer" "$answer"
     assert_ok http_get "$URL" --compressed

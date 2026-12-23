@@ -69,6 +69,28 @@ _http_wget_answered() {
     esac
 }
 
+# A body that came as gzip, made plain. wget's own `--compression` takes one that
+# broke off for a whole one, and leaves one packed where the url ends in `.gz` or
+# the type is gzip, so it is asked for by its header and unpacked here.
+# Usage: _http_wget_unpack <file> -> returns 1 where it is no gzip, or none that is whole
+#[pub(super)]
+_http_wget_unpack() {
+    [[ "$_HTTP_O_COMPRESSED" == 1 && -f "$1" && -s "$1" ]] || return 0
+    local line coding=""
+    while IFS= read -r line; do
+        case "$line" in [Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Ee][Nn][Cc][Oo][Dd][Ii][Nn][Gg]:*) coding="${line#*:}" ;; esac
+    done <<<"$_HTTP_LAST_HEADERS"
+    coding="${coding//[[:space:]]/}"
+    case "${coding,,}" in gzip|x-gzip) ;; *) return 0 ;; esac
+    # The packed bytes go beside it, so the file keeps its own mode.
+    local rc=0 packed
+    packed="$(mktemp "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || return 1
+    cat "$1" > "$packed" && "$(deps_path gzip)" -dc < "$packed" 2>/dev/null >| "$1" || rc=1
+    rm -f "$packed"
+    [[ "$rc" -eq 0 ]] || _hw_said+="${_hw_said:+$'\n'}the answer is not whole gzip"
+    return "$rc"
+}
+
 # One attempt, as `_http_request_curl` makes one.
 # Usage: _http_request_wget <method> <url> <data> -> _HTTP_LAST_STATUS, _HTTP_LAST_HEADERS and _HTTP_LAST_BODY
 #[pub(super)]
@@ -118,14 +140,17 @@ _http_request_wget() {
     _http_body_begin
     LANGUAGE=C "$_HTTP_CALL_BIN" -O "${_HTTP_BODY_AT:-$apart/body}" "${wget_args[@]}" >"$apart/out" 2>"$apart/said" || exit_code=$?
     _HTTP_TRY_RC=$exit_code
+    _http_text_of "$apart/said"
+    _http_wget_parse_err "$_http_text"
+    local answered=1
+    _http_wget_answered "$method" "$exit_code" "$hops" \
+        && _http_wget_unpack "${_HTTP_BODY_AT:-$apart/body}" && _http_wget_unpack "$apart/out" && answered=0
     _http_text_of "$apart/out"; body="$_http_text"
     _http_text_of "$apart/body"; body+="$_http_text"
-    _http_text_of "$apart/said"
     rm -rf "$apart"
 
-    _http_wget_parse_err "$_http_text"
     _HTTP_LAST_BODY="$body"
-    _http_wget_answered "$method" "$exit_code" "$hops" && return 0
+    [[ "$answered" -ne 0 ]] || return 0
 
     _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""
     _HTTP_LAST_BODY="wget error: ${_hw_said:-the answer is not HTTP}"

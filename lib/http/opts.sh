@@ -27,15 +27,9 @@
 #                               is written once the answer is whole, and `http_body`
 #                               is empty then
 #   --compressed                the answer may come compressed, and is given plain.
-#                               curl asks for all it knows and wget for gzip
-#   --body-to <f>               the answer's body, whatever its status, to a file and
-#                               not to a variable, which holds no NUL: what a call
-#                               that needs the bytes and the status takes, where
-#                               `http_download` is for a file or a failure. The file
-#                               is written once the answer is whole, and `http_body`
-#                               is empty then
-#   --compressed                the answer may come compressed, and is given plain.
-#                               curl asks for all it knows and wget for gzip
+#                               curl asks for all it knows, and with wget it is gzip.
+#                               Of one that has its whole length and is no whole
+#                               gzip curl gives what there is, and wget fails
 #   --insecure                  TLS is not verified, for this call alone. It is
 #                               a test-only escape, for a local self-signed host.
 #
@@ -249,7 +243,9 @@ _http_opts_args() {
         fi
     fi
     if [[ "$_HTTP_O_COMPRESSED" == "1" ]]; then
-        if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then _HTTP_X_ARGS+=(--compressed); else _HTTP_X_ARGS+=(--compression=auto); fi
+        if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then _HTTP_X_ARGS+=(--compressed)
+        # `_http_wget_unpack` undoes it. With nothing to do that with, it is not asked for.
+        elif deps_has gzip; then _HTTP_X_ARGS+=("--header=Accept-Encoding: gzip"); fi
     fi
     if [[ "$_HTTP_O_INSECURE" == "1" ]]; then
         if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then _HTTP_X_ARGS+=(-k); else _HTTP_X_ARGS+=(--no-check-certificate); fi

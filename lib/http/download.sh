@@ -37,6 +37,7 @@ _http_download_once() {
             "${_HTTP_X_ARGS[@]}" \
             "$url" 2>&1 >/dev/null)" || rc=$?
         _http_wget_parse_err "$raw"
+        [[ "$rc" -ne 0 ]] || _http_wget_unpack "$output" || rc=1
     fi
     _HTTP_TRY_RC=$rc
     # Asked for only where it is newer, and it is not: an answer, with no file.
@@ -45,39 +46,75 @@ _http_download_once() {
     return 1
 }
 
-# The file a download is written to until it is whole, into `_fsd`: beside the one
-# it is for, with its mode, so a download that fails leaves what was there. A
-# device or a pipe is written as it is, and so is a file in a directory where no
-# other can be made, `_fsd` empty for both. One that may not be written is refused,
-# though the one beside it could take its place. A signal that ends the shell in the
-# middle of a download leaves the one beside it.
-# Usage: _http_download_draft <file> -> returns 1 where it cannot be written
-#[pub(super)]
+# The file a download is written to until it is whole, into `_hd_at`: beside the one
+# it is for, with its mode, so a download that fails leaves what was there. For a
+# pipe, a device and what the caller has open, which take each byte once, and for a
+# file in a directory where no other can be made, it is a temporary one, copied out
+# by `_http_download_put`. One that may not be written is refused, though the one
+# beside it could take its place. A signal that ends the shell in the middle of a
+# download leaves the one it was written to.
+# Usage: _http_download_draft <file> -> returns 1 where it cannot be written, with no status, no headers and the reason as the body
 _http_download_draft() {
-    _fsd="" _fsl="" _fsw=""
-    if [[ -f "$1" ]]; then
-        [[ -w "$1" ]] || return 1
-        fs_draft "$1" 2>/dev/null || _fsd=""
-    elif [[ ! -e "$1" ]]; then
-        fs_follow "$1" || return 1
-        _fsd="${_fsl}.$$.${RANDOM}"
-        ( set -C; : > "$_fsd" ) 2>/dev/null
-    fi
+    _hd_at="" _fsd="" _fsl="" _fsw=""
+    case "$1" in
+        /dev/null) _hd_at="$1"; return 0 ;;
+        /dev/stdout|/dev/stderr|/dev/fd/*|/proc/self/fd/*) ;;
+        *)  if [[ -f "$1" ]]; then
+                [[ -w "$1" ]] || { _http_download_refused "$1"; return 1; }
+                fs_draft "$1" 2>/dev/null || _fsd=""
+            elif [[ ! -e "$1" ]]; then
+                fs_follow "$1" && _fsd="${_fsl}.$$.${RANDOM}" \
+                    && ( set -C; : > "$_fsd" ) 2>/dev/null || { _http_download_refused "$1"; return 1; }
+            elif [[ -d "$1" || ! -w "$1" ]]; then
+                _http_download_refused "$1"; return 1
+            fi ;;
+    esac
+    _hd_at="$_fsd"
+    [[ -n "$_hd_at" ]] || _hd_at="$(mktemp "${TMPDIR:-/tmp}/nut-http.XXXXXX")" \
+        || { _http_download_refused "$1"; return 1; }
 }
+
+# _http_download_refused <file> -> what a call leaves where its file cannot be written
+_http_download_refused() {
+    _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""; _HTTP_LAST_BODY="Cannot write: $1"
+}
+
+# What was written to `_hd_at` put where it is for.
+# Usage: _http_download_put <file> -> returns 1 where it cannot be written
+_http_download_put() {
+    local rc=0
+    [[ "$_hd_at" != /dev/null ]] || return 0
+    if [[ -n "$_fsd" ]]; then
+        fs_draft_put || rc=1
+    else
+        # What the caller has open is written where it stands: opened again by its
+        # name, a file there would be written from its start.
+        case "$1" in
+            /dev/stdout) cat "$_hd_at" || rc=1 ;;
+            /dev/stderr) cat "$_hd_at" >&2 || rc=1 ;;
+            /dev/fd/*|/proc/self/fd/*) cat "$_hd_at" >&"${1##*/}" || rc=1 ;;
+            *) cat "$_hd_at" > "$1" || rc=1 ;;
+        esac
+        rm -f "$_hd_at"
+    fi
+    [[ "$rc" -eq 0 ]] || { _http_download_refused "$1"; return 1; }
+}
+
+# _http_download_drop -> what was written to `_hd_at` taken away
+_http_download_drop() { [[ "$_hd_at" == /dev/null ]] || rm -f "$_hd_at"; }
 
 # A request whose body goes to a file, `--body-to`: written beside it, and put there
 # where there was an answer, whatever its status.
 # Usage: _http_to_file <file> <command...> -> the command's status, or 1 where the file cannot be written
 #[pub(super)]
 _http_to_file() {
-    local _fsd _fsl _fsw _fso to="$1" rc=0; shift
-    _http_download_draft "$to" || { _HTTP_LAST_BODY="Cannot write: $to"; return 1; }
-    _HTTP_BODY_AT="${_fsd:-$to}"
+    local _hd_at _fsd _fsl _fsw _fso to="$1" rc=0; shift
+    _http_download_draft "$to" || return 1
+    _HTTP_BODY_AT="$_hd_at"
     "$@" || rc=$?
     _HTTP_BODY_AT=""
-    [[ -n "$_fsd" ]] || return "$rc"
-    [[ "$rc" -eq 0 ]] || { rm -f "$_fsd"; return "$rc"; }
-    fs_draft_put || { _HTTP_LAST_BODY="Cannot write: $to"; return 1; }
+    [[ "$rc" -eq 0 ]] || { _http_download_drop; return "$rc"; }
+    _http_download_put "$to"
 }
 
 # A url to a file, tried again as `http/retry.sh` says. The options are taken and
@@ -85,15 +122,9 @@ _http_to_file() {
 # Usage: _http_download_to <url> <file> -> returns 1 where the file is not written, and is as it was
 #[pub(super)]
 _http_download_to() {
-    local _fsd _fsl _fsw _fso
-    _http_download_draft "$2" || { _HTTP_LAST_BODY="Cannot write: $2"; return 1; }
-    if ! _http_retrying _http_download_once "$1" "${_fsd:-$2}"; then
-        [[ -z "$_fsd" ]] || rm -f "$_fsd"
-        return 1
-    fi
-    if [[ "$_HTTP_LAST_STATUS" == 304 ]]; then
-        [[ -z "$_fsd" ]] || rm -f "$_fsd"
-        return 0
-    fi
-    [[ -z "$_fsd" ]] || fs_draft_put || { _HTTP_LAST_BODY="Cannot write: $2"; return 1; }
+    local _hd_at _fsd _fsl _fsw _fso
+    _http_download_draft "$2" || return 1
+    _http_retrying _http_download_once "$1" "$_hd_at" || { _http_download_drop; return 1; }
+    [[ "$_HTTP_LAST_STATUS" != 304 ]] || { _http_download_drop; return 0; }
+    _http_download_put "$2"
 }

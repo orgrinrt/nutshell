@@ -254,18 +254,25 @@ _nut_manifest_to() {
 # or the string is read. A file that is not TOML is said on stderr by the module
 # and holds no pin.
 #
+# A manifest whose text does not hold the key, nor an escape that could spell a
+# character of it, holds no pin, which is nearly every one, and one read of the text
+# says so. Loading the module to be told the same was most of what a script beside a
+# manifest paid before its first line.
+#
 # Success means a non-empty value, printed and left in `_nut_pin_v`. An empty one
 # used to return 0 and short circuit the version fallback, so a file with a
 # broken branch line and a good version line resolved to no pin at all.
 _nut_pin_v=""
 _nut_pin() {
-    local file="$1" key="$2"
+    local file="$1" key="$2" text=""
+    _nut_pin_v=""
+    IFS= read -r -d '' text 2>/dev/null < "$file" || :
+    [[ "$text" == *"$key"* || "$text" == *\\[uU]* ]] || return 1
     use toml || return 1
     # The floor alone. The script's manifest is not known yet, and a backend
     # picked now would be the one deps finds without the script's pins, kept
     # for the rest of the run.
     local _TOML_FLOOR_ONLY=1
-    _nut_pin_v=""
     # Asked here first so the file is read in this shell, where the module keeps
     # the tree, and the capture below answers from it rather than reading again.
     toml_has "$file" "$key" || return 1
@@ -577,7 +584,11 @@ export NUTSHELL_SCRIPT NUTSHELL_SCRIPT_DIR
 #
 # The text is cut at each `(` and at each `function ` by the shell's own field
 # splitting, globbing off, one pass each; only 80 bytes at the edge of a piece
-# are read for a word, so a long piece costs no more than a short one.
+# are read for a word, so a long piece costs no more than a short one. And only the
+# beginning of a long text is read, as far as `_NUT_PRELUDE_READ`, since the cost is
+# in its pieces: what is past that may define any of the table, so it says `*`, and
+# a capture there loads its module in its own subshell.
+_NUT_PRELUDE_READ=32768
 _NUT_PRELUDE_OWN=""
 declare -A _NUT_PRELUDE_OWNER=()
 _nut_prelude_owner() {
@@ -600,7 +611,8 @@ _nut_prelude_scan() {
     local word_start='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)'
     local before='^[[:space:]]*(([!{]|if|then|elif|else|while|until|do)[[:space:]]+)+'
     local -a parts defs segs cmds
-    IFS= read -r -d '' text < "$1"
+    IFS= read -r -N "$_NUT_PRELUDE_READ" text < "$1"
+    [[ "${#text}" -lt "$_NUT_PRELUDE_READ" ]] || _NUT_PRELUDE_OWN="*"
     if [[ "$text" == *[[:space:]\;\&\|\{\(]'. '* || "$text" == '. '* || "$text" == *'source '* \
         || "$text" == *'eval '* || "$text" == *'use '*'::'* ]]; then
         _NUT_PRELUDE_OWN="*"

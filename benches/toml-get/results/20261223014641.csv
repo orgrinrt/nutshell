@@ -1,0 +1,6 @@
+arm,best_ms,worst_ms,ratio_to_baseline,ran
+floor  command substitutions  cold,331,375,within the noise,yes
+floor  command substitutions  warm,273,294,82%,yes
+floor  one shell,74,82,22%,yes
+floor  one shell  two files in turn,130,182,39%,yes
+floor  twenty processes  warm,699,766,211%,yes

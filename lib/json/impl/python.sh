@@ -63,9 +63,13 @@ import os
 import sys
 
 op = sys.argv[1]
-# The heredoc that carries the document ends it with one newline of its own.
+# The heredoc that carries the document ends it with one newline of its own. A
+# document that is not UTF-8 is not JSON.
 with os.fdopen(3, "rb") as fd:
-    document = fd.read().decode("utf-8", "surrogateescape")
+    try:
+        document = fd.read().decode("utf-8")
+    except UnicodeDecodeError:
+        sys.exit(1)
 if document.endswith("\n"):
     document = document[:-1]
 args = [document] + sys.argv[2:]
@@ -155,12 +159,19 @@ def kind(value):
     return "number"
 
 
-def parent_and_last(data, path):
-    parts = [p for p in path.split("\x1f") if p]
-    current = data
-    for part in parts[:-1]:
-        current = current[int(part)] if isinstance(current, list) else current[part]
-    return current, parts[-1]
+def without(node, parts):
+    """The node without what parts lead to, and as it was where they lead
+    nowhere: a missing parent, a scalar on the way, an index past the end."""
+    part, rest = parts[0], parts[1:]
+    if isinstance(node, list) and is_index(part) and int(part) < len(node):
+        part = int(part)
+    elif not (isinstance(node, dict) and part in node):
+        return node
+    if rest:
+        node[part] = without(node[part], rest)
+    else:
+        del node[part]
+    return node
 
 
 def container_for(part):
@@ -249,18 +260,19 @@ def main():
         data = assign(data, [p for p in path.split("\x1f") if p], value)
         print(dump(data))
     elif op == "delete":
-        current, last = parent_and_last(data, path)
-        if isinstance(current, list):
-            del current[int(last)]
-        else:
-            del current[last]
-        print(dump(data))
+        parts = [p for p in path.split("\x1f") if p]
+        if not parts:
+            return 1
+        print(dump(without(data, parts)))
     elif op == "merge":
         # Shallow, and deliberately. jq's `*` recurses into objects where this
         # replaces them, so one call built a different document depending on
         # the tool; the contract is that the right operand replaces a key
         # rather than merging into it.
-        data.update(load(args[1]))
+        other = load(args[1])
+        if not (isinstance(data, dict) and isinstance(other, dict)):
+            return 1
+        data.update(other)
         print(dump(data))
     else:
         return 2

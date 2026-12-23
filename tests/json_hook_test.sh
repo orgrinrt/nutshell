@@ -113,10 +113,11 @@ it_asks_jq_for_the_length_of_a_number_and_gets_no_length() {
 
 #[test]
 it_asks_jq_where_the_string_is_not_one_it_would_print_as_written() {
-    # A byte that is not UTF-8 jq replaces with U+FFFD; a lone surrogate it
-    # refuses; an escaped NUL it keeps, where bash cannot hold one.
+    # A lone surrogate jq refuses, and an escaped NUL it keeps, where bash cannot
+    # hold one. A byte that is not UTF-8 is not asked about: no document has one.
     _jh_spy || return 0
-    assert_eq "$(json_get "$(printf '{"a":"x\377y"}')" a)" "x�y"
+    assert_eq "$(json_get "$(printf '{"a":"x\377y"}')" a; echo $?)" "1"
+    assert_eq "$(_jh_runs)" "0"
     json_get '{"a":"\ud800x"}' a >/dev/null 2>&1; assert_eq "$?" "1" "a lone surrogate is not JSON to jq"
     assert_eq "$(json_get '{"a":{"b":"\u0000c"}}' a)" '{"b":"\u0000c"}'
     assert_ne "$(_jh_runs)" "0"

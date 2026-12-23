@@ -49,6 +49,8 @@
 #   - a document is exactly one JSON value; text after it, a second value and
 #     nothing at all are not JSON, and neither is a literal JSON does not have
 #     (`01`, `.5`, `1.`, `+1`, `NaN`)
+#   - a document is UTF-8, as RFC 8259 has it: one with a byte that is not part
+#     of a well-formed sequence is not JSON, wherever in it the byte stands
 #   - a segment of digits indexes an array and is a plain key on an object,
 #     `a.0` on `{"a":{"0":1}}` included; any other segment on an array is not
 #     there, so `a.-1`, `a.+1` and `a.1e0` are status 1; leading zeros count
@@ -66,6 +68,12 @@
 #     levels deep, nor python, at any size, is there to print it as written:
 #     it comes back in the tool's spelling, `1e3` as `1E+3` under jq and
 #     `1000` under perl, and not as nothing
+#
+# The writers read a document by the same rule and refuse with 1 what is not one
+# JSON value, and a tool's own status never gets out of them either. A path
+# or a value that is not UTF-8 is refused, since no document can hold it. What a
+# number looks like in a written document is still the tool's: `1e3` comes out
+# `1E+3`, `1000.0` or `1000`, and so does the layout of `json_pretty`.
 # =============================================================================
 
 # Prevent multiple inclusion
@@ -358,17 +366,24 @@ json_set() {
     local json="${1:-}" value="${3:-}"
     _json_needs_tool json_set || return 2
     [ -z "$json" ] && return 1
+    use super::json::utf8 && _json_utf8 "${2:-}${_JSON_US}${value}" || return 1
     _json_segs "${2:-}" || return 2
     "_json_set_${_JSON_NOW}" "$json" "$_js_out" "$value"
 }
 
 #[pub]
 # Delete a key from JSON
+# What `json_get` finds at the path is taken out. Where it finds nothing, for a
+# missing parent, a scalar on the way or an index past the end, the document
+# comes back as it was, status 0: what was asked to be gone is.
 # Usage: json_delete '{"a":1,"b":2}' "a" -> '{"b":2}'
-# Returns: JSON with key removed; status 2 with none of jq, python or perl
+# Usage: json_delete '{"b":2}' "a.c" -> '{"b":2}'
+# Returns: JSON with key removed; status 1 where the path names nothing or the
+# document is not one JSON value, 2 with none of jq, python or perl
 json_delete() {
     local json="${1:-}"
     _json_needs_tool json_delete || return 2
+    [ -z "$json" ] && return 1
     _json_segs "${2:-}" || return 2
     "_json_delete_${_JSON_NOW}" "$json" "$_js_out"
 }
@@ -376,10 +391,14 @@ json_delete() {
 #[pub]
 # Merge two JSON objects (second overwrites first for conflicts)
 # Usage: json_merge '{"a":1}' '{"b":2}' -> '{"a":1,"b":2}'
-# Returns: Merged JSON object; status 2 with none of jq, python or perl
+# Returns: Merged JSON object; status 1 where either is not an object, 2 with
+# none of jq, python or perl
 json_merge() {
-    local json1="${1:-\{\}}" json2="${2:-\{\}}"
+    local json1="${1:-}" json2="${2:-}"
+    [ -n "$json1" ] || json1='{}'
+    [ -n "$json2" ] || json2='{}'
     _json_needs_tool json_merge || return 2
+    use super::json::utf8 && _json_utf8 "$json2" || return 1
     "_json_merge_${_JSON_NOW}" "$json1" "$json2"
 }
 
@@ -408,8 +427,8 @@ json_compact() {
 #[pub]
 # Write JSON to a file (pretty printed)
 # Usage: json_write '{"a":1}' "/path/to/file.json"
-# Returns: 0 on success, 1 on failure, 2 with none of jq, python or perl, and
-# then the file is not touched
+# Returns: 0 on success, 1 on failure, 2 with none of jq, python or perl. The
+# file is not touched where the text is not JSON or nothing here can write it
 json_write() {
     local json="${1:-}"
     local file="${2:-}"
@@ -417,7 +436,9 @@ json_write() {
     _json_needs_tool json_write || return 2
     [ -z "$file" ] && return 1
 
-    json_pretty "$json" > "$file"
+    local text
+    text="$(json_pretty "$json")" || return $?
+    printf '%s\n' "$text" > "$file"
 }
 
 #[pub]

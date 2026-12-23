@@ -1,0 +1,6 @@
+arm,best_ms,worst_ms,ratio_to_baseline,ran
+taplo  command substitutions  cold,1544,1617,within the noise,yes
+taplo  command substitutions  warm,1566,1681,within the noise,yes
+taplo  one shell,99,115,6%,yes
+taplo  one shell  two files in turn,477,548,30%,yes
+taplo  twenty processes  warm,1778,1916,115%,yes

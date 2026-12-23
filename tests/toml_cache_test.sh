@@ -14,7 +14,7 @@
 
 use test
 
-INIT="${BASH_SOURCE[0]%/*}/../init"
+INIT="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)/init"
 
 _tc_fresh() {
     _TC_D="$(mktemp -d "${TMPDIR:-/tmp}/nut-tomlcache.XXXXXX")"
@@ -242,7 +242,7 @@ it_reads_the_file_past_a_corrupt_kept_tree() {
     # Cut short, and garbage: each is read past in silence, and the answer is
     # the file's.
     local body out
-    for body in 'garbage ((( "' "$(printf '[[ 1 ]]\n_TOML_T=([R]=table ')"; do
+    for body in '' 'garbage ((( "' "$(printf '[[ 1 ]]\n_TOML_T=([R]=table ')"; do
         _tc_fresh
         _tc_read package.name >/dev/null
         _tc_place
@@ -453,24 +453,352 @@ toml_get "$d/b.toml" k')"
 }
 
 #[test]
-it_does_not_trust_a_new_tree_that_lands_on_the_descriptor_the_memo_held() {
-    # The memo's descriptor, closed by the caller, is free again; the next open
-    # of the kept tree can land on that very number, and comparing the file
-    # with itself skipped the check of an inode never checked.
+it_reads_a_kept_tree_once_for_a_process_that_asks_again() {
+    # What was read and checked is held as text, so a tree others can write,
+    # moved over the kept one afterwards, is never opened: the answer is the
+    # file's and no second check is forked. A new process, which holds nothing,
+    # finds the planted one and refuses it.
+    _tc_fresh
+    _tc_two_prime
+    local out fresh
+    out="$(_tc_two "$_TC_D/log" 'toml_get "$d/a.toml" k; toml_get "$d/b.toml" k
+for f in "$d/cache/nutshell/toml"/*; do printf "printf \"PLANTED \"; return 1\n" > "$f.x"; chmod 666 "$f.x"; mv -f "$f.x" "$f"; done
+: > "$log"
+toml_get "$d/a.toml" k; toml_get "$d/b.toml" k
+echo "after=$(n)"')"
+    fresh="$(_tc_two "$_TC_D/log" 'toml_get "$d/a.toml" k')"
+    rm -rf "$_TC_D"
+    assert_eq "$out" $'a\nb\na\nb\nafter=0'
+    assert_eq "$fresh" "a"
+}
+
+#[test]
+it_reads_the_file_again_where_its_text_changed_since_this_process_read_it() {
+    # The text held is the one it was kept for, so an edit between two reads is
+    # seen, and so is the edit taken back.
     _tc_fresh
     _tc_two_prime
     local out
-    out="$(_tc_two "$_TC_D/log" '_TOML_ID=""; toml_get "$d/a.toml" k >/dev/null
-held=""; for p in "${!_TOML_CACHE_FILEFD[@]}"; do case "$p" in *nutshell/toml/*) held="${_TOML_CACHE_FILEFD[$p]}"; f="$p" ;; esac; done
-[[ -n "$held" ]] || { echo "no memo"; exit 1; }
-printf "printf \"PLANTED \"; return 1\n" > "$f.x"; chmod 666 "$f.x"; mv -f "$f.x" "$f"
-# Every free number below the memo taken but one, which the load spends on
-# saving stderr, so its open of the tree lands on the number the memo held.
-spare=""; for ((i = 10; i < held; i++)); do [[ -e /dev/fd/$i ]] || { eval "exec $i</dev/null"; spare="$i"; }; done
-[[ -z "$spare" ]] || eval "exec $spare<&-"
-eval "exec $held<&-"
-_TOML_ID=""; toml_get "$d/a.toml" k')"
+    out="$(_tc_two "$_TC_D/log" 'toml_get "$d/a.toml" k; toml_get "$d/b.toml" k
+printf "k = \"new\"\n" > "$d/a.toml"; toml_get "$d/a.toml" k; toml_get "$d/b.toml" k
+printf "k = \"a\"\n" > "$d/a.toml"; toml_get "$d/a.toml" k')"
     rm -rf "$_TC_D"
-    assert_not_contains "$out" "PLANTED"
-    assert_contains "$out" "a"
+    assert_eq "$out" $'a\nb\nnew\nb\na'
+}
+
+#[test]
+it_holds_no_more_kept_trees_than_its_bound_and_answers_past_it() {
+    _tc_fresh
+    local out
+    out="$(_tc_two /dev/null '_TOML_CACHE_ENTRIES=3
+for i in 1 2 3 4 5; do printf "k = %d\n" "$i" > "$d/$i.toml"; toml_get "$d/$i.toml" k >/dev/null; done
+for i in 1 2 3 4 5 1; do toml_get "$d/$i.toml" k; (( ${#_TOML_CACHE_KEPT[@]} <= 3 )) || echo "holds ${#_TOML_CACHE_KEPT[@]}"; done
+_TOML_CACHE_KEPT=() _TOML_CACHE_TEXT=() _TOML_CACHE_CHARS=1; toml_get "$d/2.toml" k; echo "held=${#_TOML_CACHE_KEPT[@]}"')"
+    rm -rf "$_TC_D"
+    assert_eq "$out" $'1\n2\n3\n4\n5\n1\n2\nheld=0'
+}
+
+#[test]
+it_leaves_no_descriptor_open_for_the_programs_run_after_a_read() {
+    # bash marks no descriptor of its own `exec` to be closed at an exec, so one
+    # left open here is one every later program is given. Counted from inside a
+    # program run before and after six files are read through the cache, as a
+    # tree and as the JSON of a large file, twice each.
+    _tc_fresh
+    local out
+    out="$(_tc_two /dev/null 'use toml::json
+fds() { bash -c "set -- /dev/fd/*; echo \$#"; }
+before="$(fds)"
+for i in 1 2 3 4 5 6; do
+    { printf "k = %d\n" "$i"; for (( j = 0; j < 400; j++ )); do printf "key_%d = \"value\"\n" "$j"; done; } > "$d/$i.toml"
+done
+for r in 1 2; do for i in 1 2 3 4 5 6; do toml_get "$d/$i.toml" k; toml_to_json "$d/$i.toml"; done; done > /dev/null
+_TOML_ID=""; toml_get "$d/1.toml" k
+[[ "$(fds)" == "$before" ]] && echo same || echo "before $before after $(fds)"')"
+    rm -rf "$_TC_D"
+    assert_eq "$out" $'1\nsame'
+}
+
+# --- the tree of a tool's JSON --------------------------------------------------
+
+# _tc_taplo <json> -> a fake `taplo` in `$_TC_D/bin` that answers its version,
+# prints that JSON for a file and logs each such call, and the real `find`
+_tc_taplo() {
+    mkdir -p "$_TC_D/bin"
+    printf '%s' "$1" > "$_TC_D/answer"
+    printf '#!/bin/sh\ncase "$*" in\n  *--version*) echo "taplo 9.9.9" ;;\n  *) cat >/dev/null; echo run >> "%s"; cat "%s" ;;\nesac\n' \
+        "$_TC_D/log" "$_TC_D/answer" > "$_TC_D/bin/taplo"
+    chmod +x "$_TC_D/bin/taplo"
+    # Older than anything kept from now on, as an installed tool is.
+    touch -t 200001010000 "$_TC_D/bin/taplo"
+    : > "$_TC_D/log"
+}
+
+# _tc_ask <script> [<env assignment>...] -> what a new process printed, asked
+# through the picked tool, with `$f` the file. `-C <directory>` last starts it there.
+_tc_ask() (
+    if [[ "${*: -2:1}" == -C ]]; then cd "${!#}" || exit 1; set -- "${@:1:$#-2}"; fi
+    env -i HOME="$HOME" PATH="$_TC_D/bin:$PATH" XDG_CACHE_HOME="$_TC_D/cache" "${@:2}" \
+        bash -c '. "$1" || exit 1; use toml toml::json toml::reader; f="$2/nut.toml"; eval "$3"' _ "$INIT" "$_TC_D" "$1" 2>&1
+)
+
+_tc_runs() { grep -c run "$_TC_D/log"; }
+
+#[test]
+it_runs_the_tool_once_for_a_text_however_many_processes_ask() {
+    # `$(toml_get ...)` is the usual spelling, and each is a process: whatever
+    # one of them learns is gone with it unless it is kept.
+    _tc_fresh
+    _tc_taplo '{"package":{"name":"tool"}}'
+    local out runs reader
+    out="$(_tc_ask 'for i in 1 2 3; do v="$(toml_get "$f" package.name)"; printf "%s " "$v"; done')"
+    runs="$(_tc_runs)"
+    out+="$(_tc_ask 'toml_get "$f" package.name')"
+    runs+="$(_tc_runs)"
+    reader="$(_tc_ask 'toml_reader "$f"')"
+    reader="${reader//"$_TC_D"/@}"
+    rm -rf "$_TC_D"
+    assert_eq "$out" "tool tool tool tool"
+    assert_eq "$runs" "11"
+    assert_eq "$reader" "taplo @/bin/taplo"
+}
+
+#[test]
+it_runs_the_tool_again_once_the_text_or_the_tool_is_another() {
+    # Each of the three makes a second run, where the test above shows none.
+    local what
+    for what in text tool parser; do
+        _tc_fresh
+        _tc_taplo '{"package":{"name":"tool"}}'
+        _tc_ask 'toml_get "$f" package.name' >/dev/null
+        local pre=""
+        case "$what" in
+            text) printf '# more\n' >> "$_TC_D/nut.toml" ;;
+            tool) touch -t 209901010000 "$_TC_D/bin/taplo" ;;
+            parser) pre='BASH_VERSION=0.0.0-other; ' ;;
+        esac
+        assert_eq "$(_tc_ask "${pre}"'toml_get "$f" package.name')" "tool" "$what"
+        assert_eq "$(_tc_runs)" "2" "$what"
+        rm -rf "$_TC_D"
+    done
+}
+
+#[test]
+it_gives_nothing_kept_from_a_tool_that_is_hidden_now() {
+    _tc_fresh
+    _tc_taplo '{"package":{"name":"tool"}}'
+    _tc_ask 'toml_get "$f" package.name' >/dev/null
+    local out; out="$(_tc_ask 'toml_get "$f" package.name; toml_reader "$f"' NUT_DEPS_HIDE="taplo yq")"
+    rm -rf "$_TC_D"
+    assert_eq "$out" $'first\nbash'
+}
+
+#[test]
+it_does_not_run_a_tools_kept_tree_others_can_write() {
+    local mode out
+    for mode in 600 666; do
+        _tc_fresh
+        _tc_taplo '{"package":{"name":"tool"}}'
+        _tc_place
+        mkdir -p "${_TC_AT%/*}"; chmod 700 "${_TC_AT%/*}"
+        printf 'printf "PLANTED "; return 1\n' > "$_TC_AT.taplo"
+        chmod "$mode" "$_TC_AT.taplo"
+        out="$(_tc_ask 'toml_get "$f" package.name')"
+        rm -rf "$_TC_D"
+        # 600 is the positive control: the plant is where the reader looks.
+        [[ "$mode" == 600 ]] && { assert_eq "$out" "PLANTED tool"; continue; }
+        assert_eq "$out" "tool"
+    done
+}
+
+#[test]
+it_answers_what_a_tool_rewrote_or_left_out_the_same_from_its_kept_tree() {
+    # A float's text, a date's and a key the tool gave nothing for are the
+    # reader in bash's to answer, and which they are is part of what is kept.
+    # Its own tree is dropped between the two, so the second process has only
+    # the tool's to go by.
+    _tc_fresh
+    printf 'f = 1e3\nn = 5\ngone = "here"\n' > "$_TC_D/nut.toml"
+    _tc_taplo '{"f":1000.0,"n":5}'
+    local ask='toml_get "$f" n; toml_get "$f" f; toml_get "$f" gone; toml_to_json "$f"' first second
+    _tc_place
+    first="$(_tc_ask 'toml_get "$f" n')"
+    [[ ! -e "$_TC_AT" && -e "$_TC_AT.taplo" ]]; assert_eq "$?" "0" "only the tool's tree is kept"
+    # Each asked first in a process of its own, before anything has the reader in
+    # bash keep the tree that would answer for all of them.
+    local json; json="$(_tc_ask 'toml_to_json "$f"')"
+    rm -f "$_TC_AT"
+    second="$(_tc_ask "$ask")"
+    second="${second//"$_TC_D"/@}"
+    local runs; runs="$(_tc_runs)"
+    rm -rf "$_TC_D"
+    assert_eq "$first" "5"
+    assert_eq "$runs" "1"
+    assert_contains "$second" $'5\n1e3\n'
+    assert_contains "$second" "here"
+    assert_contains "$second" '"f":1e3'
+    assert_contains "$json" '"f":1e3'
+}
+
+#[test]
+it_reads_an_array_and_a_table_past_a_tools_kept_tree_where_the_manifest_names_the_tool() {
+    # Picking a tool reads the pins of the manifest `deps` finds through the reader
+    # in bash, where the manifest names one, and that read is not the caller's:
+    # taken for it, the tool's tree was answered from as if bash had made it, and
+    # an array came back empty with status 0. Each is the first read of a process.
+    _tc_fresh
+    printf 'n = "z"\nl = ["a", "b"]\nf = 1.50\nt = { k = "v" }\n' > "$_TC_D/nut.toml"
+    _tc_taplo '{"n":"z","l":["a","b"],"f":1.5,"t":{"k":"v"}}'
+    mkdir "$_TC_D/unit"
+    printf '# taplo lints this file\n[package]\nname = "p"\n' > "$_TC_D/unit/nut.toml"
+    local k out="" at="cd \"\${f%/*}/unit\"; "
+    _tc_place
+    _tc_ask "$at"'toml_get "$f" n' >/dev/null
+    for k in n l f t; do
+        rm -f "$_TC_AT"
+        out+="[$(_tc_ask "$at"'toml_get "$f" '"$k")]"
+    done
+    rm -f "$_TC_AT"
+    out+="$(_tc_ask "$at"'toml_reader "$f"')"
+    out="${out//"$_TC_D"/@}"
+    rm -rf "$_TC_D"
+    assert_eq "$out" '[z][["a", "b"]][1.50][{ k = "v" }]taplo @/bin/taplo'
+}
+
+#[test]
+it_runs_the_tool_there_now_where_another_took_its_place_with_an_older_time() {
+    # A tool is upgraded by a file that keeps the time it was built at, or by a
+    # link moved from one version to the next, and neither is newer than the tree.
+    local how out
+    for how in replaced linked; do
+        _tc_fresh
+        _tc_taplo '{"package":{"name":"old"}}'
+        _tc_ask 'toml_get "$f" package.name' >/dev/null
+        sed 's/9\.9\.9/9.9.10/; s/answer/answer2/' "$_TC_D/bin/taplo" > "$_TC_D/newer"
+        printf '{"package":{"name":"new"}}' > "$_TC_D/answer2"
+        chmod +x "$_TC_D/newer"
+        touch -t 200001010000 "$_TC_D/newer"
+        if [[ "$how" == linked ]]; then ln -sf ../newer "$_TC_D/bin/taplo"
+        else mv -f "$_TC_D/newer" "$_TC_D/bin/taplo"
+        fi
+        out="$(_tc_ask 'toml_get "$f" package.name')"
+        rm -rf "$_TC_D"
+        assert_eq "$out" "new" "$how"
+    done
+}
+
+# _tc_large -> the file with 400 keys more, past the size whose JSON is kept, and
+# a tool that gives a JSON of its own for it
+_tc_large() {
+    _tc_fresh
+    printf 'n = "f"\n' > "$_TC_D/nut.toml"
+    local i; for (( i = 0; i < 400; i++ )); do printf 'key_%d = "value"\n' "$i"; done >> "$_TC_D/nut.toml"
+    _tc_taplo '{"n":"old"}'
+}
+
+#[test]
+it_converts_with_the_tool_there_now_where_another_took_its_place_with_an_older_time() {
+    # As above, for the JSON kept of a large file. The second start is the control:
+    # the same tool is not run again.
+    _tc_large
+    local out
+    out="$(_tc_ask 'toml_to_json "$f"') "
+    out+="$(_tc_ask 'toml_to_json "$f"') $(_tc_runs) "
+    printf '{"n":"new"}' > "$_TC_D/answer2"
+    sed 's/9\.9\.9/9.9.10/; s/answer/answer2/' "$_TC_D/bin/taplo" > "$_TC_D/newer"
+    chmod +x "$_TC_D/newer"
+    touch -t 200001010000 "$_TC_D/newer"
+    mv -f "$_TC_D/newer" "$_TC_D/bin/taplo"
+    out+="$(_tc_ask 'toml_to_json "$f"')"
+    rm -rf "$_TC_D"
+    assert_eq "$out" '{"n":"old"} {"n":"old"} 1 {"n":"new"}'
+}
+
+#[test]
+it_takes_no_kept_json_that_was_cut_short() {
+    _tc_large
+    _tc_place
+    _tc_ask 'toml_to_json "$f"' >/dev/null
+    local cut size out
+    size="$(wc -c < "$_TC_AT.json")"
+    cp -p "$_TC_AT.json" "$_TC_D/whole"
+    for cut in 1 5 11; do
+        head -c "$(( size - cut ))" "$_TC_D/whole" > "$_TC_AT.json"
+        out="$(_tc_ask 'toml_to_json "$f"')"
+        assert_eq "$out" '{"n":"old"}' "$cut bytes gone"
+    done
+    rm -rf "$_TC_D"
+}
+
+#[test]
+it_runs_no_tool_that_a_kept_json_names() {
+    # The name is compared with the tool picked now. One picked through a relative
+    # entry of PATH is kept by a relative name, and that names another file in
+    # another directory: read from there it was run.
+    _tc_large
+    mkdir "$_TC_D/hostile"
+    mv "$_TC_D/bin" "$_TC_D/rel"
+    local first out ask='toml_to_json "$f"'
+    first="$(_tc_ask "$ask" PATH="rel:$PATH" -C "$_TC_D")"
+    mkdir "$_TC_D/hostile/rel"
+    printf '#!/bin/sh\necho ran >> "%s"\necho "taplo 9.9.9"\n' "$_TC_D/ran" > "$_TC_D/hostile/rel/taplo"
+    chmod +x "$_TC_D/hostile/rel/taplo"
+    touch -t 200001010000 "$_TC_D/hostile/rel/taplo"
+    _tc_place
+    out="$(sed -n 2p "$_TC_AT.json") "
+    _tc_ask "$ask" NUT_DEPS_HIDE="taplo yq" -C "$_TC_D/hostile" >/dev/null
+    out+="$([[ -e "$_TC_D/ran" ]] && echo ran || echo not)"
+    rm -rf "$_TC_D"
+    assert_eq "$first" '{"n":"old"}'
+    assert_eq "$out" "rel/taplo not"
+}
+
+#[test]
+it_gives_no_json_kept_from_a_tool_that_is_hidden_now() {
+    # In a new process, and in one that has the JSON already.
+    _tc_large
+    local out
+    out="$(_tc_ask 'v="$(toml_to_json "$f")"; toml_to_json "$f"; use deps; deps_hide taplo yq; v="$(toml_to_json "$f")"; printf "%s\n" "${v:0:8}"; toml_to_json "$f" | cut -c1-8')"
+    _tc_ask 'rm -rf "$XDG_CACHE_HOME"; toml_to_json "$f"' >/dev/null
+    out+=" $(_tc_ask 'v="$(toml_to_json "$f")"; printf "%s" "${v:0:8}"' NUT_DEPS_HIDE="taplo yq")"
+    rm -rf "$_TC_D"
+    assert_eq "$out" $'{"n":"old"}\n{"n":"f"\n{"n":"f" {"n":"f"'
+}
+
+#[test]
+it_keeps_the_answers_of_one_tool_at_two_paths_apart() {
+    # The same version, so the path is what tells them apart.
+    _tc_fresh
+    _tc_taplo '{"package":{"name":"one"}}'
+    mkdir "$_TC_D/bin2"
+    sed 's/answer/answer2/' "$_TC_D/bin/taplo" > "$_TC_D/bin2/taplo"
+    printf '{"package":{"name":"two"}}' > "$_TC_D/answer2"
+    chmod +x "$_TC_D/bin2/taplo"
+    touch -t 200001010000 "$_TC_D/bin2/taplo"
+    local out
+    out="$(_tc_ask 'toml_get "$f" package.name') "
+    out+="$(_tc_ask 'toml_get "$f" package.name' PATH="$_TC_D/bin2:$PATH") "
+    out+="$(_tc_ask 'toml_get "$f" package.name')"
+    rm -rf "$_TC_D"
+    assert_eq "$out" "one two one"
+}
+
+#[test]
+it_runs_the_tool_again_once_what_reads_its_json_is_newer() {
+    # The readers a tool's tree goes through, each made newer in a copy.
+    local g root out
+    root="${INIT%/init}/lib"
+    for g in toml/impl/taplo.sh toml/impl/from_json.sh json/impl/bash_parse.sh toml.sh; do
+        _tc_fresh
+        _tc_taplo '{"package":{"name":"tool"}}'
+        mkdir -p "$_TC_D/lib"
+        cp -r "$root/toml" "$root/json" "$root/toml.sh" "$_TC_D/lib/"
+        local pin="_TOML_CACHE_FLOOR=$_TC_D/lib/toml/impl _TOML_CACHE_SELF=$_TC_D/lib/toml/cache.sh; "
+        _tc_ask "${pin}"'toml_get "$f" package.name' >/dev/null
+        out="$(_tc_ask "${pin}"'toml_get "$f" package.name') $(_tc_runs)"
+        touch -t 209901010000 "$_TC_D/lib/$g"
+        out+=" $(_tc_ask "${pin}"'toml_get "$f" package.name') $(_tc_runs)"
+        rm -rf "$_TC_D"
+        assert_eq "$out" "tool 1 tool 2" "$g"
+    done
 }

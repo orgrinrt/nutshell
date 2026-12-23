@@ -27,7 +27,7 @@
 [ -n "${_NUTSHELL_JSON_IMPL_JQ_SH:-}" ] && return 0
 _NUTSHELL_JSON_IMPL_JQ_SH=1
 
-use string
+use string super::json::utf8
 
 # _jq_lit <segment> -> `_jq_e`, the segment as a jq string literal
 # Backslash first, or the quote's backslash is escaped again.
@@ -63,31 +63,24 @@ _jq_path() {
     printf '%s' "$expr"
 }
 
-# Whether a jq value is a number rather than a string, so `_json_set_jq` knows
-# whether to quote it. Written as `case` because the shape it recognises is a
-# glob's worth of work and `[[ =~ ]]` is bash.
-_jq_is_number() {
-    local n="${1:-}"
-    case "$n" in -*) n="${n#-}" ;; esac
-    case "$n" in
-        '' | *[!0-9.]* ) return 1 ;;   # empty, or a character that is neither
-        .* | *. )        return 1 ;;   # a dot at either end
-    esac
-    case "${n#*.}" in
-        *.* ) return 1 ;;              # more than one dot
-    esac
-    return 0
-}
-
-# The reading half of this file, one jq run per call.
+# One jq run per call, and one program that every call reads its document with.
 #
-# The document is read as text and parsed by `fromjson`, which takes exactly one
-# value: trailing text, a second value and nothing at all are all "not JSON".
+# The document goes in twice. jq reads it as JSON, and it is one value and no
+# more: trailing text, a second value and nothing at all are all "not JSON". And
+# it stands as text in `$raw`, which only the checks look at: read as text, a
+# character that falls across jq's read buffer comes out as U+FFFD, in jq 1.7 with
+# `-R` past about 8 KB, so nothing a caller gets is ever taken from there.
 # jq's own reader is more generous than JSON is (`01`, `.5`, `1.`, `+1`, `NaN`
 # and `Infinity` are all numbers to it), so the text is checked first against
 # what JSON allows, by one anchored pattern with no backtracking. A `gsub` and
 # a `scan` over the text did the same and are quadratic in jq 1.7: a megabyte of
 # small tokens took minutes.
+#
+# jq reads a byte that is not UTF-8 as U+FFFD and says nothing, and a document
+# with one is not JSON. A text that comes to hold U+FFFD may have had one of those
+# or the character itself, which only the bytes tell, so the run ends with 8 and
+# `_jq_doc` looks at them, then runs again with `$sure`. It is the text that is
+# asked and not the value, which has lost what stood under a key given twice.
 #
 # A path is walked here, in jq, by what each node is: a segment of digits
 # indexes an array and is just a key on an object, `"0"` included, and any other
@@ -119,36 +112,93 @@ def holds: [.. | numbers] | length > 0;
 def odd:
     if keeps then (holds and hasexp)
     else [.. | numbers | tojson | select(test("[.eE]|[0-9]{16}"))] | length > 0 end;
-def doc: if strict then (try fromjson catch nope) else nope end;
+def blank: test("[^ \\t\\r\\n]") | not;
+def doc:
+    if $raw | (strict | not) or blank then nope
+    else ([try limit(2; inputs) catch nope]) as $all
+        | if ($all | length) != 1 then nope else $all[0] end
+        | if ($sure | not) and ($raw | contains("\ufffd")) then "" | halt_error(8) else . end
+    end;
+# A value given to a write: the JSON it is, and a string where it is none.
+def value: . as $t | if strict and (blank | not) then (try fromjson catch $t) else $t end;
+def segs: $segs | split("\u001f") | map(select(. != ""));
+# The document without what the path leads to, and as it was where it leads
+# nowhere: a missing parent, a scalar on the way, an index past the end.
+def without($p):
+    if [step($p[0])] == [] then .
+    elif ($p | length) == 1 then
+        (if type == "array" then del(.[$p[0] | tonumber]) else del(.[$p[0]]) end)
+    elif type == "array" then .[$p[0] | tonumber] |= without($p[1:])
+    else .[$p[0]] |= without($p[1:]) end;
 def read(f):
-    ([doc | at($segs | split("\u001f") | map(select(. != "")))]) as $r
+    ([doc | at(segs)]) as $r
     | if ($r | length) == 0 then nope else $r[0] | f end;
 '
 
-# _jq_read <json> <segments> <program over the node, in `f`> -> what it prints;
-# status 1 where the document is not one JSON value, the path leads nowhere or
-# the program ends the run, 7 where it did so for a number
-_jq_read() {
-    local rc=0
-    printf '%s\n' "$1" | "${_TOOL_PATH_jq}" -R -s -c -S -r --arg segs "${2:-}" \
-        ". as \$raw | ${_JQ_READ_DEFS} read($3)" 2>/dev/null || rc=$?
-    [ "$rc" -eq 0 ] || [ "$rc" -eq 7 ] || rc=1
+# _jq_doc <json> <segments> <program> [<jq option>...] -> what the program prints;
+# status 1 where the document is not one JSON value or the program ends the run
+# or fails, 7 where it ended it so for a number, 2 where jq could not be given it.
+# jq's own statuses never get out.
+_jq_doc() {
+    local json="$1" segs="${2:-}" program="$3" sure=false rc=0
+    shift 3
+    while :; do
+        # The text on fd 3 and the document on stdin, each from a pipe: a
+        # here-document is a file in a temporary directory, which may not be there
+        # and is no place for what a caller holds. jq reads the text whole first.
+        { printf '%s\n' "$json" | {
+            printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -n -S --rawfile raw /dev/fd/3 \
+                --arg segs "$segs" --argjson sure "$sure" "$@" "${_JQ_READ_DEFS} $program" 3<&4 4<&-
+        } 4<&0; } 2>/dev/null || rc=$?
+        [ "$rc" -eq 8 ] && [ "$sure" = false ] || break
+        _json_utf8 "$json" || return 1
+        sure=true rc=0
+    done
+    case "$rc" in
+        0|7) ;;
+        # jq could not read a file it was given or could not write its answer. The
+        # first is no word on the document, and is told by trying it with none.
+        2)
+            if "${_TOOL_PATH_jq}" -n --rawfile raw /dev/fd/3 '""' 3</dev/null >/dev/null 2>&1; then rc=1
+            else echo "json: jq cannot read what it is given here, which takes /dev/fd and jq 1.6" >&2
+            fi ;;
+        *) rc=1 ;;
+    esac
     return "$rc"
 }
+
+# _jq_read <json> <segments> <program over the node, in `f`> -> what it prints,
+# strings bare; the statuses of `_jq_doc`, and 1 where the path leads nowhere
+_jq_read() { _jq_doc "$1" "${2:-}" "read($3)" -c -r; }
 
 # A number is printed as the document wrote it, which jq 1.7 does for everything
 # but an exponent: `1e3` is `1E+3`, in a container as much as alone. So jq ends
 # the run with 7 where the node is, or holds, a number and the document has an
 # exponent outside a string, and `json.sh` has another reader answer. A jq that
 # does not keep the text (1.6) says 7 for a fraction, an exponent or sixteen
-# digits as well. `_json_getn_jq` is what jq prints itself, where there is no
-# other reader, and with it; `_json_getn_jq` is what jq
-# itself prints, for a shell without that reader.
+# digits as well. `_json_getn_jq` is what jq prints itself, for where there is no
+# other reader.
 _json_get_jq() {
     _jq_read "${1:-}" "${2:-}" 'if odd then ("" | halt_error(7)) else . end'
 }
 
 _json_getn_jq() { _jq_read "${1:-}" "${2:-}" '.'; }
+
+# Whether a jq value is a number rather than a string, so `_json_set_jq` knows
+# whether to quote it. Written as `case` because the shape it recognises is a
+# glob's worth of work and `[[ =~ ]]` is bash.
+_jq_is_number() {
+    local n="${1:-}"
+    case "$n" in -*) n="${n#-}" ;; esac
+    case "$n" in
+        '' | *[!0-9.]* ) return 1 ;;   # empty, or a character that is neither
+        .* | *. )        return 1 ;;   # a dot at either end
+    esac
+    case "${n#*.}" in
+        *.* ) return 1 ;;              # more than one dot
+    esac
+    return 0
+}
 
 # Whether the value is already a JSON literal: a keyword, a number, an array or
 # an object. Everything else is a string.
@@ -161,16 +211,12 @@ _jq_is_json_literal() {
 }
 
 _json_set_jq() {
-    local json="${1:-}" path="${2:-}" value="${3:-}" expr
-    expr="$(_jq_path "$path")"
-
-    # A value that is already JSON goes in unquoted; anything else is a string
-    # and goes through `--arg` so jq quotes it.
-    if _jq_is_json_literal "$value"; then
-        printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -c -S "$expr = $value" 2>/dev/null
-    else
-        printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -c -S --arg v "$value" "$expr = \$v" 2>/dev/null
-    fi
+    # The value goes in as an argument and never as part of the program, where
+    # `[env]` would run. One shaped like JSON that is none is a string too.
+    local expr as='$v'
+    expr="$(_jq_path "${2:-}")"
+    ! _jq_is_json_literal "${3:-}" || as='($v | value)'
+    _jq_doc "${1:-}" "" "$as as \$new | doc | $expr = \$new" -c --arg v "${3:-}"
 }
 
 _json_keys_jq() {
@@ -179,22 +225,9 @@ _json_keys_jq() {
     _jq_read "${1:-}" "${2:-}" 'if type == "array" then range(length) elif type == "object" then keys[] else nope end'
 }
 
-_json_valid_jq() {
-    # One value and no more, and only what JSON allows, as the other readers
-    # have it: `-e` alone says `null` is false and reads a second value as
-    # another document.
-    printf '%s\n' "${1:-}" | "${_TOOL_PATH_jq}" -R -s -e ". as \$raw | ${_JQ_READ_DEFS} strict and (try (fromjson | true) catch false)" >/dev/null 2>&1 || return 1
-}
-
-_json_pretty_jq() {
-    local json="${1:-}"
-    printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -S '.' 2>/dev/null
-}
-
-_json_compact_jq() {
-    local json="${1:-}"
-    printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -c -S '.' 2>/dev/null
-}
+_json_valid_jq()   { _jq_doc "${1:-}" "" 'doc | empty'; }
+_json_pretty_jq()  { _jq_doc "${1:-}" "" 'doc'; }
+_json_compact_jq() { _jq_doc "${1:-}" "" 'doc' -c; }
 
 _json_type_jq() {
     _jq_read "${1:-}" "${2:-}" 'type'
@@ -210,15 +243,13 @@ _json_length_jq() {
 # `*` recurses into objects where python's `update` and perl's slice assignment
 # replace them, so one call built a different document depending on the tool.
 # `+` is the shallow one: the right operand replaces a key rather than merging
-# into it.
+# into it. Two objects and nothing else, since `+` also joins arrays and takes a
+# null for nothing.
 _json_merge_jq() {
-    local json1="$1" json2="$2"
-    printf '%s\n' "$json1" | "${_TOOL_PATH_jq}" -c -S ". + $json2" 2>/dev/null
+    _jq_doc "$1" "" 'doc as $a | ($b | value) as $b
+        | if ($a | type) == "object" and ($b | type) == "object" then $a + $b else nope end' -c --arg b "$2"
 }
 
-# `del` printed its result formatted while python and perl printed it compact.
 _json_delete_jq() {
-    local json="$1" path="$2" expr
-    expr="$(_jq_path "$path")"
-    printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -c -S "del($expr)" 2>/dev/null
+    _jq_doc "$1" "${2:-}" 'if (segs | length) == 0 then nope else doc | without(segs) end' -c
 }

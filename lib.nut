@@ -34,6 +34,7 @@ key                      lib/key.sh
 json                     lib/json.sh
 json::build              lib/json/build.sh           internal
 json::query              lib/json/query.sh           internal
+json::utf8               lib/json/utf8.sh            internal
 json::impl::bash         lib/json/impl/bash.sh        internal
 json::impl::bash_parse   lib/json/impl/bash_parse.sh  internal
 json::impl::jq           lib/json/impl/jq.sh          internal

@@ -69,8 +69,9 @@ Core: may use the two above
                 validate for `toml_is_true`). taplo or
                 mikefarah yq where deps finds one, else the bash reader in
                 toml/impl/, which needs nothing; toml/cache.sh keeps that
-                reader's tree between processes, under the user's cache
-                directory and only where nobody else can write it;
+                reader's tree, and the one made of a tool's JSON, between
+                processes, under the user's cache directory and only where
+                nobody else can write it;
                 toml/write.sh edits in place, rows of an array of tables
                 included, a link's target and not the link (uses string,
                 fs), toml/json.sh converts to JSON with toml/emit.sh,

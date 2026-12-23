@@ -240,12 +240,23 @@ fs_follow() {
 # A file to write in place of the one a path leads to, into `_fsd`: a copy of it
 # beside it, so it has its mode and a rename puts it there whole, writable even
 # where the file is not. Written, it goes to `fs_draft_put`; given up, `_fsd` is
-# the caller's to remove.
-# Usage: fs_draft "$path" && make_it > "$_fsd" && fs_draft_put -> returns 1 where none can be made, and leaves nothing
+# the caller's to remove. `_fsl` and `_fsw` are the draft's as well, so a caller
+# has the three as locals of its own.
+# Usage: fs_draft "$path" && make_it >| "$_fsd" && fs_draft_put -> returns 1 where none can be made, and leaves nothing
 fs_draft() {
     fs_follow "${1:-}" || return 1
-    _fsd="$(mktemp "$_fsl.XXXXXX")" || return 1
-    if cp -p "$_fsl" "$_fsd" && { [ -w "$_fsd" ] || chmod u+w "$_fsd"; }; then return 0; fi
+    _fsw=""
+    if deps_has mktemp; then
+        _fsd="$(deps_run mktemp "$_fsl.XXXXXX")" || return 1
+    else
+        # Made only where the name is free.
+        _fsd="$_fsl.$$.${RANDOM:-0}"
+        (set -C; umask 077; : > "$_fsd") 2>/dev/null || return 1
+    fi
+    if cp -p "$_fsl" "$_fsd"; then
+        [ ! -w "$_fsd" ] || return 0
+        chmod u+w "$_fsd" && { _fsw=1; return 0; }
+    fi
     rm -f "$_fsd"
     return 1
 }
@@ -256,7 +267,7 @@ fs_draft() {
 # still leads to it.
 # Usage: fs_draft_put -> returns 1 where it could not, the file as it was and the draft gone
 fs_draft_put() {
-    if { [ -w "$_fsl" ] || chmod u-w "$_fsd"; } && mv -f "$_fsd" "$_fsl"; then return 0; fi
+    if { [ -z "$_fsw" ] || chmod u-w "$_fsd"; } && mv -f "$_fsd" "$_fsl"; then return 0; fi
     rm -f "$_fsd"
     return 1
 }

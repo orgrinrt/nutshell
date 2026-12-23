@@ -26,18 +26,16 @@ _text_replace_awk_impl() {
     local _fso; fs_operand "$file"; file="$_fso"
     
     # awk doesn't have in-place editing, so it writes a draft of the file.
-    local _fsl _fsd
+    local _fsl _fsd _fsw
     fs_draft "$file" || return 1
     
     # gsub performs global substitution in awk
     # We need to escape special characters in the replacement for awk
-    deps_run awk -v pat="$pattern" -v rep="$replacement" '
+    if deps_run awk -v pat="$pattern" -v rep="$replacement" '
     {
         gsub(pat, rep)
         print
-    }' "$file" >| "$_fsd"
-    
-    if [ $? -eq 0 ] && { [ -s "$_fsd" ] || [ ! -s "$file" ]; }; then
+    }' "$file" >| "$_fsd" && { [ -s "$_fsd" ] || [ ! -s "$file" ]; }; then
         fs_draft_put
     else
         rm -f "$_fsd"

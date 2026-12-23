@@ -174,7 +174,7 @@ _tw_read() {
 # line ends as it did.
 #[pub(lib)]
 _tw_out() {
-    local _fsl _fsd n=${#_tw_lines[@]}
+    local _fsl _fsd _fsw n=${#_tw_lines[@]}
     fs_draft "$1" || return 1
     {
         (( n < 2 )) || printf '%s\n' "${_tw_lines[@]:0:n-1}"

@@ -229,11 +229,14 @@ _inuse_arm_trap() {
     prev="$(trap -p EXIT 2>/dev/null)"
     # Printed as the words of a `trap` call, so they are read as those.
     eval "set -- ${prev}"
+    # `-` is what posix mode prints where nothing is trapped.
     prev="${3:-}"
+    [ "$prev" != "-" ] || prev=""
     # The status the shell ends with is what the caller's trap finds in `$?`. The
-    # `&&` lets it be other than 0 under `set -e`.
+    # `&&` lets it be other than 0 under `set -e`, and a release that fails, of a mark
+    # that was wiped, keeps nothing after it from running.
     # shellcheck disable=SC2064
-    trap "_inuse_rc=\$?; _inuse_release_all; _inuse_status \"\$_inuse_rc\" && :${prev:+$'\n'}${prev}" EXIT
+    trap "_inuse_rc=\$?; _inuse_release_all || :; _inuse_status \"\$_inuse_rc\" && :${prev:+$'\n'}${prev}" EXIT
 }
 
 # _inuse_status <n> -> returns it

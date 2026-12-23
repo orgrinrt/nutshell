@@ -147,13 +147,17 @@ extern_locked() {
 # generated, it is small, and a rewrite cannot corrupt a neighbouring entry the
 # way a targeted edit can.
 extern_lock_write() {
-    local name="$1" commit="$2" lock existing tmp _fsl
+    local name="$1" commit="$2" lock existing tmp _fsl _fsd _fsw
     lock="$(_extern_lock_path)" || return 1
-    # Where a link to it leads, or the rename below would replace the link.
-    fs_follow "$lock" || return 1
-    lock="$_fsl"
-
-    tmp="${lock}.tmp.$$"
+    # One that is there is written through a draft, which keeps its mode and a link
+    # to it. A new one goes where a link leads as well.
+    if [ -e "$lock" ]; then
+        fs_draft "$lock" || return 1
+    else
+        fs_follow "$lock" || return 1
+        _fsd="${_fsl}.tmp.$$" _fsw=""
+    fi
+    lock="$_fsl" tmp="$_fsd"
     {
         printf '# nut.lock - what each dependency resolved to. Generated; commit it.\n'
         printf '#\n'
@@ -175,9 +179,9 @@ EOF
         fi
 
         printf '\n[deps.%s]\ncommit = "%s"\n' "$name" "$commit"
-    } > "$tmp" || return 1
+    } >| "$tmp" || { rm -f "$tmp"; return 1; }
 
-    mv -f "$tmp" "$lock"
+    fs_draft_put
 }
 
 #[pub]

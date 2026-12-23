@@ -25,9 +25,16 @@ _text_replace_perl_impl() {
     [ ! -f "$file" ] && return 1
     local _fsl; fs_follow "$file" || return 1; file="$_fsl"
     
-    # perl -i does in-place editing consistently across platforms
-    # -p reads input line by line and prints after each line
-    deps_run perl -i -pe "s/${pattern}/${replacement}/g" "$file"
+    # -p reads input line by line and prints after each line. Into a draft and not
+    # with -i, which answers 0 where it could not write.
+    local _fsd _fsw
+    fs_draft "$file" || return 1
+    if deps_run perl -pe "s/${pattern}/${replacement}/g" "$file" >| "$_fsd"; then
+        fs_draft_put
+    else
+        rm -f "$_fsd"
+        return 1
+    fi
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it

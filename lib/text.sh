@@ -488,7 +488,7 @@ text_prepend() {
     local line="${1:-}"
     local file="${2:-}"
     [ ! -f "$file" ] && return 1
-    local _fso _fsl _fsd; fs_operand "$file"; file="$_fso"
+    local _fso _fsl _fsd _fsw; fs_operand "$file"; file="$_fso"
 
     fs_draft "$file" || return 1
     { echo "$line"; cat "$file"; } >| "$_fsd" || { rm -f "$_fsd"; return 1; }

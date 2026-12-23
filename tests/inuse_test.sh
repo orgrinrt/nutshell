@@ -244,3 +244,18 @@ it_adds_to_the_trap_once() {
 it_holds_under_set_eu() {
     assert_eq "$(_iu_run 'set -eu; inuse_hold "$D"; echo held; ( inuse_hold "$O"; echo inner ); echo on')" $'held\ninner\non'
 }
+
+#[test]
+it_adds_nothing_to_a_shell_in_posix_mode_with_no_trap() {
+    # `trap -p` prints `trap -- - EXIT` there where nothing is trapped.
+    assert_eq "$(_iu_run 'set -o posix; set -e; inuse_hold "$D"; echo ok; echo "$(trap -p EXIT | grep -c -- "^-")"')" $'ok\n0'
+    assert_eq "$(_iu_run 'set -o posix; trap "echo mine" EXIT; inuse_hold "$D"; echo ok')" $'ok\nmine'
+}
+
+#[test]
+it_runs_the_trap_where_the_marks_were_wiped() {
+    # A mark lost in a wipe is harmless, and its release fails under `set -e`.
+    local out
+    out="$(_iu_run 'trap "echo cleanup \$?" EXIT; set -e; inuse_hold "$D"; rm -rf "$M"; exit 3' | grep -v 'No such file')"
+    assert_eq "$out" "cleanup 3"
+}

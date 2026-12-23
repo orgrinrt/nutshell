@@ -96,9 +96,10 @@ _nut_shell_ask() {
 # there is a shell that can load a module.
 #
 # The timer counts one `sleep 1` at a time, a plain `sleep` taking whole seconds
-# only and macOS having no `timeout`; the one it is in ends with it. What it was doing when it was stopped is its
-# own exit status, so nothing is written anywhere to tell. The command reads
-# nothing: one in the background that reads the terminal is stopped by it.
+# only and macOS having no `timeout`; the one it is in ends with it. What it was
+# doing when it was stopped is its own exit status, so nothing is written anywhere
+# to tell. The command reads nothing: one in the background that reads the
+# terminal is stopped by it.
 # Usage: _nut_bounded <seconds> <command> [args...] -> the command's status, 124 where it was stopped
 #[pub(lib)]
 _nut_bounded() {

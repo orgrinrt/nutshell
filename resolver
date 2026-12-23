@@ -83,6 +83,9 @@ _nut_resolve() {
         http)
             { printf '%s' "$_nr_root/lib/http.sh"; return 0; }
             ;;
+        http::curl)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'http::curl' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/http/curl.sh"; return 0; }
+            ;;
         http::opts)
             { [ "$_nr_reach" = public ] && { echo "nutshell: 'http::opts' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/http/opts.sh"; return 0; }
             ;;

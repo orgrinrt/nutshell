@@ -40,6 +40,7 @@ _NUTSHELL_HTTP_SH=1
 use deps
 use super::http::opts
 use super::http::retry
+use super::http::curl
 use super::http::wget
 
 # -----------------------------------------------------------------------------
@@ -91,136 +92,6 @@ HTTP_FOLLOW_REDIRECTS=1
 
 # Maximum redirects to follow
 HTTP_MAX_REDIRECTS=10
-
-# -----------------------------------------------------------------------------
-# Internal Implementation - curl
-# -----------------------------------------------------------------------------
-
-# One attempt. The options are in _HTTP_O_REST and _HTTP_X_ARGS, taken by
-# `_http_prepare`, and the tool is _HTTP_CALL_BIN.
-_http_request_curl() {
-    local method="${1:-GET}"
-    local url="${2:-}"
-    local data="${3:-}"
-
-    local -a curl_args=(
-        -s                              # Silent
-        -S                              # Show errors
-        -w '\n%{http_code}'             # Append status code
-        -D -                            # Dump headers to stdout
-        -X "$method"                    # HTTP method
-        --max-time "$HTTP_TIMEOUT"      # Timeout
-        -A "$HTTP_USER_AGENT"           # User agent
-    )
-
-    # Follow redirects
-    if [[ "$HTTP_FOLLOW_REDIRECTS" == "1" ]]; then
-        curl_args+=(-L --max-redirs "$HTTP_MAX_REDIRECTS")
-    fi
-
-    # Add data if provided
-    if [[ -n "$data" ]]; then
-        curl_args+=(-d "$data")
-    fi
-
-    # The options, then what the caller handed on, then the URL
-    curl_args+=("${_HTTP_X_ARGS[@]}" "${_HTTP_O_REST[@]}" "$url")
-
-    # Execute and capture output
-    local output
-    output=$(_http_curl_run "${curl_args[@]}" 2>&1)
-    local exit_code=$?
-    _HTTP_TRY_RC=$exit_code
-    _HTTP_LAST_STATUS=""
-
-    if [[ $exit_code -ne 0 ]]; then
-        _HTTP_LAST_HEADERS=""
-        _HTTP_LAST_BODY="curl error: $output"
-        return 1
-    fi
-
-    # Parse output: headers, body, status code
-    # Format: headers\r\n\r\nbody\nstatus_code
-
-    # Extract status code (last line)
-    _HTTP_LAST_STATUS="${output##*$'\n'}"
-    output="${output%$'\n'*}"
-
-    # Split headers and body (separated by blank line)
-    if [[ "$output" == *$'\r\n\r\n'* ]]; then
-        _HTTP_LAST_HEADERS="${output%%$'\r\n\r\n'*}"
-        _HTTP_LAST_BODY="${output#*$'\r\n\r\n'}"
-    elif [[ "$output" == *$'\n\n'* ]]; then
-        _HTTP_LAST_HEADERS="${output%%$'\n\n'*}"
-        _HTTP_LAST_BODY="${output#*$'\n\n'}"
-    else
-        _HTTP_LAST_HEADERS=""
-        _HTTP_LAST_BODY="$output"
-    fi
-
-    return 0
-}
-
-# -----------------------------------------------------------------------------
-# Internal Implementation - wget
-# -----------------------------------------------------------------------------
-
-_http_request_wget() {
-    local method="${1:-GET}"
-    local url="${2:-}"
-    local data="${3:-}"
-
-    # One try: the retries are the module's, so the count means the same on
-    # curl, which has none of its own, and wget, which has twenty.
-    local -a wget_args=(
-        -nv                             # Messages on one line each, for the retry test
-        -O -                            # Output to stdout
-        -S                              # Print headers
-        --tries=1                       # Retrying is `_http_retrying`'s
-        --method="$method"              # HTTP method
-        --timeout="$HTTP_TIMEOUT"       # Timeout
-        --user-agent="$HTTP_USER_AGENT" # User agent
-    )
-
-    # Follow redirects (wget follows by default, limit with max-redirect)
-    if [[ "$HTTP_FOLLOW_REDIRECTS" != "1" ]]; then
-        wget_args+=(--max-redirect=0)
-    else
-        wget_args+=(--max-redirect="$HTTP_MAX_REDIRECTS")
-    fi
-
-    # Add data if provided
-    if [[ -n "$data" ]]; then
-        wget_args+=(--body-data="$data")
-    fi
-
-    # The options, then what the caller handed on, then the URL
-    wget_args+=("${_HTTP_X_ARGS[@]}" "${_HTTP_O_REST[@]}" "$url")
-
-    # Execute and capture output: stdout is the body, stderr the headers and
-    # wget's own messages, kept apart so a body is never read as either.
-    local body errf errtxt
-    errf="$(mktemp "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || {
-        _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""
-        _HTTP_LAST_BODY="wget error: no temporary file"
-        return 1
-    }
-    body=$("$_HTTP_CALL_BIN" "${wget_args[@]}" 2>"$errf")
-    local exit_code=$?
-    _HTTP_TRY_RC=$exit_code
-    errtxt="$(cat "$errf")"
-    rm -f "$errf"
-
-    _http_wget_parse_err "$errtxt"
-    _HTTP_LAST_BODY="$body"
-
-    if [[ $exit_code -ne 0 && -z "$_HTTP_LAST_STATUS" ]]; then
-        _HTTP_LAST_BODY="wget error: $errtxt"
-        return 1
-    fi
-
-    return 0
-}
 
 # -----------------------------------------------------------------------------
 # Internal Request Dispatcher
@@ -360,7 +231,7 @@ http_head() {
 # -----------------------------------------------------------------------------
 
 #[pub]
-# Get the response body from the last request
+# Get the response body from the last request, of the answer that was the last
 # Usage: http_body -> prints response body
 http_body() {
     echo "$_HTTP_LAST_BODY"
@@ -374,8 +245,9 @@ http_status() {
 }
 
 #[pub]
-# Get the response headers from the last request
-# Usage: http_headers -> prints all headers
+# Get the response headers from the last request: the status line and the headers
+# of the answer that was the last, not of a redirect or a proxy on the way to it
+# Usage: http_headers -> prints them, one a line
 http_headers() {
     echo "$_HTTP_LAST_HEADERS"
 }
@@ -488,7 +360,7 @@ _http_download_once() {
             "${_HTTP_X_ARGS[@]}" \
             "$url")"
         rc=$?
-        _HTTP_LAST_HEADERS="${raw%???}"
+        _http_headers_last "${raw%???}"
         raw="${raw: -3}"
         [[ "$raw" =~ ^[1-5][0-9][0-9]$ ]] && _HTTP_LAST_STATUS="$raw"
     else

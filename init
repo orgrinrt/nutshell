@@ -1140,7 +1140,6 @@ nut_file() {
     [[ -z "$dir" ]] && { echo "nut_file: cannot resolve ${src}" >&2; return 1; }
     printf '%s/%s' "$dir" "${src##*/}"
 }
-export -f nut_file
 
 # nut_dir
 #
@@ -1163,10 +1162,11 @@ nut_dir() {
     [[ -z "$dir" ]] && { echo "nut_dir: cannot resolve ${src}" >&2; return 1; }
     printf '%s' "$dir"
 }
-export -f nut_dir
 
-# Export the function so it's available in subshells
-export -f use
+# None of these is exported. A subshell has them anyway, and a bash started from
+# here would get the functions and not the tables they read, which are variables
+# no shell hands on: half a library, and one that a script asking whether `use` is
+# there takes for a whole one. A child that wants nutshell loads it.
 
 # =============================================================================
 # Introspection utilities
@@ -1181,7 +1181,6 @@ nutshell_loaded() {
     _nut_loaded_get LOADED_AS "$1" && return 0
     _nut_loaded_get LOADED "$1"
 }
-export -f nutshell_loaded
 
 # List loaded modules
 # Usage: nutshell_modules
@@ -1192,14 +1191,12 @@ nutshell_modules() {
         _nut_loaded_get LOADED "$mod" && printf '%s\n' "$mod"
     done | sort
 }
-export -f nutshell_modules
 
 # List all available modules
 # Usage: nutshell_available
 nutshell_available() {
     ls -1 "${_NUTSHELL_ROOT}/lib/"*.sh 2>/dev/null | xargs -n1 basename | sed 's/\.sh$//' | sort
 }
-export -f nutshell_available
 
 # =============================================================================
 # The pins of `[deps.paths]`

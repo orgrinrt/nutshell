@@ -129,7 +129,7 @@ deps.sh finds tools using this order:
    read through the toml module, in any spelling TOML allows. A pin to
    something that is not an executable file is refused, said once on stderr,
    and never falls through to PATH. A manifest that is not TOML pins nothing,
-   and that is said once.
+   and that is said once a shell.
 2. Else walk `PATH` element by element, an empty element being the working
    directory, and take the first `<dir>/<tool>` that is an executable regular
    file. No `which` and no `command -v`: the walk is in the shell, with no fork

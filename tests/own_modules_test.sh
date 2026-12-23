@@ -155,9 +155,9 @@ it_hands_a_script_the_interpreter_in_zero_and_its_own_directory_in_nut_dir() {
     local d out
     d="$(cd "$(mktemp -d)" && pwd)"
     printf 'neighbour() { printf found; }\n' > "$d/helper.sh"
-    printf '#!/usr/bin/env nutshell\nprintf "%%s " "${0##*/}"\nsource "$(nut_dir)/helper.sh"\nneighbour\nprintf " %%s" "$NUTSHELL_SCRIPT"\n[[ -o pipefail && -o nounset ]] && printf " strict"\n' > "$d/s"
+    printf '#!/usr/bin/env nutshell\nprintf "%%s " "${0##*/}"\nsource "$(nut_dir)/helper.sh"\nneighbour\nprintf " %%s %%s" "$NUTSHELL_SCRIPT" "$NUTSHELL_SCRIPT_DIR"\n[[ -o pipefail && -o nounset ]] && printf " strict"\n' > "$d/s"
     chmod +x "$d/s"
     out="$(cd / && PATH="$NUTSHELL_ROOT/bin:$PATH" "$d/s" 2>&1)"
-    assert_eq "$out" "nutshell found $d/s strict"
+    assert_eq "$out" "nutshell found $d/s $d strict"
     rm -rf "$d"
 }

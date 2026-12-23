@@ -58,7 +58,7 @@
 [ -n "${_NUTSHELL_MODGRAPH_SH:-}" ] && return 0
 _NUTSHELL_MODGRAPH_SH=1
 
-use fs deps super::modgraph::scan super::modgraph::cache
+use fs deps super::modgraph::cache super::modgraph::scan
 
 # awk does the whole scan, so its absence is not a degraded mode to fall back
 # from. Said once, here, rather than discovered as an empty graph later.

@@ -358,14 +358,16 @@ the real function, and then calls the function again by name. Where the `use`
 loaded the module but the name is still the stub, `_nut_prelude` stops with
 `[ERROR] log_info: use log loaded but did not define it` rather than calling
 itself until the stack gives out. A script that calls none of them loads
-nothing; the stubs cost about 2ms a start, measured in `benches/start-cost`.
+nothing; the stubs cost about 1ms a start, measured in `benches/start-cost`.
 
 Before the script runs, the interpreter reads its text once, cut at each `(`
 and at each `function `, for two things the rules below use: the functions of
 the table it defines (`name()`, `name ()`, `function name`), and those a `$(` of
 it calls, as the first word of any command there. That is about 1ms for a 3KB
 script and 4ms for a 17KB one. Text in a file the script sources is not
-read, only that there is one.
+read, only that there is one. Nor is it read past its first 32KB: what
+comes after may define any function of the table, and is treated as text that is
+sourced is.
 
 Three rules keep a script working as it did when both modules loaded first:
 

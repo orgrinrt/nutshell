@@ -46,7 +46,8 @@
 # One path language for every function that takes one, the same as json's:
 # `a.b.0.c`, where a dot separates segments, a numeric segment indexes an
 # array or an array of tables, and `"quoted.key"` in double quotes is one
-# segment.
+# segment. A key holding a unit or a record separator is none of a file this
+# reads, so a path with one finds nothing.
 #
 # Return codes, everywhere: 0 found, 1 not there (no file, no such key), 2 the
 # file is not TOML this reader accepts, with the line and the construct on
@@ -492,7 +493,7 @@ toml_array() {
 # Usage: toml_inline_get '{ a = "1", b = "2" }' b -> prints 2
 toml_inline_get() {
     local table="${1:-}" want="${2:-}" node
-    [[ -n "$want" ]] || return 1
+    [[ -n "$want" && "$want" != *["$_TOML_US$_TOML_RS"]* ]] || return 1
     _toml_trim_into table "$table"
     [[ "$table" == "$_TOML_LB"* ]] || return 1
     _TOML_ID=""

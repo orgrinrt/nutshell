@@ -61,6 +61,8 @@
 #     string and 0 for null; a number or a boolean has none, status 1
 #   - an empty segment is dropped, so a path of nothing but those is the
 #     whole document, and an empty key cannot be reached
+#   - a key holding a unit separator cannot be named in a path, and a path that
+#     holds one is status 2 with the reason
 #   - outside it: a string holding a NUL or a lone surrogate, which jq and perl
 #     repair or refuse and python and the reader in bash keep; and a number
 #     jq or perl would respell (jq 1.7 only an exponent, perl a fraction too),
@@ -197,6 +199,11 @@ _json_now() {
 _json_segs() {
     local p="${1:-}" seg
     _js_out=""
+    # The segments go to a backend joined by this, so one that holds it would name
+    # another key. A document can have such a key, so it is refused and not missed.
+    case "$p" in *"$_JSON_US"*)
+        echo "json: a key holding a unit separator cannot be named in a path" >&2; return 2 ;;
+    esac
     case "$p" in .*) p="${p#.}" ;; esac
     [ -z "$p" ] && return 0
     if type _toml_path_split >/dev/null 2>&1; then

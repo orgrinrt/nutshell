@@ -126,11 +126,12 @@ _nut_prelude_stubs() {
         _NUT_PRELUDE_ROWS+="${mod} ${fns}"$'\n'
         for f in $fns; do
             # A function already there is the real one, from a shell that
-            # loaded its module before sourcing this file.
-            declare -F "$f" >/dev/null && continue
+            # loaded its module before sourcing this file. What it prints goes away
+            # with the loop's, since a redirect for each was half of all this cost.
+            declare -F "$f" && continue
             src+="${f}() { _nut_prelude ${mod} ${f} \"\$@\"; }"$'\n'
         done
-    done < "${_NUTSHELL_HOME}/prelude.nut"
+    done < "${_NUTSHELL_HOME}/prelude.nut" >/dev/null
     eval "$src"
 }
 _nut_prelude_stubs

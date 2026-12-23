@@ -19,6 +19,7 @@
 #   slow:<status>:<body> wait a second and a half, then answer
 #   reset               read the request, then close without answering
 #   hang                read the request and say nothing until the client gives up
+#   cut:<text>          answer with the text, its escapes printf's, and close
 #   after:<secs>:<status>  answer with that status and `Retry-After: <secs>`
 #   raw:<text>          answer with the text and nothing else, its escapes printf's
 #   tunnel:<behaviour>  answer a CONNECT as a proxy does, with a header of its own,
@@ -70,7 +71,7 @@ _srv_serve() {
         printf '%s' "$body" >> "$req"
     fi
     case "$b" in
-        reset) : > "$req.read" ;;
+        reset|cut:*) : > "$req.read" ;;
         hang) ;;
         slow:*)
             status="${b#slow:}"
@@ -118,6 +119,7 @@ srv_start() {
             printf '%s' "$i" > "$dir/up"
             case "$b" in
                 reset) _srv_until_read "$dir/req.$i" 9>&- | nc -N -l 127.0.0.1 "$port" 9>&- ;;
+                cut:*) { _srv_until_read "$dir/req.$i"; printf '%b' "${b#cut:}"; } 9>&- | nc -N -l 127.0.0.1 "$port" 9>&- ;;
                 *)     nc -l 127.0.0.1 "$port" <&9 9>&- ;;
             esac | _srv_serve "$b" "$dir/req.$i" >&9 9>&-
             exec 9>&-

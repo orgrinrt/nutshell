@@ -9,7 +9,9 @@
 # curl writes the headers of every answer on the way to the last one: a proxy's
 # to a CONNECT, a redirect's, an interim one. They go to a file of their own,
 # since in one stream with the body nothing says where the last of them ends, and
-# a body may begin as a header block does.
+# a body may begin as a header block does. The body goes to a file as well: curl
+# told to retry on its own, by an option handed on, begins the file again for each
+# try and writes a pipe on.
 
 [ -n "${_NUTSHELL_HTTP_CURL_SH:-}" ] && return 0
 _NUTSHELL_HTTP_CURL_SH=1
@@ -35,16 +37,18 @@ _http_headers_last() {
 # Usage: _http_curl_answer <curl args...> -> _HTTP_LAST_STATUS, _HTTP_LAST_HEADERS and _HTTP_LAST_BODY, the reason in the last where it returns 1
 #[pub(super)]
 _http_curl_answer() {
-    local apart output heads="" said rc=0
+    local apart output _http_text body heads said rc=0
     _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""
     apart="$(mktemp -d "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || {
         _HTTP_LAST_BODY="curl error: no temporary file"
         return 1
     }
-    # -s with -S: no progress, and the errors all the same. The status code comes
-    # after the body, on a line of its own.
-    output=$(_http_curl_run -sS -w '\n%{http_code}' -D "$apart/headers" "$@" 2>"$apart/said") || rc=$?
-    [[ ! -e "$apart/headers" ]] || heads="$(cat "$apart/headers")"
+    # -s with -S: no progress, and the errors all the same. The status code is what
+    # is left for the output, after the body where a `-o -` handed on sends it there.
+    # The file for the body comes last, so a `-o` handed on is the one curl takes.
+    output=$(_http_curl_run -sS -w '\n%{http_code}' -D "$apart/headers" "$@" -o "$apart/body" 2>"$apart/said") || rc=$?
+    _http_text_of "$apart/body"; body="$_http_text"
+    _http_text_of "$apart/headers"; heads="$_http_text"
     said="$(cat "$apart/said")"
     rm -rf "$apart"
     _HTTP_TRY_RC=$rc
@@ -53,7 +57,7 @@ _http_curl_answer() {
         return 1
     fi
     _HTTP_LAST_STATUS="${output##*$'\n'}"
-    _HTTP_LAST_BODY="${output%$'\n'*}"
+    _HTTP_LAST_BODY="${output%$'\n'*}$body"
     _http_headers_last "$heads"
 }
 

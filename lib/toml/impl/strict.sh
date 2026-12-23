@@ -19,12 +19,12 @@
 # nothing is made twice and no string goes over such a line.
 #
 # mikefarah yq 4.44 takes any table and any key twice, `1__0`, `.5`, `5.` and `\e`
-# among others, and reads a header with no key of its own as something else:
-# `[a]` and then `[c]` loses `a`, `[[a]]` and then `[b.c]` puts the keys of `b.c`
-# in `a`; and `[a.0]` under `[[a]]` is its first element to it. So it answers only
-# for a plain file: every header and key of bare words, none in a header after the
-# first beginning as a number, each header with a key under it, and each value a
-# scalar or an array of them on the one line.
+# among others, an offset of a day or more, and reads a header with no key of its
+# own as something else: `[a]` and then `[c]` loses `a`, `[[a]]` and then `[b.c]`
+# puts the keys of `b.c` in `a`; and `[a.0]` under `[[a]]` is its first element to
+# it. So it answers only for a plain file: every header and key of bare words, none
+# in a header after the first beginning as a number, each header with a key under
+# it, and each value a scalar or an array of them on the one line.
 
 [ -n "${_NUTSHELL_TOML_IMPL_STRICT_SH:-}" ] && return 0
 _NUTSHELL_TOML_IMPL_STRICT_SH=1
@@ -170,7 +170,7 @@ BEGIN {
     dec = "[+-]?(0|[1-9](_?[0-9])*)"; digits = "[0-9](_?[0-9])*"
     number = dec "(\\." digits ")?([eE][+-]?" digits ")?|0x[0-9A-Fa-f](_?[0-9A-Fa-f])*|0o[0-7](_?[0-7])*|0b[01](_?[01])*"
     text = "\"([^\"\\\\]|\\\\[btnfr\"\\\\uU])*\"|\047[^\047]*\047"
-    date = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9](\\.[0-9]+)?(Z|[+-][0-9][0-9]:[0-9][0-9])"
+    date = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9](\\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])"
     scalar = "(" text "|true|false|" number "|" date ")"
     array = "\\[[ \t]*(" scalar "([ \t]*,[ \t]*" scalar ")*[ \t]*,?)?[ \t]*\\]"
     after = "[ \t]*(#.*)?$"
@@ -180,7 +180,9 @@ BEGIN {
     plain_pair = "^[ \t]*" bare "[ \t]*=[ \t]*(" scalar "|" array ")" after
 }
 
-{ cr = sub(/\r$/, ""); line = open ? $0 : trimmed($0); s = substr(line, 1, 1024); pos = 1025 }
+# A carriage return that ends no line is no part of a TOML text, and taplo takes
+# one in a string over several lines.
+{ cr = sub(/\r$/, ""); if (/\r/) bad(); line = open ? $0 : trimmed($0); s = substr(line, 1, 1024); pos = 1025 }
 open { open = value(); next }
 s == "" || s ~ /^#/ { next }
 s ~ /^\[/ {

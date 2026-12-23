@@ -235,12 +235,29 @@ _json_get_jq() {
     _jq_read "${1:-}" "${2:-}" 'if type == "string" and ($m == "" or (startswith($m) | not)) then . else put end'
 }
 
+# _jq_long <value> -> status 0 where a value may be more than one argument holds,
+# 128 KB on linux, at four bytes a character
+_jq_long() { [ "${#1}" -gt 32000 ]; }
+
+# _jq_pair <document> <value> <program> -> the program over the two, as `$d` and
+# `$new`, read as one document `[<document>,<value>]`, so that the value comes on
+# the pipe. Each is known for one JSON value before, since `1,2` would be two.
+_jq_pair() { _jq_doc "[$1,$2]" "" "" "doc as [\$d, \$new] | $3" -c; }
+
 _json_set_jq() {
     # The value goes in as an argument and never as part of the program, where
-    # `[env]` would run. One shaped like JSON that is none is a string too.
-    local expr
+    # `[env]` would run. One shaped like JSON that is none is a string too. A long
+    # one goes with the document, a string of it written as JSON.
+    local expr new="$3"
     expr="$(_jq_path "${2:-}")"
-    if [ "$4" = json ]; then
+    if _jq_long "$new"; then
+        _json_valid_jq "$1" || return $?
+        if [ "$4" != json ] || ! _json_valid_jq "$new"; then
+            use super::json::build && _json_quote "$new" || return 1
+            new="$_json_q"
+        fi
+        _jq_pair "$1" "$new" "\$d | $expr = \$new | put"
+    elif [ "$4" = json ]; then
         _jq_doc "${1:-}" "" "$3" "doc as \$d | (\$v | value) as \$new | \$d | $expr = \$new | put" -c
     else
         _jq_doc "${1:-}" "" "" "doc | $expr = \$t | put" -c --arg t "$3"
@@ -274,8 +291,12 @@ _json_length_jq() {
 # into it. Two objects and nothing else, since `+` also joins arrays and takes a
 # null for nothing.
 _json_merge_jq() {
-    _jq_doc "$1" "" "$2" 'doc as $a | ($v | value) as $b
-        | if ($a | type) == "object" and ($b | type) == "object" then $a + $b | put else nope end' -c
+    local both='if ($d | type) == "object" and ($new | type) == "object" then $d + $new | put else nope end'
+    if _jq_long "$2"; then
+        _json_valid_jq "$1" && _json_valid_jq "$2" && _jq_pair "$1" "$2" "$both"
+    else
+        _jq_doc "$1" "" "$2" "doc as \$d | (\$v | value) as \$new | $both" -c
+    fi
 }
 
 _json_delete_jq() {

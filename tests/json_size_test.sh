@@ -8,9 +8,6 @@
 # goes red in seconds and not in minutes. The budget is a hundred times what a
 # correct read takes on this machine; it is a bound and not a benchmark, and a
 # number that feeds a decision comes from `benches/`.
-#
-# python and perl take the document as an argument, which the kernel caps at
-# about 128 KB, so they run a document under it.
 
 use json deps test
 
@@ -170,4 +167,60 @@ it_writes_a_value_of_many_numbers_on_every_backend() {
         assert_eq "$([[ "$out" == "{\"k\":$value,\"p\":1e3}" ]]; echo "$?")" "0" "a merge under $b"
     done
     [ "$ran" = 1 ] || skip "no jq, python or perl on this machine"
+}
+
+# _js_write <backend> <call> <arguments...> -> `text|status`, stderr dropped
+_js_write() {
+    local rc=0 out b="$1"; shift
+    out="$(json_detect; _JSON_IMPL="$b"; "$@" 2>/dev/null)" || rc=$?
+    printf '%s|%s' "$out" "$rc"
+}
+
+#[test]
+it_writes_a_value_longer_than_one_argument_holds() {
+    # A value was handed to the tool as an argument, which linux caps at 128 KB,
+    # and past it the write printed nothing, status 1.
+    local many text json odd broken b ran=0
+    many="[$(printf '1234567,%.0s' {1..30000})\"é\"]"
+    # A character of two bytes at every offset of a tool's read buffer.
+    text="$(printf 'é"x\\ y\tz%.0s' {1..25000})"
+    json="$(json_array "$text")"; json="${json#[}"; json="${json%]}"
+    # Shaped like JSON and none, and a number jq would respell in one that is.
+    broken="${many%]}"
+    odd="[$(printf '1.50,%.0s' {1..40000})1e3]"
+    for b in jq python perl; do
+        case "$b" in
+            python) { deps_has python3 || deps_has python; } || continue ;;
+            *) deps_has "$b" || continue ;;
+        esac
+        ran=1
+        assert_ok test "$(_js_write "$b" json_set '{"p":1e3}' k.0 "$many")" = "{\"k\":[$many],\"p\":1e3}|0"
+        assert_ok test "$(_js_write "$b" json_set '{"p":1}' k "$odd")" = "{\"k\":$odd,\"p\":1}|0"
+        assert_ok test "$(_js_write "$b" json_set '{"p":1}' k "$text")" = "{\"k\":$json,\"p\":1}|0"
+        assert_ok test "$(_js_write "$b" json_set '{}' k "${broken//\"/}")" = "{\"k\":\"${broken//\"/}\"}|0"
+        assert_ok test "$(_js_write "$b" json_merge '{"a":1e3}' "{\"k\":$many}")" = "{\"a\":1e3,\"k\":$many}|0"
+        # What is no document is still none, whatever the value would make of it.
+        assert_eq "$(_js_write "$b" json_set '1,2' k "$many")" "|1" "$b, a set in two values"
+        assert_eq "$(_js_write "$b" json_merge '{}' "$many")" "|1" "$b, a merge of an array"
+        assert_eq "$(_js_write "$b" json_merge '{}' "{\"k\":$broken")" "|1" "$b, a merge of no JSON"
+        assert_eq "$(_js_write "$b" json_merge '{},{}' "{\"k\":$many}")" "|1" "$b, a merge into two values"
+    done
+    [ "$ran" = 1 ] || skip "no jq, python or perl on this machine"
+}
+
+#[test]
+it_says_why_it_refuses_a_path_no_tool_could_be_given() {
+    local path b out rc call
+    path="$(printf 'k%.0s' {1..140000})"
+    for b in jq python perl; do
+        case "$b" in
+            python) { deps_has python3 || deps_has python; } || continue ;;
+            *) deps_has "$b" || continue ;;
+        esac
+        for call in json_get json_keys json_delete json_set; do
+            rc=0; out="$(json_detect; _JSON_IMPL="$b"; "$call" '{"a":1}' "$path" 1 2>&1)" || rc=$?
+            assert_eq "$rc" "2" "$call under $b"
+            assert_contains "$out" "path" "$call under $b"
+        done
+    done
 }

@@ -30,6 +30,7 @@ hash                     lib/hash.sh
 inuse                    lib/inuse.sh
 http                     lib/http.sh
 http::curl               lib/http/curl.sh            internal
+http::download           lib/http/download.sh        internal
 http::opts               lib/http/opts.sh            internal
 http::retry              lib/http/retry.sh           internal
 http::wget               lib/http/wget.sh            internal
@@ -52,6 +53,7 @@ list                     lib/list.sh
 #[feature(bash)]
 map                      lib/map.bash.sh
 map                      lib/map.sh
+lower::scan              lib/lower/scan.sh          internal
 modgraph                 lib/modgraph.sh
 modgraph::cache          lib/modgraph/cache.sh       internal
 modgraph::scan           lib/modgraph/scan.sh        internal

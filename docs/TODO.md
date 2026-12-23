@@ -255,8 +255,6 @@ orders, the checker's second parser, the symlink key. Written down instead:
       author, so this is not a trust boundary, but it should still refuse.
 - [ ] **Duplicate names inside one `lib.nut` are accepted, first wins.** The
       migration refuses to write one; a hand-edited file can still have it.
-- [ ] **`nutshell_modules` changed its output from names to paths.** Nothing
-      in the tree reads it. Decide which it is and say so.
 
 ## Pinning, as op wants it
 

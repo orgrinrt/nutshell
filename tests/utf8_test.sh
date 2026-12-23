@@ -127,3 +127,15 @@ it_answers_a_long_value_in_time_that_grows_with_its_length() {
         (( SECONDS - t0 < 20 )); assert_eq "$?" "0" "under $sh: took $(( SECONDS - t0 ))s"
     done < <(_u8_shells)
 }
+
+#[test]
+it_leaves_a_caller_the_separators_it_made_its_own() {
+    # Under bash `unset` takes away the local of whoever called, and shows the
+    # one behind it, so a function with separators of its own lost them.
+    _u8t_inner() { local IFS=","; is_utf8 $'a\xc3\xa9b'; printf '[%s]' "$IFS"; }
+    _u8t_outer() { local IFS=":"; _u8t_inner; printf '[%s]' "$IFS"; }
+    local IFS=";" got
+    got="$(_u8t_outer; printf '[%s]' "$IFS")"
+    assert_eq "$got" "[,][:][;]"
+    unset -f _u8t_inner _u8t_outer
+}

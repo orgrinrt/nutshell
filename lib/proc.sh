@@ -121,7 +121,8 @@ _proc_apart() {
         fd="${fd##*/}"
         # A POSIX shell names one digit alone, and what it holds over that it closes
         # by itself; 255 is bash's own, closed so as well.
-        case "$fd" in [0-3]|255|*[!0-9]*) continue ;; ??*) [ -n "${BASH_VERSION:-}" ] || continue ;; esac
+        case "$fd" in [0-3]|255|*[!0-9]*) continue ;; esac
+        [ "${#fd}" -eq 1 ] || [ -n "${BASH_VERSION:-}" ] || continue  # any bash: reads all the digits
         eval "exec $fd>&-"
     done
     set -- -c 'echo "$$" >&3; exec 3>&-; exec "$@"' sh "$@"

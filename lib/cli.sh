@@ -24,6 +24,11 @@
 #
 # Each handler is an ordinary function receiving the remaining arguments.
 #
+# A tool with no subcommands says how it is run in its own header, and
+# `cli_header_usage` prints that, so the file and its `--help` cannot differ:
+#
+#   case "${1:-}" in -h|--help) cli_header_usage; exit 0 ;; esac
+#
 # Environment:
 #   CLI_EXIT_UNKNOWN - exit code for an unknown subcommand (default: 64,
 #                      which is EX_USAGE from sysexits.h)
@@ -144,6 +149,67 @@ cli_usage() {
 # -----------------------------------------------------------------------------
 # Did you mean
 # -----------------------------------------------------------------------------
+
+# cli_header_usage [<file>]
+#
+# The usage a script's own header gives, without the comment marks: the `# Usage:`
+# line and the indented lines after it, or in a header with no such line the ones
+# from the first `#   <name of the file> ...` on. An empty comment line between two
+# indented ones is in it, and the first line that is not indented ends it. Only the
+# header is read, the comment the file opens with. Where no file is named it is the
+# script that runs, which under the interpreter `$0` is not.
+#[pub]
+# Usage: cli_header_usage -> the usage in this script's header; returns 1 where the header gives none, 2 where there is no file to read
+cli_header_usage() {
+    _chu_file="${1:-}"
+    # A script the interpreter did not start may still have `NUTSHELL_SCRIPT`, of
+    # the one that started it.
+    if [ -z "$_chu_file" ]; then
+        case "${0##*/}" in nutshell) _chu_file="${NUTSHELL_SCRIPT:-}" ;; *) _chu_file="$0" ;; esac
+    fi
+    if [ ! -f "$_chu_file" ] || [ ! -r "$_chu_file" ]; then
+        printf "cli_header_usage: no file to read at '%s'\n" "$_chu_file" >&2; return 2
+    fi
+    _cli_header_block "" < "$_chu_file" || _cli_header_block "${_chu_file##*/}" < "$_chu_file"
+}
+
+# _cli_header_block <name> -> the block of the header on stdin that starts at its
+# `Usage:` line, or at the line of the name where one is given; returns 1 for none
+_cli_header_block() {
+    _chb_on=""; _chb_in=""; _chb_gap=""; _chb_n=0
+    while IFS= read -r _chb_line || [ -n "$_chb_line" ]; do
+        _chb_n=$(( _chb_n + 1 ))
+        case "$_chb_line" in
+            '#!'*) [ "$_chb_n" -gt 1 ] || continue ;;
+            '#'*) ;;
+            # Empty lines may stand between the interpreter's line and the comment.
+            '') [ -z "$_chb_in" ] && continue; break ;;
+            *) break ;;
+        esac
+        _chb_in=1
+        if [ -z "$_chb_on" ]; then
+            case "$1:$_chb_line" in
+                ":# Usage:"*|":# usage:"*) _chb_on="# " ;;
+                "$1:#   $1 "*|"$1:#   $1") [ -z "$1" ] || _chb_on="#   " ;;
+            esac
+            [ -z "$_chb_on" ] || printf '%s\n' "${_chb_line#"$_chb_on"}"
+            continue
+        fi
+        case "$_chb_line" in
+            '#') _chb_gap="$_chb_gap
+" ;;
+            '#  '*|'#	'*|'# 	'*)
+                # The mark goes, and the indent the block began at as far as the line has it.
+                case "$_chb_line" in
+                    "$_chb_on"*) _chb_line="${_chb_line#"$_chb_on"}" ;;
+                    *) _chb_line="${_chb_line#?}"; _chb_line="${_chb_line# }" ;;
+                esac
+                printf '%s%s\n' "$_chb_gap" "$_chb_line"; _chb_gap="" ;;
+            *) break ;;
+        esac
+    done
+    [ -n "$_chb_on" ]
+}
 
 # cli_nearest <input>
 #

@@ -53,6 +53,12 @@ _nut_resolve() {
         extern)
             { printf '%s' "$_nr_root/lib/extern.sh"; return 0; }
             ;;
+        extern::refs)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'extern::refs' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/extern/refs.sh"; return 0; }
+            ;;
+        extern::store)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'extern::store' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/extern/store.sh"; return 0; }
+            ;;
         fs)
             { printf '%s' "$_nr_root/lib/fs.sh"; return 0; }
             ;;
@@ -129,6 +135,12 @@ _nut_resolve() {
             ;;
         modgraph)
             { printf '%s' "$_nr_root/lib/modgraph.sh"; return 0; }
+            ;;
+        modgraph::cache)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'modgraph::cache' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/modgraph/cache.sh"; return 0; }
+            ;;
+        modgraph::scan)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'modgraph::scan' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/modgraph/scan.sh"; return 0; }
             ;;
         nutshell)
             { printf '%s' "$_nr_root/nutshell.sh"; return 0; }

@@ -5,7 +5,8 @@
 # Part of nutshell - Everything you need, in a nutshell.
 # https://github.com/orgrinrt/nutshell
 #
-# Layer 1: uses fs, xdg and log.
+# Layer 1: uses fs and deps. A module is read by `modgraph/scan.sh`, and the graph
+# is kept between processes by `modgraph/cache.sh`.
 #
 # What every module declares, defines and calls, in one table. Building it
 # takes a pass over every file in a library, which is too slow to repeat for
@@ -57,7 +58,7 @@
 [ -n "${_NUTSHELL_MODGRAPH_SH:-}" ] && return 0
 _NUTSHELL_MODGRAPH_SH=1
 
-use fs xdg deps
+use fs deps super::modgraph::cache super::modgraph::scan
 
 # awk does the whole scan, so its absence is not a degraded mode to fall back
 # from. Said once, here, rather than discovered as an empty graph later.
@@ -78,202 +79,6 @@ declare -gA _MG_OWNER=()
 declare -gA _MG_VIS=()
 declare -ga _MG_MODULES=()
 _MG_ROOT=""
-
-# -----------------------------------------------------------------------------
-# Cache identity
-# -----------------------------------------------------------------------------
-
-# _mg_fingerprint <dir>
-#
-# What the library looks like right now. Names, sizes and modification times
-# rather than content: reading every file to hash it would cost as much as the
-# analysis the cache exists to avoid, and a file whose size and mtime are both
-# unchanged has not been edited by anything this cache needs to notice.
-# Bumped whenever the scan changes shape. The fingerprint covers the library's
-# files, which is not enough on its own: change how a module is read and every
-# cached graph is stale while still looking current, which is how a fixed
-# scanner kept reporting a fixed bug.
-readonly _MG_SCHEMA=4
-
-_mg_fingerprint() {
-    local dir="$1" root="${MODGRAPH_ROOT:-${1%/*}}"
-    # Every file under the directory by content, and the manifest by content.
-    # The scan reads every level and names each file from lib.nut, so a key made
-    # of the top level alone served a stale graph after an edit to anything in
-    # a subdirectory or to the manifest. One `cksum` over all of them: asking
-    # `fs_size` and `fs_mtime` of each file cost two subshells apiece, three
-    # seconds for this library, which is longer than the scan it saves.
-    { find "$dir" -name '*.sh' -type f -exec cksum {} + 2>/dev/null | LC_ALL=C sort -k3
-      [ -r "${root}/lib.nut" ] && printf 'manifest:%s\n' "$(cksum < "${root}/lib.nut")"
-      printf 'schema:%s\n' "$_MG_SCHEMA"
-      # Which library, not only what is in it. Without this two libraries whose
-      # files happen to share names, sizes and modification times resolve to
-      # one cache file and each reads the other's graph.
-      printf 'dir:%s\n' "$dir"
-    } | cksum | tr -d ' '
-}
-
-_mg_cache_file() {
-    local dir="$1" print
-    print="$(_mg_fingerprint "$dir")"
-    xdg_set_app_name nutshell
-    printf '%s/modgraph/%s.graph' "$(xdg_app_cache)" "$print"
-}
-
-# -----------------------------------------------------------------------------
-# Reading a module
-# -----------------------------------------------------------------------------
-
-# _mg_scan <file> -> four tab-separated sections
-#
-# One awk pass per file. The shape this replaced asked the file a question at a
-# time: a sed, then three grep pipelines, then `attr_has` and `attr_arg` for
-# every function found, each of which read the whole file again in bash. Around
-# seven hundred full reads for a library this size, and the analysis is a
-# single linear scan of the text.
-#
-# Attributes are tracked as pending state as the scan walks, which is the same
-# thing `attr_on` does, done once for every definition rather than once per
-# definition per query.
-_mg_scan() {
-    awk '
-        # An attribute line: remember it, do not clear anything.
-        /^[[:space:]]*#\[[a-z_][a-z0-9_]*(\(.*\))?\][[:space:]]*$/ {
-            line = $0
-            sub(/^[[:space:]]*#\[/, "", line)
-            sub(/\][[:space:]]*$/, "", line)
-            name = line; arg = ""
-            if (match(line, /\(.*\)$/)) {
-                arg  = substr(line, RSTART + 1, RLENGTH - 2)
-                name = substr(line, 1, RSTART - 1)
-            }
-            if (name == "pub") pending_pub = (arg == "" ? "pub" : arg)
-            next
-        }
-
-        # A declaration of intent.
-        # A `use` where it is a command word, which is at the start of the
-        # line or after `&&`, `||`, `;` or `{`. `json.sh` writes
-        # `deps_has jq && use super::json::impl::jq`, and anchoring to the line
-        # start missed all three of those, which is why the graph reported the
-        # whole `json::impl` tree as reachable from nothing.
-        #
-        # The comment is cut first. Matching `use` anywhere in the raw line
-        # reads every sentence with the word "use" in it as a declaration, and
-        # the prose in these very files produced forty-odd of them.
-        #
-        # Each name is then checked for the shape of a module name, which is
-        # what tells a real declaration from `use strict;` inside the perl
-        # program that `json::impl::perl` passes to `perl -e`: a trailing semicolon
-        # is not part of a module name.
-        {
-            uline = $0
-            sub(/#.*$/, "", uline)
-            if (uline ~ /(^|&&|\|\||;|\{)[[:space:]]*use[[:space:]]+/) {
-                sub(/^.*(&&|\|\||;|\{)[[:space:]]*use[[:space:]]+/, "", uline)
-                sub(/^[[:space:]]*use[[:space:]]+/, "", uline)
-                n = split(uline, parts, /[[:space:]]+/)
-                for (i = 1; i <= n; i++) {
-                    cand = parts[i]
-                    if (cand == "") continue
-                    # `super::` is relative to the module declaring it and
-                    # resolves to the same name without it.
-                    sub(/^super::/, "", cand)
-                    if (cand ~ /^[A-Za-z_][A-Za-z0-9_-]*(::[A-Za-z_][A-Za-z0-9_-]*)*$/)
-                        declares[cand] = 1
-                }
-                next
-            }
-        }
-
-        # `nut_reload <module>` is a declaration too. It is how a module picks
-        # an implementation at first call and swaps itself for it, and it names
-        # the module literally for exactly this reason: a name built from a
-        # variable would be invisible here, which the note above the call sites
-        # in `fs.sh` says in as many words.
-        #
-        # Without this the three `fs::impl::stat_*` modules were reachable from
-        # nothing and `fs` was calling into a module it never declared, six
-        # findings that were the graph not looking rather than the code being
-        # wrong. `super::` is relative and is resolved against the caller.
-        /nut_reload[[:space:]]+[a-zA-Z_:]/ {
-            line = $0
-            sub(/^.*nut_reload[[:space:]]+/, "", line)
-            sub(/[[:space:]].*$/, "", line)
-            sub(/#.*$/, "", line)
-            gsub(/["\047]/, "", line)
-            if (line != "") {
-                sub(/^super::/, "", line)
-                declares[line] = 1
-            }
-        }
-
-        # A definition. Consumes whatever attributes were pending.
-        /^[[:space:]]*[a-zA-Z_][a-zA-Z0-9_]*\(\)/ {
-            fn = $0
-            sub(/^[[:space:]]*/, "", fn)
-            sub(/\(\).*$/, "", fn)
-            defines[fn] = 1
-            if (pending_pub != "") vis[fn] = pending_pub
-            pending_pub = ""
-        }
-
-        # Prose and blank lines do not break a run of attributes; anything else
-        # does, so a stray marker cannot drift onto an unrelated definition.
-        {
-            stripped = $0
-            gsub(/[[:space:]]/, "", stripped)
-            if (stripped != "" && $0 !~ /^[[:space:]]*#/) pending_pub = ""
-        }
-
-        # Calls, and only calls. Every module-prefixed token used to count,
-        # which meant a local named `in_section` read as a call to a function
-        # of that name in whichever module happened to define one. Now a token
-        # counts only in command position: first word of the line, or first
-        # after a separator that starts a new command.
-        {
-            code = $0
-            sub(/#.*$/, "", code)
-            # Turn command separators into line breaks, so "first word of a
-            # command" becomes "first word of a segment".
-            gsub(/\$\(/, "\n", code)
-            # Process substitution too. Without it `done < <(attr_find ...)`
-            # was not a call, so `test` recorded no calls into `attr` at all
-            # and a module reaching into another only that way passed the
-            # contract check untouched.
-            gsub(/[<>]\(/, "\n", code)
-            gsub(/[;|&`]/, "\n", code)
-            gsub(/\(\)/, "", code)
-            n = split(code, segs, "\n")
-            for (si = 1; si <= n; si++) {
-                seg = segs[si]
-                sub(/^[[:space:]]+/, "", seg)
-                # Shell keywords introduce a command rather than being one.
-                while (match(seg, /^(if|then|else|elif|while|until|do|done|fi|!|\{|\}|\[\[)[[:space:]]+/)) {
-                    seg = substr(seg, RSTART + RLENGTH)
-                    sub(/^[[:space:]]+/, "", seg)
-                }
-                if (match(seg, /^_?[a-z][a-z0-9]*_[a-z0-9_]+/)) {
-                    word = substr(seg, RSTART, RLENGTH)
-                    rest = substr(seg, RSTART + RLENGTH, 1)
-                    # An assignment is not a call.
-                    if (rest != "=") calls[word] = 1
-                }
-            }
-        }
-
-        END {
-            d = ""; for (k in declares) d = d k " "
-            f = ""; for (k in defines)  f = f k " "
-            c = ""; for (k in calls)    c = c k " "
-            v = ""; for (k in vis)      v = v k "=" vis[k] " "
-            printf "declares\t%s\n", d
-            printf "defines\t%s\n",  f
-            printf "calls\t%s\n",    c
-            printf "vis\t%s\n",      v
-        }
-    ' "$1" 2>/dev/null
-}
 
 # -----------------------------------------------------------------------------
 # Building
@@ -401,46 +206,6 @@ _mg_analyse() {
     done < <(find "$dir" -name '*.sh' -type f | sort)
 }
 
-# One record per fact, never one record per module with several payloads.
-#
-# The compact shape, `M <mod> <declares> <defines> <calls>`, read back wrong,
-# and did so silently. Tab is an IFS whitespace character, so bash collapses a
-# run of them into one delimiter: a module that declares nothing writes two
-# tabs in a row, `read` sees one, and every later field shifts left. The graph
-# reloaded with each module's defines sitting in its declares, which reads as
-# "everything is declared" and made the check report a clean library from a
-# cache while reporting the truth from a fresh build.
-#
-# Splitting it means the payload that can be empty is always the last field,
-# and a trailing empty field is the one case this does not bite.
-_mg_serialise() {
-    local IFS=$' \t\n'
-    local mod fn
-    for mod in "${_MG_MODULES[@]}"; do
-        printf 'D\t%s\t%s\n' "$mod" "${_MG_DECLARES[$mod]:-}"
-        printf 'F\t%s\t%s\n' "$mod" "${_MG_DEFINES[$mod]:-}"
-        printf 'C\t%s\t%s\n' "$mod" "${_MG_CALLS[$mod]:-}"
-        for fn in ${_MG_DEFINES[$mod]:-}; do
-            [[ -n "${_MG_VIS[$fn]:-}" ]] && printf 'V\t%s\t%s\n' "$fn" "${_MG_VIS[$fn]}"
-        done
-    done
-}
-
-_mg_load() {
-    local IFS=$' \t\n'
-    local file="$1" tag key payload fn
-    _mg_reset
-    while IFS=$'\t' read -r tag key payload; do
-        case "$tag" in
-            D) _MG_MODULES+=("$key"); _MG_DECLARES[$key]="$payload" ;;
-            F) _MG_DEFINES[$key]="$payload"
-               for fn in $payload; do _MG_OWNER[$fn]="$key"; done ;;
-            C) _MG_CALLS[$key]="$payload" ;;
-            V) _MG_VIS[$key]="$payload" ;;
-        esac
-    done < "$file"
-}
-
 # modgraph_build <lib-dir>
 #
 # Analyse the library, or read the analysis back if nothing has changed.
@@ -457,7 +222,7 @@ modgraph_build() {
     local cache
     cache="$(_mg_cache_file "$dir")"
     if [[ -f "$cache" ]]; then
-        _mg_load "$cache"
+        _mg_reset; _mg_load "$cache"
         return 0
     fi
 

@@ -149,8 +149,8 @@ _toml_open() {
 # whose module rebinds this name, and calls it. `_toml_reset` puts the stub
 # back. Where only the floor serves, it is rebound to rc 3, no JSON. In this
 # shell, never a subshell, or the pick is lost with it and made again on every
-# call. With `--choose` as its only argument it picks and runs nothing, for the
-# large-file path, which needs to know the backend before it has anything to ask.
+# call. With `--choose` as its only argument it picks and runs nothing, for a caller
+# that has to know the backend before it has anything to ask.
 _toml_tool_pick() {
     nut_lazy_guard _toml_tool_json || return 1
     local _NUT_LAZY__toml_tool_json=1

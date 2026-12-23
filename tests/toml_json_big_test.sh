@@ -117,7 +117,7 @@ it_does_not_take_a_kept_json_others_can_write() {
 #[test]
 it_writes_a_large_file_by_awk_as_the_floor_does() {
     # Each text ends a large file. Written by awk, whose answer is then the floor's
-    # to the byte, or left to the floor, which says why it is none.
+    # to the byte, or left to the floor, which reads it or says why it is none.
     local d t by want got; d="$(mktemp -d)"
     while IFS='~' read -r by t; do
         [[ -n "$by" ]] || continue
@@ -128,7 +128,7 @@ it_writes_a_large_file_by_awk_as_the_floor_does() {
         _tbg_run "taplo yq" "$d/none" '_toml_jcache_store() { :; }' "$d/big.toml" > "$d/out"
         got="$_tbg_rc $(cat "$d/out")"
         [[ "$got" == "$want" ]] || fail "not as the floor: $t"$'\n'"${got: -120}"$'\n'"${want: -120}"
-        assert_eq "${want%% *}" "$([[ "$by" == awk ]] && echo 0 || echo 2)" "$t"
+        assert_eq "${want%% *}" "$([[ "$by" == floor ]] && echo 2 || echo 0)" "$t"
         [[ "$by" != awk ]] || assert_not_contains "$(_tbg_run "taplo yq" "$d/none" \
             "_toml_jcache_store() { :; }; $_TBG_NO_BASH" "$d/big.toml")" "parsed" "awk left it: $t"
     done <<'CASES'
@@ -140,6 +140,15 @@ awk~b = 9223372036854775807\nc = -9223372036854775808\nd = 0x7fff_ffff_ffff_ffff
 awk~b = "\\u00e9 \\U0001F600 \\u0022 \\u005c \\u000a \\u007f \\b\\f"\n
 awk~b = """\\\n\\\n   x \\\\\n"" y""""\nc = \x27\x27\x27\n\\ "\x27\x27\x27\x27\n
 awk~"k \\"q\\" " = 1\n\x27l"\\\x27 = 2\n
+awk~b = "\\\\\\\\n \\\\" \nc = "\\\\"\nd = "\\"\\\\\\"\\u005c\\\\u"\n
+awk~b = """\n\\\\\\\n  \\"""\\\\"""\nc = """\n\n"""\nd = """a\\  \n"""\n
+read~[\x27C:\\n\x27]\nx = 1\n["C:\\n".sub]\ny = 2\n
+read~[[\x27\\t\x27]]\n[["\\t"]]\n
+read~\x27\\b\x27.a = 1\n"\\b".b = 2\n
+floor~\x27\\q\x27.a = 1\n"\\q".b = 2\n
+floor~[[\x27\\d\x27]]\n[["\\d"]]\n
+floor~b = "\\"\n
+floor~b = "\\u12"\n
 floor~b = 9223372036854775808\n
 floor~b = [1, 18446744073709551615]\n
 floor~c = "x"\nb = -9223372036854775809\n
@@ -163,6 +172,18 @@ it_writes_one_line_of_a_megabyte_in_a_time_that_grows_with_it() {
     out="$(_tbg_run "" "$d/c" "" "$d/f.toml")"
     assert_ok test "$(( SECONDS - t0 ))" -lt 10
     assert_eq "${out:0:14} ${out: -22}" '{"a":{"k1":"va 60000":"value","z":1}}'
+    rm -rf "$d"
+}
+
+#[test]
+it_writes_a_long_string_full_of_escapes_in_a_time_that_grows_with_it() {
+    # 200000 escapes in one string, on a line and over many.
+    local d t0="$SECONDS" out; d="$(mktemp -d)"
+    { printf 'a = "'; printf 'x%s\\n' {1..200000}; printf '"\nb = """\n'
+      printf 'x%s \\"q\\"\n' {1..100000}; printf '"""\n'; } > "$d/f.toml"
+    out="$(_tbg_run "" "$d/c" "" "$d/f.toml")"
+    assert_ok test "$(( SECONDS - t0 ))" -lt 10
+    assert_eq "${out:0:11} ${out: -26}" '{"a":"x1\nx 9 \"q\"\nx100000 \"q\"\n"}'
     rm -rf "$d"
 }
 

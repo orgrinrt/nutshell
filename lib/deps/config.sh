@@ -33,20 +33,22 @@ _deps_sync_config() {
     _DEPS_CONFIG_KEY="${_NUT_ASKING_FROM:-}|${NUTSHELL_SCRIPT_DIR:-}|${PWD}"
     _DEPS_CONFIG=""; _deps_find_config && _DEPS_CONFIG="$_DEPS_FOUND_CONFIG"
     [ "$_DEPS_CONFIG" != "$old" ] || return 0
-    _DEPS_PIN_SAID="" _DEPS_TXT_OF=""
+    _DEPS_TXT_OF=""
     for t in $_TOOLS_AVAILABLE $_TOOLS_ABSENT; do
         case " $_DEPS_PINNED " in
             *" $t "*) ;;
             *)  [ -n "$_DEPS_CONFIG" ] || continue
-                rc=0; _deps_pin "$_DEPS_CONFIG" "$t" >/dev/null 2>&1 || rc=$?
+                _deps_may_pin "$_DEPS_CONFIG" "$t" || continue
+                # A manifest that is not TOML forgets no tool, so no later question
+                # says it. A pin that is refused does, and its question says that.
+                _deps_pin_verify "$_DEPS_CONFIG"
+                rc=0; _deps_pin "$_DEPS_CONFIG" "$t" 2>/dev/null || rc=$?
                 [ "$rc" -eq 1 ] && continue ;;
         esac
         _deps_unlearn "$t"
         changed=1
     done
     for t in $_TOOLS_ABSENT; do _deps_unlearn "$t"; done
-    # What was said above went nowhere, so the next question says it.
-    _DEPS_PIN_SAID=""
     [ -n "$changed" ] || return 0
     _deps_drop_caps
     _deps_reset_modules
@@ -172,10 +174,7 @@ _deps_pin() {
     _DEPS_PIN=""
     [ -n "$_DEPS_PIN_GET" ] || return 1
     _deps_may_pin "$1" "$2" || return 1
-    if [ "${_DEPS_PIN_SAID:-}" != "$1" ]; then
-        _DEPS_PIN_SAID="$1"
-        _deps_pin_verify "$1"
-    fi
+    _deps_pin_verify "$1"
     "$_DEPS_PIN_GET" "$1" "$2"
 }
 
@@ -208,9 +207,17 @@ _deps_may_pin() {
     return 1
 }
 
+# Once for a file, however often a script moves away from it and back:
+# `_DEPS_PIN_SAID` holds the ones checked, one a line.
 # Usage: _deps_pin_verify <file> -> says on stderr when the manifest cannot be read
 #[pub(super)]
 _deps_pin_verify() {
     [ -n "$_DEPS_PIN_CHECK" ] || return 0
+    case "$_DEPS_PIN_SAID" in *"
+$1
+"*) return 0 ;; esac
+    _DEPS_PIN_SAID="${_DEPS_PIN_SAID}
+$1
+"
     "$_DEPS_PIN_CHECK" "$1"
 }

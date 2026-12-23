@@ -19,6 +19,8 @@ deps::probe              lib/deps/probe.sh           internal
 deps::state              lib/deps/state.sh           internal
 deps::variants           lib/deps/variants.sh        internal
 extern                   lib/extern.sh
+extern::refs             lib/extern/refs.sh          internal
+extern::store            lib/extern/store.sh         internal
 fs                       lib/fs.sh
 fs::impl::perl_stat      lib/fs/impl/perl_stat.sh     internal
 fs::impl::stat_bsd       lib/fs/impl/stat_bsd.sh      internal
@@ -50,6 +52,8 @@ list                     lib/list.sh
 map                      lib/map.bash.sh
 map                      lib/map.sh
 modgraph                 lib/modgraph.sh
+modgraph::cache          lib/modgraph/cache.sh       internal
+modgraph::scan           lib/modgraph/scan.sh        internal
 nutshell                 nutshell.sh
 os                       lib/os.sh
 priv                     lib/priv.sh

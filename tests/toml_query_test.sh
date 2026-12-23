@@ -220,3 +220,37 @@ it_finds_a_float_the_file_writes_with_underscores_and_a_sign() {
     assert_eq "$one" "a.toml"
     assert_eq "$two" "b.toml"
 }
+
+#[test]
+it_rules_out_no_file_that_spells_the_value_by_an_escape() {
+    # Every way to spell a value that its text is not in, each found all the same.
+    local d name text want; d="$(mktemp -d)"
+    while IFS='~' read -r want text; do
+        [[ -n "$want" ]] || continue
+        printf -v want '%b' "$want"
+        printf '%b' "$text" > "$d/f.toml"
+        assert_eq "$(toml_find id "$want" "$d/f.toml")" "$d/f.toml" "$text"
+    done <<'CASES'
+T-4~id = "T\\u002d4"\n
+T-4~id = "\\U00000054-4"\n
+T-4~id = """T-\\\n   4"""\n
+T-4~id = """T-\\  \n\n4"""\n
+T-4~id = """T-\\\t\r\n4"""\r\n
+a"b~id = "a\\"b"\n
+a\\b~id = "a\\\\b"\n
+a\tb~id = "a\\tb"\n
+a\x01b~id = "a\\u0001b"\n
+CASES
+    rm -rf "$d"
+}
+
+#[test]
+it_parses_no_file_whose_escapes_could_not_spell_the_value() {
+    local d; d="$(mktemp -d)"
+    printf 'id = "T-5"\nnote = "one\\ntwo \\"three\\" \\\\four"\n' > "$d/f.toml"
+    assert_eq "$(_toml_value() { printf 'read '; return 1; }; toml_find id T-4 "$d/f.toml"; echo $?)" "1"
+    # The control: one with an escape that could is read.
+    printf 'id = "T-5"\nnote = "\\u0041"\n' > "$d/f.toml"
+    assert_eq "$(_toml_value() { printf 'read '; return 1; }; toml_find id T-4 "$d/f.toml"; echo $?)" "read 1"
+    rm -rf "$d"
+}

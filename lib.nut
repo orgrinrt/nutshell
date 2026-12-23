@@ -108,6 +108,7 @@ toml::json               lib/toml/json.sh
 toml::write              lib/toml/write.sh
 toml::reader             lib/toml/reader.sh
 toml::find               lib/toml/find.sh
+toml::refs               lib/toml/refs.sh
 toml::rows               lib/toml/rows.sh
 toml::comment            lib/toml/comment.sh
 validate                 lib/validate.sh

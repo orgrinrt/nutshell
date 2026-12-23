@@ -47,7 +47,14 @@ _tf_look_for() {
 #[pub(lib)]
 _tf_may() {
     (( _tf_scan )) || return 0
-    [[ "$1" == *"$_tf_needle"* || "$1" == *'\'* ]] && return 0
+    [[ "$1" != *"$_tf_needle"* ]] || return 0
+    # An escape may spell it: any one a value with a quote, a backslash or a control
+    # character in it, and any other value only one that gives a character by its
+    # number, or a fold in the middle of it, a backslash with a blank after it. Most
+    # texts with a `\n` in them have neither, and parsing each was all of the cost.
+    if [[ "$1" == *'\'* ]]; then
+        [[ "$_tf_needle" != *['"\'[:cntrl:]]* && "$1" != *'\'[uU[:space:]]* ]] || return 0
+    fi
     (( _tf_num )) && [[ "$1" == *[_+]* || "$1" == *0[xob]* ]]
 }
 
@@ -59,8 +66,8 @@ _tf_may() {
 # `id = "T-4"`, however the file spells the string, and `toml_find n 255` names
 # one with `n = 0xFF`. A file that is not there is not a match.
 #
-# A file is first scanned as text, and kept when it holds the value's text or any
-# backslash, since an escape can spell any character. A number is also kept when
+# A file is first scanned as text, and kept when it holds the value's text or an
+# escape that could spell a character of it. A number is also kept when
 # it holds an underscore, a plus or a base prefix, and a date or a time is
 # scanned for the part a file cannot spell otherwise, so the scan only ever rules
 # a file out. A candidate the reader refuses is named on stderr and makes the

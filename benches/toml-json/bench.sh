@@ -6,9 +6,9 @@
 # `[[action]]` tables of string keys and long strings. Converting that to JSON
 # cost about 1.2 s per MB, which kept a port of the tracker from python blocked.
 # So this bench prices the conversion on the tracker's shape at two sizes, 1 MB
-# and 4 MB, and on one inline table of 900 KB on one line, by each way a file can
-# take, each in a fresh process under `env -i` because the cost is paid once per
-# process.
+# and 4 MB, on one inline table of 900 KB on one line, and on one string of 900 KB
+# that is all escapes, by each way a file can take, each in a fresh process under
+# `env -i` because the cost is paid once per process.
 #
 # **Cold and warm are different questions.** Cold is a process that has never
 # seen the file's text: something reads it. Warm is a process that finds what
@@ -31,14 +31,14 @@
 # the floor alone, and under 0.5 s where a tool is present, on an idle machine.
 #
 # Usage:
-#   ./bench toml-json [repeats] [sizes in KB, "4 1000 4000 line" by default, `line`
-#   the one line]
+#   ./bench toml-json [repeats] [sizes in KB, "4 1000 4000 line string" by default,
+#   `line` and `string` the one line and the one string]
 # =============================================================================
 
 use bench deps
 
 BENCH_REPEATS="${1:-${BENCH_REPEATS:-3}}"
-SIZES="${2:-4 1000 4000 line}"
+SIZES="${2:-4 1000 4000 line string}"
 ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 
 _TJ_TMP="$(mktemp -d "${TMPDIR:-/tmp}/nut-tomljson.XXXXXX")"
@@ -108,6 +108,11 @@ for _tj_kb in $SIZES; do
     if [[ "$_tj_kb" == line ]]; then
         { printf 'a = {'; printf 'k%s = "value", ' {1..58000}; printf 'z = 1}\n'; } > "$_tj_file"
         _tj_case "900 KB, one inline table on one line" "$_tj_file" 900 0 0 || _tj_rc=1
+        continue
+    fi
+    if [[ "$_tj_kb" == string ]]; then
+        { printf 'a = "'; printf 'x\\n%.0s' {1..300000}; printf '"\n'; } > "$_tj_file"
+        _tj_case "900 KB, one string of 300000 escapes" "$_tj_file" 900 0 0 || _tj_rc=1
         continue
     fi
     bench_tracker_toml "$(( _tj_kb * 1000 ))" "$_tj_file"

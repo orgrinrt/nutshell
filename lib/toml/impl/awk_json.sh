@@ -36,11 +36,7 @@ function node(up, key, what) {
 function made(p, above, i, what,   key) {
     key = ""
     if (i) {
-        key = spelt[i]
-        # An escape in a key may spell one that is there already.
-        if (quote_of[i] == "\"") { if (key ~ /\\[^"\\]/) bad(); key = escaped(key) }
-        else key = plain(key)
-        key = "\"" key "\":"
+        key = "\"" (quote_of[i] == "\"" ? escaped(spelt[i]) : plain(spelt[i])) "\":"
     }
     node_of[p] = node(node_of[above], key, what)
 }
@@ -52,29 +48,34 @@ function plain(t) {
     return t
 }
 # The inside of a string in double quotes as that of a JSON one. Over several lines
-# a backslash at the end of one takes away what is blank up to the next text.
-function escaped(t, lines,   out, i, c, code) {
+# a backslash at the end of one takes away what is blank up to the next text. The
+# text is split at its backslashes, and what is made of it is put together in `o`
+# and added to `out` a few KB at a time: cutting each escape off the whole, or adding
+# each to the whole, copies all of a long string once an escape.
+function escaped(t, lines,   out, o, part_at, n, i, c, code) {
     if (t !~ /[\\"\t\n]/) return t
-    out = ""
-    while (i = index(t, "\\")) {
-        out = out plain(substr(t, 1, i - 1))
-        c = substr(t, i + 1, 1)
-        if (c != "" && index("btnfr\"\\", c)) { out = out "\\" c; t = substr(t, i + 2) }
+    n = split(t, part_at, /\\/); out = ""; o = plain(part_at[1])
+    for (i = 2; i <= n; i++) {
+        if (length(o) > 4096) { out = out o; o = "" }
+        t = part_at[i]; c = substr(t, 1, 1)
+        # Nothing between two backslashes: the second is what the first escapes.
+        if (c == "") { if (i == n) bad(); o = o "\\\\" plain(part_at[++i]) }
+        else if (index("btnfr\"", c)) o = o "\\" c plain(substr(t, 2))
         else if (c == "u" || c == "U") {
-            i += 2; c = substr(t, i, c == "u" ? 4 : 8)
-            if (c !~ /^[0-9A-Fa-f]+$/ || length(c) != (substr(t, i - 1, 1) == "u" ? 4 : 8)) bad()
+            c = substr(t, 2, c == "u" ? 4 : 8)
+            if (c !~ /^[0-9A-Fa-f]+$/ || length(c) != (substr(t, 1, 1) == "u" ? 4 : 8)) bad()
             code = number(c, 16)
             if (code < 1 || code > 1114111 || (code >= 55296 && code <= 57343)) bad()
-            if (code == 34 || code == 92) out = out "\\"
-            if (code in CONTROL) out = out CONTROL[code]
-            else if (code < 32) out = out sprintf("\\u%04x", code)
-            else out = out character(code)
-            t = substr(t, i + length(c))
+            if (code == 34 || code == 92) o = o "\\"
+            if (code in CONTROL) o = o CONTROL[code]
+            else if (code < 32) o = o sprintf("\\u%04x", code)
+            else o = o character(code)
+            o = o plain(substr(t, length(c) + 2))
         }
-        else if (lines && match(substr(t, i + 1), /^[ \t]*\n[ \t\n]*/)) t = substr(t, i + 1 + RLENGTH)
+        else if (lines && match(t, /^[ \t]*\n[ \t\n]*/)) o = o plain(substr(t, RLENGTH + 1))
         else bad()
     }
-    return out plain(t)
+    return out o
 }
 
 function character(code) {
@@ -121,25 +122,29 @@ function _gap() {
 }
 function _line_done() { _blanks(); if (s != "" && substr(s, 1, 1) != "#") bad() }
 
-# A string over several lines, from after the quotes that open it.
-function long_text(q,   body, n) {
-    body = ""
+# A string over several lines, from after the quotes that open it. `b` is the end of
+# `body`, which goes to it a few KB at a time as in `escaped`.
+function long_text(q,   body, b, n) {
+    body = b = ""
     if (length(s) < 8) more(1024)
     if (s == "" && !next_line()) bad()
     while (1) {
         if (length(s) < 8) more(1024)
-        if (s == "") { body = body "\n"; if (!next_line()) bad(); continue }
+        if (length(b) > 4096) { body = body b; b = "" }
+        if (s == "") { b = b "\n"; if (!next_line()) bad(); continue }
         if (q == "\"" ? match(s, /^([^"\\]|\\.)+/) : match(s, /^[^\047]+/)) {
-            body = body substr(s, 1, RLENGTH); s = substr(s, RLENGTH + 1)
+            b = b substr(s, 1, RLENGTH); s = substr(s, RLENGTH + 1)
             continue
         }
-        if (substr(s, 1, 1) == "\\") { body = body "\\"; s = ""; if (more(1024)) { body = substr(body, 1, length(body) - 1); s = "\\" s }; continue }
+        # Alone at the end of the piece, a backslash waits for what it escapes, and at
+        # the end of the line for the lines after it.
+        if (substr(s, 1, 1) == "\\") { if (!more(1024)) { b = b "\\"; s = "" }; continue }
         n = 0
         while (substr(s, n + 1, 1) == q) n++
         s = substr(s, n + 1)
-        if (n < 3) { body = body substr("\"\"\047\047", q == "\"" ? 1 : 3, n); continue }
+        if (n < 3) { b = b substr("\"\"\047\047", q == "\"" ? 1 : 3, n); continue }
         if (n > 5) bad()
-        body = body substr("\"\"\047\047", q == "\"" ? 1 : 3, n - 3)
+        body = body b substr("\"\"\047\047", q == "\"" ? 1 : 3, n - 3)
         return q == "\"" ? escaped(body, 1) : plain(body)
     }
 }

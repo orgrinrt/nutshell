@@ -252,13 +252,13 @@ _nut_manifest_to() {
 
 # A root-level key, read through the toml module: a key under a table header is
 # that table's and not the document's, and any spelling TOML allows for the key
-# or the string is read. A file that is not TOML is said on stderr by the module
-# and holds no pin.
+# or the string is read.
 #
 # A manifest whose text does not hold the key, nor an escape that could spell a
 # character of it, holds no pin, which is nearly every one, and one read of the text
 # says so. Loading the module to be told the same was most of what a script beside a
-# manifest paid before its first line.
+# manifest paid before its first line. So one that is not TOML is said on stderr
+# only where its text could hold the pin, and by whatever else reads it later.
 #
 # Success means a non-empty value, printed and left in `_nut_pin_v`. An empty one
 # used to return 0 and short circuit the version fallback, so a file with a

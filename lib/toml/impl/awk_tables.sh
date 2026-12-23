@@ -33,14 +33,15 @@ function more(n) {
     return 1
 }
 
-# A quoted key without its escapes, so two spellings of a key are one. One with a
-# character by its number is not read here.
+# A quoted key without its escapes, so two spellings of a key are one. One with
+# another escape than of a quote or a backslash is not read here: it may spell a key
+# that is there already, or be none TOML has.
 function plainly(key,   out, i, c) {
-    if (key ~ /\\[uU]/) bad()
     out = ""
     while (i = index(key, "\\")) {
         c = substr(key, i + 1, 1)
-        out = out substr(key, 1, i - 1) (c == "\"" || c == "\\" ? c : "\\" c)
+        if (c != "\"" && c != "\\") bad()
+        out = out substr(key, 1, i - 1) c
         key = substr(key, i + 2)
     }
     return out key

@@ -120,7 +120,7 @@ _tw_walk() {
     esac
 }
 
-# _tw_key <segment> -> `_twk_out`, the segment as TOML spells a key, bare where it
+# Usage: _tw_key <segment> -> `_twk_out`, the segment as TOML spells a key, bare where it
 # may be; rc 2 and why where the reader could not read it back
 #[pub(lib)]
 _tw_key() {
@@ -156,7 +156,7 @@ _tw_deny() {
     printf 'toml: %s: cannot %s %s: %s\n' "$file" "$verb" "$key" "$1" >&2
 }
 
-# _tw_read <file> -> `_tw_lines`, and `_tw_end`, the line end the last line has
+# Usage: _tw_read <file> -> `_tw_lines`, and `_tw_end`, the line end the last line has
 # in the file, empty where it has none
 #[pub(lib)]
 _tw_read() {

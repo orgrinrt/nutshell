@@ -11,6 +11,13 @@
 # There is no third rung: HTTPS from perl needs modules no base image carries,
 # so a machine with neither refuses, and `http_ready` says which two it wanted.
 #
+# A failure is told one way whichever made the call, as the table in
+# `tests/http_failures_test.sh` has it: an answer that came is one whatever its
+# status, and a call returns 1 with no status, no headers and the tool's reason as
+# the body where there was none, one cut short, one with a redirect too many and
+# one that is no HTTP among them. Two things are wget's own: it reads no body of
+# a 401, and it asks once more where what came is no HTTP.
+#
 # Features:
 #   - GET, POST, PUT, DELETE, PATCH requests
 #   - Headers management
@@ -346,17 +353,17 @@ http_get_json() {
 # Public API - File Operations
 # -----------------------------------------------------------------------------
 
-# One attempt at a download. Leaves the answer's status and headers where there
-# were any, so an error page is told from a network failure and a Retry-After
-# is read, and no body, not that of the call before it either. The module's options
-# only: `http_download` refuses the rest.
+# One attempt at a download. Leaves the status and headers of an answer that says
+# an error, so an error page is told from a network failure and a Retry-After
+# is read, and none of one that broke off; and no body, not that of the call
+# before it either. The module's options only: `http_download` refuses the rest.
 _http_download_once() {
-    local url="$1" output="$2" rc=0 raw
+    local url="$1" output="$2" rc=0 raw _hw_said
     _HTTP_LAST_STATUS=""
     _HTTP_LAST_BODY=""
     _HTTP_LAST_HEADERS=""
     if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then
-        raw="$(_http_curl_run -fsS -L -D - -o "$output" -w '%{http_code}' \
+        raw="$(_http_curl_run -fsS -L --max-redirs "$HTTP_MAX_REDIRECTS" -D - -o "$output" -w '%{http_code}' \
             --max-time "$HTTP_TIMEOUT" \
             -A "$HTTP_USER_AGENT" \
             "${_HTTP_X_ARGS[@]}" \
@@ -365,7 +372,7 @@ _http_download_once() {
         raw="${raw: -3}"
         [[ "$raw" =~ ^[1-5][0-9][0-9]$ ]] && _HTTP_LAST_STATUS="$raw"
     else
-        raw="$("$_HTTP_CALL_BIN" -nv -S -O "$output" --tries=1 \
+        raw="$("$_HTTP_CALL_BIN" -nv -S -O "$output" --tries=1 --max-redirect="$HTTP_MAX_REDIRECTS" \
             --timeout="$HTTP_TIMEOUT" \
             --user-agent="$HTTP_USER_AGENT" \
             "${_HTTP_X_ARGS[@]}" \
@@ -373,16 +380,35 @@ _http_download_once() {
         _http_wget_parse_err "$raw"
     fi
     _HTTP_TRY_RC=$rc
-    return $rc
+    [[ "$rc" -ne 0 ]] || return 0
+    [[ "$_HTTP_LAST_STATUS" == [45]* ]] || { _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""; }
+    return 1
+}
+
+# The file a download is written to until it is whole, into `_fsd`: beside the one
+# it is for, with its mode, so a download that fails leaves what was there. A
+# device or a pipe is written as it is, and so is a file in a directory where no
+# other can be made, `_fsd` empty for both.
+_http_download_draft() {
+    _fsd="" _fsl="" _fsw=""
+    if [[ -f "$1" ]]; then
+        fs_draft "$1" 2>/dev/null || _fsd=""
+        [[ -n "$_fsd" || -w "$1" ]]
+    elif [[ ! -e "$1" ]]; then
+        fs_follow "$1" || return 1
+        _fsd="${_fsl}.$$.${RANDOM}"
+        ( set -C; : > "$_fsd" ) 2>/dev/null
+    fi
 }
 
 #[pub]
 # Download a file to a local path
 # Usage: http_download "https://example.com/file.zip" "/tmp/file.zip"
 # Usage: http_download "https://example.com/file.zip" "/tmp/file.zip" --header "Accept: application/zip"
-# Returns: 0 on success, non-zero on failure, an error status included, so a
-# 404 page is never saved as though it were the file. 2 for an option refused.
-# A 429, 502, 503 or 504 and a connection that failed are tried again.
+# Returns: 0 on success, 1 on failure, an error status included, so a 404 page is
+# never saved as though it were the file, and what was at the path stays there.
+# 2 for an option refused. A 429, 502, 503 or 504 and a connection that failed are
+# tried again.
 # Only the module's own options are taken after the output path: anything else
 # is refused with status 2 naming it, since a curl flag means something else to wget.
 http_download() {
@@ -403,7 +429,15 @@ http_download() {
         return 2
     fi
     _HTTP_TRY_METHOD="GET"
-    _http_retrying _http_download_once "$url" "$output"
+    use fs || return 1
+    local _fsd _fsl _fsw _fso
+    _http_download_draft "$output" || { _HTTP_LAST_BODY="Cannot write: $output"; return 1; }
+    if _http_retrying _http_download_once "$url" "${_fsd:-$output}"; then
+        [[ -z "$_fsd" ]] || fs_draft_put || { _HTTP_LAST_BODY="Cannot write: $output"; return 1; }
+        return 0
+    fi
+    [[ -z "$_fsd" ]] || rm -f "$_fsd"
+    return 1
 }
 
 #[pub]

@@ -1189,6 +1189,7 @@ _nut_deps_pin_check() { use deps::pins || return 0; _deps_pin_check "$@"; }
 _nut_loaded_set LOADED_AS key "${_NUTSHELL_ROOT}/lib/key.sh"
 
 # The version, of this library and so of the script that loads it. Last, since an
-# edited manifest is read by a module.
-_nut_package_load 2>/dev/null
+# edited manifest is read by a module. `|| :`, since a read to the end of a file
+# ends with 1, and a script under `set -e` ended here.
+_nut_package_load 2>/dev/null || :
 export NUTSHELL_VERSION="$_NUT_VER"

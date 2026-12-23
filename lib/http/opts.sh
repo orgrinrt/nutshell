@@ -97,9 +97,9 @@ _http_xtrace_restore() {
 
 # _http_opts_read_lines -> header lines from stdin into _HTTP_O_SECRET, untraced
 _http_opts_read_lines() {
-    local rc
+    local rc=0
     _http_xtrace_off
-    _http_opts_read_lines_quiet; rc=$?
+    _http_opts_read_lines_quiet || rc=$?
     _http_xtrace_restore
     return $rc
 }

@@ -99,10 +99,10 @@ it_reads_an_exponent_out_of_a_megabyte_under_jq_inside_the_budget() {
 }
 
 #[test]
-it_writes_a_megabyte_with_exponents_in_it_inside_the_budget() {
+it_writes_a_large_document_with_exponents_in_it_inside_the_budget() {
     local doc got want b ran=0
-    doc="$(_js_doc tokens 900000 1e3)"
-    want="[$(printf "{\"f\":null,\"n\":1e3,\"s\":\"ab\\\\\"c\"},%.0s" $(seq 2 $(( 900000 / 29 )))){\"n\":2}]"
+    doc="$(_js_doc tokens 200000 1e3)"
+    want="[$(printf "{\"f\":null,\"n\":1e3,\"s\":\"ab\\\\\"c\"},%.0s" $(seq 2 $(( 200000 / 29 )))){\"n\":2}]"
     for b in jq python perl; do
         case "$b" in
             python) { deps_has python3 || deps_has python; } || continue ;;

@@ -20,6 +20,9 @@
 #   reset               read the request, then close without answering
 #   hang                read the request and say nothing until the client gives up
 #   after:<secs>:<status>  answer with that status and `Retry-After: <secs>`
+#   raw:<text>          answer with the text and nothing else, its escapes printf's
+#   tunnel:<behaviour>  answer a CONNECT as a proxy does, with a header of its own,
+#                       then the request that follows on the same connection
 #
 # Where `nc` is absent there is nothing to serve from; `srv_available` says so.
 
@@ -76,6 +79,11 @@ _srv_serve() {
         after:*)
             status="${b#after:}"
             _srv_answer "${status#*:}" "ok" "Retry-After: ${status%%:*}" ;;
+        raw:*) printf '%b' "${b#raw:}" ;;
+        tunnel:*)
+            printf 'HTTP/1.1 200 Connection established\r\nX-Which: proxy\r\n\r\n'
+            _srv_serve "${b#tunnel:}" "$req"
+            return ;;
         *:*) _srv_answer "${b%%:*}" "${b#*:}" ;;
         *) _srv_answer "$b" "ok" ;;
     esac

@@ -29,6 +29,7 @@ git                      lib/git.sh
 hash                     lib/hash.sh
 inuse                    lib/inuse.sh
 http                     lib/http.sh
+http::curl               lib/http/curl.sh            internal
 http::opts               lib/http/opts.sh            internal
 http::retry              lib/http/retry.sh           internal
 http::wget               lib/http/wget.sh            internal

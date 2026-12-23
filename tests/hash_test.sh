@@ -244,9 +244,9 @@ it_does_not_invent_a_digest_from_a_shape_no_arm_knows() {
     # ran would also produce no digest, and an earlier draft of this test
     # passed that way while all three arms above were failing.
     assert_eq "$(hash_impl)" "openssl"
-    out="$(hash_sha256 "$HROOT/f" 2>/dev/null)"
-    assert_ne "$out" "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
-    assert_ne "${#out}" "64"
+    local rc=0
+    out="$(hash_sha256 "$HROOT/f" 2>/dev/null)" || rc=$?
+    assert_eq "$rc|$out" "2|" "a tool that gives none is no tool"
     PATH="$saved"; unset -f hash_impl; unset _H_STUB_IMPL; _h_end
 }
 
@@ -332,3 +332,201 @@ it_matches_the_published_blake3_digest_of_nothing() {
     assert_eq "${rc}/${out}" "0/af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
     _h_end
 }
+
+# --- names a tool escapes, and many files at once -----------------------------
+
+# _h_each <function> -> the function run with each hashing tool this machine has
+# as the one it finds, `sha256 <tool>` or `blake3 b3sum`
+_h_each() {
+    local tool ran=0
+    for tool in sha256sum shasum openssl; do
+        deps_has "$tool" || continue
+        ran=1
+        ( case "$tool" in shasum) _hide_tools sha256sum ;; openssl) _hide_tools sha256sum shasum ;; esac
+          assert_eq "$(hash_impl)" "$tool"
+          "$1" sha256 "$tool" )
+    done
+    if [ -n "$(_h_setup; hash_blake3 "$HROOT/f" 2>/dev/null; _h_end)" ]; then
+        ran=1
+        ( "$1" blake3 b3sum )
+    fi
+    [ "$ran" = 1 ] || skip "nothing on this machine hashes"
+}
+
+_h_odd_names() {
+    local name plain
+    _h_setup
+    plain="$("hash_$1" "$HROOT/f")"
+    assert_eq "${#plain}" "64"
+    [ "$1" != sha256 ] || assert_eq "$plain" "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
+    for name in 'a\b' 'a\\nb' $'a\nb' $'a\rb' ' lead' '*star' 'two  gaps' '\' 'a)= b' '-dash'; do
+        printf 'hello\n' > "$HROOT/$name"
+        assert_eq "$("hash_$1" "$HROOT/$name" 2>&1)" "$plain" "$2, [$name]"
+    done
+    _h_end
+}
+
+#[test]
+it_hashes_a_file_whatever_is_in_its_name() { _h_each _h_odd_names; }
+
+_h_many() {
+    local call="hash_$1_files" out rc=0 name want="" a b
+    _h_setup
+    printf 'other\n' > "$HROOT/g"
+    a="$("hash_$1" "$HROOT/f")" b="$("hash_$1" "$HROOT/g")"
+    # In the order given, one given twice included.
+    assert_eq "$("$call" "$HROOT/g" "$HROOT/f" "$HROOT/g")" "$b $HROOT/g"$'\n'"$a $HROOT/f"$'\n'"$b $HROOT/g" "$2"
+    # Names of every kind but one with a line end.
+    local -a odd=()
+    for name in 'a\b' 'a\\nb' $'a\rb' ' lead' '*star' 'two  gaps' '\' 'a)= b' '-dash'; do
+        printf 'hello\n' > "$HROOT/$name"; odd+=("$HROOT/$name")
+        want+="$a $HROOT/$name"$'\n'
+    done
+    assert_eq "$("$call" "${odd[@]}" 2>&1)"$'\n' "$want" "$2, odd names"
+    # What cannot be read is left out, wherever it stands, and the rest is there.
+    out="$("$call" "$HROOT/no1" "$HROOT/f" "$HROOT/empty" $'x\ny' "$HROOT/g" - "$HROOT/no2" 2>"$HROOT/err")" || rc=$?
+    assert_eq "$rc" "1" "$2, some left out"
+    assert_eq "$out" "$a $HROOT/f"$'\n'"$b $HROOT/g" "$2, the rest"
+    for name in no1 empty $'x\ny' no2; do assert_contains "$(cat "$HROOT/err")" "$name"; done
+    assert_eq "$(grep -c '^\[ERROR\]' "$HROOT/err")" "5" "$2, each named once"
+    rc=0; out="$("$call" "$HROOT/no1" "$HROOT/no2" 2>/dev/null)" || rc=$?
+    assert_eq "$rc|$out" "1|" "$2, none can be read"
+    rc=0; out="$("$call" 2>&1)" || rc=$?
+    assert_eq "$rc|$out" "0|" "$2, no files"
+    _h_end
+}
+
+#[test]
+it_hashes_many_files_by_one_run_of_the_tool() { _h_each _h_many; }
+
+#[test]
+it_starts_the_tool_once_for_many_files() {
+    deps_has sha256sum || { skip "no sha256sum on this machine"; return 0; }
+    _h_setup
+    mkdir -p "$HROOT/bin" "$HROOT/many"
+    printf '#!/bin/sh\necho run >> "%s/runs"\nexec "%s" "$@"\n' "$HROOT" "$(deps_path sha256sum)" > "$HROOT/bin/sha256sum"
+    chmod +x "$HROOT/bin/sha256sum"
+    local i; for i in {1..300}; do printf '%s\n' "$i" > "$HROOT/many/$i"; done
+    assert_eq "$( PATH="$HROOT/bin:$PATH"; deps_forget; hash_sha256_files "$HROOT"/many/* | wc -l | tr -d ' ' )" "300"
+    assert_eq "$(grep -c run "$HROOT/runs")" "1"
+    _h_end
+}
+
+#[test]
+it_says_it_cannot_hash_many_files_where_no_tool_can() {
+    _h_setup
+    local rc=0
+    ( _hide_tools sha256sum shasum openssl b3sum
+      hash_sha256_files "$HROOT/f" 2>/dev/null; assert_eq "$?" "2" "sha256"
+      hash_blake3_files "$HROOT/f" 2>/dev/null; assert_eq "$?" "2" "blake3" )
+    # One that runs and gives no digest cannot either.
+    mkdir -p "$HROOT/bin"
+    printf '#!/bin/sh\necho "fetching b3sum"\n' > "$HROOT/bin/b3sum"; chmod +x "$HROOT/bin/b3sum"
+    ( PATH="$HROOT/bin:$PATH"; deps_forget; hash_blake3_files "$HROOT/f" >/dev/null 2>&1; assert_eq "$?" "2" "no digest" )
+    _h_end
+}
+
+#[test]
+it_finds_a_name_a_sums_file_has_escaped() {
+    _h_setup
+    printf '%s  plain\n\\%s  a\\\\b\n\\%s  c\\nd\n%s *star\n%s  *text\n' 11 22 33 44 55 > "$HROOT/sums"
+    assert_eq "$(hash_sums_get "$HROOT/sums" 'a\b')" "22"
+    assert_eq "$(hash_sums_get "$HROOT/sums" $'c\nd')" "33"
+    assert_eq "$(hash_sums_get "$HROOT/sums" star)" "44"
+    assert_eq "$(hash_sums_get "$HROOT/sums" '*text')" "55"
+    assert_eq "$(hash_sums_pick 'a\b' < "$HROOT/sums")" "22"
+    _h_end
+}
+
+_h_no_utf8() {
+    # b3sum writes such a name with U+FFFD for the byte, which is the name of
+    # another file here: a line belongs to the file at its place.
+    local call="hash_$1_files" one two
+    _h_setup
+    printf 'one\n' > "$HROOT/a"$'\xff'; printf 'two\n' > "$HROOT/a"$'\xef\xbf\xbd'
+    one="$("hash_$1" "$HROOT/a"$'\xff')" two="$("hash_$1" "$HROOT/a"$'\xef\xbf\xbd')"
+    assert_ne "$one" "$two"
+    assert_eq "$("$call" "$HROOT/a"$'\xff' "$HROOT/a"$'\xef\xbf\xbd' "$HROOT/f" 2>&1)" \
+        "$one $HROOT/a"$'\xff\n'"$two $HROOT/a"$'\xef\xbf\xbd\n'"$("hash_$1" "$HROOT/f") $HROOT/f" "$2"
+    _h_end
+}
+
+#[test]
+it_puts_a_digest_beside_its_own_file_where_a_name_is_not_utf8() { _h_each _h_no_utf8; }
+
+_h_dash_name() {
+    local want
+    _h_setup
+    want="$("hash_$1" "$HROOT/f")"
+    cp "$HROOT/f" "$HROOT/-"
+    assert_eq "$(cd "$HROOT" && printf 'standard input\n' | "hash_$1" -)" "$want" "$2, one"
+    assert_eq "$(cd "$HROOT" && printf 'standard input\n' | "hash_$1_files" f - f)" \
+        "$want f"$'\n'"$want -"$'\n'"$want f" "$2, among others"
+    _h_end
+}
+
+#[test]
+it_hashes_a_file_called_as_standard_input_is() { _h_each _h_dash_name; }
+
+_h_fields() {
+    local want
+    _h_setup
+    want="$("hash_$1" "$HROOT/f")"
+    assert_eq "$(IFS=0123456789abcdef; "hash_$1_files" "$HROOT/f" "$HROOT/no" "$HROOT/f" 2>/dev/null)" \
+        "$want $HROOT/f"$'\n'"$want $HROOT/f" "$2"
+    _h_end
+}
+
+#[test]
+it_hashes_many_whatever_the_caller_splits_on() { _h_each _h_fields; }
+
+#[test]
+it_hashes_each_by_itself_where_the_tool_refuses_one() {
+    # Readable, so it is asked for, and refused all the same.
+    deps_has sha256sum || { skip "no sha256sum on this machine"; return 0; }
+    _h_setup
+    mkdir -p "$HROOT/bin"
+    printf '#!/bin/sh\nfor a in "$@"; do case "$a" in */bad) "%s" "%s/f"; exit 1 ;; esac; done\nexec "%s" "$@"\n' \
+        "$(deps_path sha256sum)" "$HROOT" "$(deps_path sha256sum)" > "$HROOT/bin/sha256sum"
+    chmod +x "$HROOT/bin/sha256sum"
+    printf 'x\n' > "$HROOT/bad"; printf 'other\n' > "$HROOT/g"
+    local out rc=0 f g
+    f="$(hash_sha256 "$HROOT/f")" g="$(hash_sha256 "$HROOT/g")"
+    out="$( PATH="$HROOT/bin:$PATH"; deps_forget; hash_sha256_files "$HROOT/g" "$HROOT/bad" "$HROOT/f" 2>/dev/null )" || rc=$?
+    assert_eq "$rc" "1"
+    assert_eq "$out" "$g $HROOT/g"$'\n'"$f $HROOT/f"
+    _h_end
+}
+
+#[test]
+it_hashes_under_a_shell_that_is_not_bash() {
+    command -v dash >/dev/null 2>&1 || { skip "no dash on this machine"; return 0; }
+    _h_setup
+    local want; want="$(hash_sha256 "$HROOT/f")"
+    printf 'hello\n' > "$HROOT/a\\b"
+    printf 'cd "$1"; hash_sha256 "a\\\\b"; echo; hash_sha256_files f "a\\\\b" no f 2>/dev/null; echo "rc$?"\n' > "$HROOT/body.sh"
+    { printf 'use hash\n'; cat "$HROOT/body.sh"; } > "$HROOT/s.sh"
+    "$NUTSHELL_ROOT/bin/nut-lower" "$HROOT/s.sh" --no-default-features -o "$HROOT/low.sh" >/dev/null 2>&1
+    assert_eq "$(dash -c 'set -eu; . "$1/low.sh"; set +e; . "$1/body.sh"' _ "$HROOT" 2>&1)" \
+        "$want"$'\n'"$want f"$'\n'"$want a\\b"$'\n'"$want f"$'\n'"rc1"
+    _h_end
+}
+
+_h_pipes() {
+    # A pipe gives what it holds once, and a tool started by another process has
+    # another standard input.
+    local want
+    _h_setup
+    want="$("hash_$1" "$HROOT/f")"
+    assert_eq "$(printf 'hello\n' | "hash_$1_files" "$HROOT/f" /dev/stdin "$HROOT/no" 2>/dev/null)" \
+        "$want $HROOT/f"$'\n'"$want /dev/stdin" "$2, standard input"
+    assert_eq "$("hash_$1_files" /dev/stdin < "$HROOT/f")" "$want /dev/stdin" "$2, standard input from a file"
+    mkfifo "$HROOT/pipe"
+    printf 'hello\n' > "$HROOT/pipe" &
+    assert_eq "$("hash_$1_files" "$HROOT/pipe" "$HROOT/f")" "$want $HROOT/pipe"$'\n'"$want $HROOT/f" "$2, a pipe"
+    wait "$!"
+    _h_end
+}
+
+#[test]
+it_hashes_what_can_be_read_once_among_many() { _h_each _h_pipes; }

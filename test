@@ -41,7 +41,9 @@ fi
 # is the run's to remove. A test that leaves something fails the run: each makes
 # a directory of its own and takes it away.
 left_in="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-run.XXXXXX")" || exit 1
-trap 'rm -rf "$left_in"' EXIT
+# In this process alone: a test in a subshell that adds to the EXIT trap carries
+# this one with it, and would take the directory from under the tests after it.
+trap '[[ "$BASHPID" != "$$" ]] || rm -rf "$left_in"' EXIT
 export TMPDIR="$left_in"
 
 if [[ $# -gt 0 ]]; then

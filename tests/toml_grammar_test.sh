@@ -292,3 +292,61 @@ it_refuses_to_convert_infinity_which_json_has_no_spelling_for() {
     assert_contains "$_TG_ERR" "inf"
     assert_eq "$got" "inf"
 }
+
+# _tgl_line <what> <count> -> one line of TOML with that many items on it, of every
+# kind that fits a window and some that do not
+_tgl_line() {
+    local i out=""
+    for (( i = 0; i < $2; i++ )); do
+        case "$1:$(( i % 11 ))" in
+            array:0) out+="\"s $i, \\\"] \\u00e9\"," ;;
+            array:1) out+="  'l, $i ]'  , " ;;
+            array:2) out+="-1_0$(( i % 10 ))," ;;
+            array:3) out+="1979-05-27 07:32:00," ;;
+            array:4) out+="[ $i, [\"x\", {a = 1, b.c = \"]\"}] ], " ;;
+            array:5) out+="\"\"\"m \"q\" $i\"\"\"," ;;
+            array:6) out+="true, 1.5e3, 07:32:00 ," ;;
+            array:7) printf -v pad '%*s' "$(( i * 7 % 2500 ))" ''; out+="\"$pad\"," ;;
+            array:*) out+="$i," ;;
+            table:0) out+="\"k $i\" = \"v, }\", " ;;
+            table:1) out+="k$i.a.b = 'x', k$i.a.c = 1," ;;
+            table:2) out+="k$i = {z = [1, 2], y = \"\"}, " ;;
+            table:*) out+="k$i=\"v $i\"," ;;
+        esac
+    done
+    if [[ "$1" == array ]]; then printf 'a = [%s]\nb = 1\n' "$out"; else printf 'a = {%s last = 1}\nb = 1\n' "$out"; fi
+}
+
+#[test]
+it_reads_a_long_line_as_it_reads_a_short_one() {
+    # A long line is read a window at a time, so the same text with no window is the
+    # answer it has to give: every value, how each was written, and every error.
+    local what text whole i
+    use super::toml::impl::bash
+    for what in array table; do
+        text="$(_tgl_line "$what" 700)"
+        for i in "$text" "${text%$'\n'b*}x" "${text/,k30=/,k33=}" "${text//,/ ,	}" "${text/]$'\n'/,,]$'\n'}"; do
+            _tgl_dump() {
+                local k; _toml_parse_text f "$i"; printf '%s|%s\n' "$?" "$_TOML_ERR"
+                for k in "${!_TOML_T[@]}"; do printf '%s=%s=%s=%s\n' "$k" "${_TOML_T[$k]}" "${_TOML_V[$k]-}" "${_TOML_R[$k]-}"; done | LC_ALL=C sort | cksum
+            }
+            whole="$(_TOML_WINDOW=10000000; _tgl_dump)"
+            assert_eq "$(_tgl_dump)" "$whole" "$what, ${#i} bytes"
+            assert_eq "$(_TOML_WINDOW=64; _tgl_dump)" "$whole" "$what, ${#i} bytes, a small window"
+        done
+    done
+}
+
+#[test]
+it_reads_a_long_line_in_a_time_that_grows_with_it() {
+    use super::toml::impl::bash
+    local i t0 one four text
+    for i in 1000 4000; do
+        text="a = [$(printf '"str %s", ' $(seq 1 "$i"))]"
+        t0="${EPOCHREALTIME/./}"
+        assert_ok _toml_parse_text f "$text"
+        one="${four:-0}" four=$(( ${EPOCHREALTIME/./} - t0 ))
+    done
+    # Four times the line: four times the time, and not sixteen.
+    assert_ok test "$four" -lt "$(( one * 8 ))"
+}

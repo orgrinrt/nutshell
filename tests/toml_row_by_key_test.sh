@@ -408,3 +408,17 @@ it_keeps_the_mark_at_the_head_of_a_file_whose_first_key_goes() {
 it_writes_for_a_caller_that_lets_no_redirection_overwrite_a_file() {
     assert_eq "$(_rk_strict 'set -o noclobber; toml_set c.toml id z; cat c.toml')" $'id = "z"\nend'
 }
+
+#[test]
+it_matches_no_row_by_a_key_with_a_separator_in_it() {
+    # The separator joins the steps of a path, so `q\x1fs` read as `s` of the
+    # table `q` under the row, and the row was written.
+    local d rc=0 file; d="$(_rk_dir)"
+    for file in '[[p.r]]\nid = 1\n[p.r.q]\ns = 2\n' '[[r]]\nid = 1\n[r.q]\ns = 2\n'; do
+        printf "$file" > "$d/t.toml"; cp "$d/t.toml" "$d/was"
+        rc=0; toml_row_set "$d/t.toml" "$([[ "$file" == *p.r* ]] && echo p.r || echo r)" $'q\x1fs' 2 id 9 || rc=$?
+        assert_eq "$rc" "1"
+        assert_ok cmp "$d/t.toml" "$d/was"
+    done
+    rm -rf "$d"
+}

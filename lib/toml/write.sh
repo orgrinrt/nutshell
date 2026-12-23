@@ -220,7 +220,7 @@ _tw_edit() {
         else new=("$bom") _tw_end=""
         fi
     fi
-    _tw_lines=("${_tw_lines[@]:0:a}" ${new[@]+"${new[@]}"} "${_tw_lines[@]:b+1}")
+    _tw_lines=(${_tw_lines[@]+"${_tw_lines[@]:0:a}"} ${new[@]+"${new[@]}"} ${_tw_lines[@]+"${_tw_lines[@]:b+1}"})
 }
 
 # _tw_append <text> -> `_tw_lines` with the text after the last of them
@@ -242,7 +242,8 @@ _tw_append() { _tw_edit "${#_tw_lines[@]}" "$(( ${#_tw_lines[@]} - 1 ))" "$1"; }
 # a table with no part of its own gets a header at the end.
 #
 # A number, `true`, `false` and an array are written as they are where the text
-# is one TOML has, the lines of an array ended as the file's are. Any other text is a string and reads back as given: `01`, a
+# is one TOML has. The lines of an array end as the file's do, unless three
+# quotes stand in it: a string over several lines keeps the line ends it has. Any other text is a string and reads back as given: `01`, a
 # number past 64 bits, `[x] done, see [y]`. So is an array with a control
 # character raw in it.
 #
@@ -369,7 +370,7 @@ toml_unset() {
 # value, or inside an inline table.
 # Usage: toml_append_table "file.toml" "row" -> prints row.3, returns 2 for a path one header cannot add to
 toml_append_table() {
-    local file="${1:-}" key="${2:-}" verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" shown="" IFS=$' \t\n'
+    local file="${1:-}" key="${2:-}" verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" IFS=$' \t\n'
     [[ -n "$file" && -n "$key" ]] || return 1
     [[ -f "$file" ]] || { : > "$file" 2>/dev/null || return 1; }
     _toml_open "$file" || return $?
@@ -378,13 +379,13 @@ toml_append_table() {
     for (( i = 0; i <= last; i++ )); do
         _tw_key "${_tp_pseg[i]}" || return 2
         whole+="${whole:+.}${_twk_out}"
-        _toml_seg_show "${_tp_pseg[i]}"; shown+="${shown:+.}${_ts_out}"
     done
     for (( i = 0; i <= last; i++ )); do
         seg="$node$_TOML_US${_tp_pseg[i]}"
         t="${_TOML_T[$seg]-}"
-        [[ -n "$t" ]] || { addr=""; break; }
         _toml_seg_show "${_tp_pseg[i]}"; addr+="${addr:+.}${_ts_out}"
+        # Not there, and nothing under it is: its steps are the path's own.
+        [[ -n "$t" ]] || { node="$seg"; continue; }
         case "$t" in
             aot)
                 if (( i == last )); then
@@ -425,5 +426,5 @@ toml_append_table() {
         (( e == 0 )) || [[ "${_tw_lines[e-1]%$'\r'}" =~ ^[[:blank:]]*$ ]] || _tw_edit "$e" $(( e - 1 )) ""
     fi
     _tw_out "$file" || return 1
-    printf '%s.%s\n' "${addr:-$shown}" "$n"
+    printf '%s.%s\n' "$addr" "$n"
 }

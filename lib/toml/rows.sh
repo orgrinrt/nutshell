@@ -202,7 +202,9 @@ _trw_rows() {
 }
 
 # _trw_holds <row's node> <key> <value> -> whether that key of the row reads so
+# One with a separator in it, which no file holds, would name a key further down.
 _trw_holds() {
+    [[ "$2" != *["$_TOML_US$_TOML_RS"]* ]] || return 1
     [[ -n "${_TOML_T[$1$_TOML_US$2]-}" ]] && _toml_text "$1$_TOML_US$2" && [[ "$_tx_out" == "$3" ]]
 }
 

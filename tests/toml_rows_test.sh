@@ -228,3 +228,15 @@ it_keeps_the_line_endings_of_a_file_that_ends_its_lines_with_carriage_returns() 
     _tr_run '[[row]]\r\na = 1\r\n[[row]]\r\na = 2\r\n' toml_set row.0.b 3
     assert_eq "$_TR_BODY" $'[[row]]\r\na = 1\r\nb = 3\r\n[[row]]\r\na = 2\r\n'
 }
+
+#[test]
+it_prints_a_path_that_names_the_new_row_of_an_array_under_a_row() {
+    local d p body=""; d="$(_tr_dir)"
+    printf '[[r]]\nid = 1\n[[r]]\nid = 2\n' > "$d/t.toml"
+    p="$(toml_append_table "$d/t.toml" r.s.deep)"
+    assert_eq "$p" "r.1.s.deep.0"
+    assert_ok toml_set "$d/t.toml" "$p.x" 5
+    IFS= read -r -d '' body < "$d/t.toml" || true
+    rm -rf "$d"
+    assert_eq "$body" $'[[r]]\nid = 1\n[[r]]\nid = 2\n\n[[r.s.deep]]\nx = 5\n'
+}

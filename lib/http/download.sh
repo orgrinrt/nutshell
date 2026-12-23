@@ -58,6 +58,8 @@ _http_download_draft() {
     _hd_at="" _fsd="" _fsl="" _fsw=""
     case "$1" in
         /dev/null) _hd_at="$1"; return 0 ;;
+        # A name there that is no number is no descriptor, and `>&` would make a file of it.
+        /dev/fd/|/proc/self/fd/|/dev/fd/*[!0-9]*|/proc/self/fd/*[!0-9]*) _http_download_refused "$1"; return 1 ;;
         /dev/stdout|/dev/stderr|/dev/fd/*|/proc/self/fd/*) ;;
         *)  if [[ -f "$1" ]]; then
                 [[ -w "$1" ]] || { _http_download_refused "$1"; return 1; }

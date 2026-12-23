@@ -26,6 +26,9 @@ _hb_each() {
     [[ "$ran" == 1 ]] || skip "neither curl nor wget is on this machine"
 }
 
+# _hb_tries <n> <call...> -> the call, tried again so many times at most
+_hb_tries() { local -x NUT_HTTP_RETRIES="$1"; shift; "$@"; }
+
 # _hb_raw <headers, each ended> <body in printf's escapes> <its length> -> a behaviour
 _hb_raw() { printf 'raw:HTTP/1.1 %s\\r\\n%sContent-Length: %s\\r\\nConnection: close\\r\\n\\r\\n%s' "$4" "$1" "$3" "$2"; }
 
@@ -73,6 +76,46 @@ _hb_broken() {
 
 #[test]
 it_leaves_the_file_as_it_was_where_there_was_no_answer() { _hb_each _hb_broken; }
+
+_hb_broken_error() {
+    # wget ends the same for an error whose body came whole and for one that broke off.
+    local head='Content-Length: 50\r\nConnection: close\r\n\r\n' at
+    local e404="cut:HTTP/1.1 404 Not Found\\r\\n$head" e500="cut:HTTP/1.1 500 Error\\r\\n$head"
+    srv_start "$PORT" "$DIR" "${e404}short" "${e500}short" "$e500" "${e404}short" "${e404}short" \
+        "${e500}short" "${e500}short" "${e500}short" "404:whole" "$e404"
+    printf 'old' > "$DIR/out"
+    for at in "a 404" "a 500" "one with no body at all"; do
+        assert_fails _hb_tries 0 http_get "$URL" --body-to "$DIR/out"
+        assert_eq "$(http_status)$(http_headers)|$(cat "$DIR/out")" "|old" "$1, $at"
+        assert_contains "$(http_body)" "$1 error: "
+    done
+    assert_fails _hb_tries 0 http_get "$URL"
+    assert_eq "$(http_status)" "" "$1, with the body in a variable"
+    assert_fails _hb_tries 0 http_get "$URL" --body-to /dev/null
+    # It is tried again where one with no answer is, and a POST is sent once.
+    assert_fails _hb_tries 1 http_get "$URL" --body-to "$DIR/out"
+    assert_fails _hb_tries 1 http_post "$URL" data --body-to "$DIR/out"
+    assert_eq "$(cat "$DIR/out")" "old" "$1"
+    assert_ok _hb_tries 0 http_get "$URL" --body-to "$DIR/out"
+    assert_eq "$(http_status)|$(cat "$DIR/out")" "404|whole" "$1, the one after is the one that is whole"
+    assert_ok _hb_tries 0 http_head "$URL"
+    assert_eq "$(http_status)" "404" "$1, and a HEAD, which has a length and no body"
+}
+
+#[test]
+it_takes_no_error_that_broke_off_for_a_whole_one() { _hb_each _hb_broken_error; }
+
+#[test]
+it_makes_no_file_of_a_descriptor_that_is_none() {
+    http_ready 2>/dev/null || { skip "neither curl nor wget is on this machine"; return 0; }
+    local d at; d="$(mktemp -d)"
+    for at in /dev/fd/zz /dev/fd/../fd/zz /dev/fd/ /proc/self/fd/zz; do
+        ( CDPATH= cd -- "$d" && http_get http://127.0.0.1:1/ --body-to "$at"; http_body > "$d/said" ) 2>/dev/null
+        assert_contains "$(cat "$d/said")" "Cannot write" "$at"
+        assert_eq "$(ls "$d")" "said" "$at"
+    done
+    rm -rf "$d"
+}
 
 _hb_open() {
     # A 503 and then the answer: a pipe and what the caller has open get one body.

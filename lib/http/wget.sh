@@ -69,6 +69,34 @@ _http_wget_answered() {
     esac
 }
 
+# What wget ends with says nothing of a body that broke off where the answer says an
+# error, so that of one is measured against the length its headers give. One in chunks
+# has none, and that of one named as packed, which wget may have unpacked, is another.
+# Where the caller handed on options of its own none may have been asked for, or it
+# went to a file of the caller's, so nothing at all is no sign of one then.
+# Usage: _http_wget_whole <method> <status> <file>... -> returns 1 where less came than was said, `_HTTP_TRY_RC` as where a connection broke
+#[pub(super)]
+_http_wget_whole() {
+    local line length="" coding="" got=0 f
+    [[ "$2" == 8 && "$1" != HEAD && "$_HTTP_LAST_STATUS" == [45]* ]] || return 0
+    while IFS= read -r line; do
+        case "${line,,}" in
+            transfer-encoding:*) return 0 ;;
+            content-encoding:*) coding=1 ;;
+            content-length:*) length="${line#*:}"; length="${length//[[:space:]]/}" ;;
+        esac
+    done <<<"$_HTTP_LAST_HEADERS"
+    [[ "$length" =~ ^[0-9]{1,18}$ ]] || return 0
+    shift 2
+    for f in "$@"; do [[ ! -f "$f" ]] || got=$(( got + $(wc -c < "$f") )); done
+    (( got < 10#$length )) || return 0
+    if (( got )); then [[ -z "$coding" ]] || return 0
+    else [[ "${#_HTTP_O_REST[@]}" -eq 0 ]] || return 0; fi
+    _HTTP_TRY_RC=4
+    _hw_said+="${_hw_said:+$'\n'}the answer broke off, $got bytes of $length"
+    return 1
+}
+
 # A body that came as gzip, made plain. wget's own `--compression` takes one that
 # broke off for a whole one, and leaves one packed where the url ends in `.gz` or
 # the type is gzip, so it is asked for by its header and unpacked here.
@@ -136,15 +164,19 @@ _http_request_wget() {
         _HTTP_LAST_BODY="wget error: no temporary file"
         return 1
     }
+    # Of a body that goes nowhere the length is still asked for.
+    local at="${_HTTP_BODY_AT:-$apart/body}"
+    [[ "$at" != /dev/null ]] || at="$apart/none"
     # What an `-O -` handed on sends to the output is the body as well.
     _http_body_begin
-    LANGUAGE=C "$_HTTP_CALL_BIN" -O "${_HTTP_BODY_AT:-$apart/body}" "${wget_args[@]}" >"$apart/out" 2>"$apart/said" || exit_code=$?
+    LANGUAGE=C "$_HTTP_CALL_BIN" -O "$at" "${wget_args[@]}" >"$apart/out" 2>"$apart/said" || exit_code=$?
     _HTTP_TRY_RC=$exit_code
     _http_text_of "$apart/said"
     _http_wget_parse_err "$_http_text"
     local answered=1
     _http_wget_answered "$method" "$exit_code" "$hops" \
-        && _http_wget_unpack "${_HTTP_BODY_AT:-$apart/body}" && _http_wget_unpack "$apart/out" && answered=0
+        && _http_wget_whole "$method" "$exit_code" "$at" "$apart/out" \
+        && _http_wget_unpack "$at" && _http_wget_unpack "$apart/out" && answered=0
     _http_text_of "$apart/out"; body="$_http_text"
     _http_text_of "$apart/body"; body+="$_http_text"
     rm -rf "$apart"

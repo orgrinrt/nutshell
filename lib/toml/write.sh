@@ -19,7 +19,7 @@ _NUTSHELL_TOML_WRITE_SH=1
 # `str_replace` with an out-name, for the escaping below. This file carried its
 # own copy of that loop, as did `json.sh` and `extern.sh`; one of the three then
 # diverged and shipped an injection hole that the other two did not have.
-use string fs super::toml super::toml::impl::bash_path
+use string fs super::toml super::toml::impl::bash super::toml::impl::bash_path
 
 # The control characters a basic string escapes, as themselves.
 _TW_NL=$'\n'
@@ -27,6 +27,8 @@ _TW_CR=$'\r'
 _TW_TAB=$'\t'
 _TW_BS=$'\b'
 _TW_FF=$'\f'
+# The ones TOML never takes raw in a string, a line end and a tab apart.
+_TW_CTRL=$'[\x01-\x08\x0b-\x1f\x7f]'
 
 # How many rows of the array stand before the lines being edited, where those
 # are one row's alone (`lib/toml/rows.sh`), so a refusal names the file's row.
@@ -58,15 +60,19 @@ _tw_place() {
 #   a key inside an inline table, which is one value on one line;
 #   a key a dotted key made, or one in a table a dotted key made, which is not
 #     on a line of its own and whose table a header would define twice;
-#   a key whose path runs into a value or an array.
+#   a key whose path runs into a value or an array;
+#   a key holding the unit or record separator, which the reader does not read.
 #[pub(lib)]
 _tw_walk() {
     local node=R seg t i last shown="" whole="" via=0
     _toml_path_split "$1" || return 1
     last=$(( ${#_tp_pseg[@]} - 1 ))
     for (( i = 0; i < last; i++ )); do
-        _toml_seg_show "${_tp_pseg[i]}"; whole+="${whole:+.}${_ts_out}"
+        _tw_key "${_tp_pseg[i]}" || return 2
+        whole+="${whole:+.}${_twk_out}"
     done
+    _tw_key "${_tp_pseg[last]}" || return 2
+    _tw_leaf="$_twk_out"
     # Down the tree as far as it goes. Where it stops, the rest is new.
     for (( i = 0; i < last; i++ )); do
         seg="$node$_TOML_US${_tp_pseg[i]}"
@@ -88,7 +94,6 @@ _tw_walk() {
         _tw_deny "it is inside the inline table $shown"; return 2
     fi
     _tw_head="" _tw_parent="$node"
-    _toml_seg_show "${_tp_pseg[last]}"; _tw_leaf="$_ts_out"
     _tw_node=""
     if (( i < last )); then
         (( via )) && { _tw_deny "a header cannot open a table under one row and not the last"; return 2; }
@@ -108,6 +113,20 @@ _tw_walk() {
         '')    _tw_deny "it is a table, not a value"; return 2 ;;
         *' '1) _tw_node="$seg" ;;
         *)     _tw_deny "a dotted key defines it, not a line of its own"; return 2 ;;
+    esac
+}
+
+# _tw_key <segment> -> `_twk_out`, the segment as TOML spells a key, bare where it
+# may be; rc 2 and why where the reader could not read it back
+_tw_key() {
+    local LC_ALL=C
+    case "$1" in
+        *"$_TOML_US"*|*"$_TOML_RS"*)
+            # No file holds one, so there is nothing to unset.
+            _twk_out=""
+            [[ "$verb" == unset ]] || { _tw_deny "a key holding a unit or record separator is not read"; return 2; } ;;
+        ''|*[!A-Za-z0-9_-]*) _tw_string "$1"; _twk_out="$_tws_out" ;;
+        *) _twk_out="$1" ;;
     esac
 }
 
@@ -206,6 +225,11 @@ _tw_edit() {
 # of its table's part of the file, so a root key lands above the first header;
 # a table with no part of its own gets a header at the end.
 #
+# A number, `true`, `false` and an array are written as they are where the text
+# is one TOML has. Any other text is a string and reads back as given: `01`, a
+# number past 64 bits, `[x] done, see [y]`. So is an array with a control
+# character raw in it.
+#
 # A row of an array of tables is reached by its index, `row.3.status`. A row
 # that is not there is rc 1.
 # Usage: toml_set "file.toml" "section.key" "value" -> returns 2 for a shape one line cannot change
@@ -224,6 +248,7 @@ toml_set() {
 #[pub(lib)]
 _tw_put() {
     local written span e
+    # In a subshell, since asking whether the text is a value reads it over the tree.
     written="$(_toml_write_value "$1")"
     if [[ -n "$_tw_node" ]]; then
         read -r -a span <<< "${_TOML_W[$_tw_node]}"
@@ -237,31 +262,53 @@ _tw_put() {
     fi
 }
 
-# A value as TOML writes it.
-#
-# A number, a bool and an array go in bare; everything else is a basic string,
-# and a basic string carries escapes. The five the reader decodes are the five
-# encoded here: without them a value with a newline in it wrote a file that no
-# longer parses at all, which loses every other key in it rather than the one
-# being written.
+# _toml_write_value <text> -> prints it as TOML writes it: bare where it is a
+# number, a bool or an array, a basic string otherwise. The tree in place is lost.
 _toml_write_value() {
-    local v="$1" esc
-    if [[ "$v" =~ ^-?[0-9]+$ || "$v" =~ ^-?[0-9]+\.[0-9]+$ ]]; then
-        printf '%s' "$v"; return 0
-    fi
-    case "$v" in
-        true|false) printf '%s' "$v"; return 0 ;;
-        "["*"]")    printf '%s' "$v"; return 0 ;;
+    local v="$1"
+    if [[ "$v" == '['*']' ]]; then str_replace "$v" $'\r\n' "$_TW_NL" v; fi
+    if _tw_bare "$v"; then printf '%s' "$v"; return 0; fi
+    _tw_string "$1"
+    printf '%s' "$_tws_out"
+}
+
+# _tw_bare <text> -> whether the reader reads the whole text as one number of
+# plain digits, bool or array
+# The text has to come back whole as the one value: `[1]` with a line `b = [2]`
+# under it, or a comment after it, starts and ends as an array and is none.
+_tw_bare() {
+    local LC_ALL=C
+    case "$1" in
+        true|false) return 0 ;;
+        '['*']') [[ "$1" != *$_TW_CTRL* ]] || return 1 ;;
+        *) [[ "$1" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || return 1 ;;
     esac
+    _toml_parse_text value "v = $1" && [[ "${_TOML_R[R${_TOML_US}v]}" == "$1" ]]
+}
+
+# _tw_string <text> -> `_tws_out`, the text as a basic string
+#
+# Every control character goes in as an escape. Without them a value with a
+# newline in it wrote a file that no longer parses at all, which loses every
+# other key in it rather than the one being written.
+_tw_string() {
+    local esc c i LC_ALL=C
     # Backslash first. Any other order escapes the backslashes this step adds.
-    str_replace "$v" '\' '\\' esc
+    str_replace "$1" '\' '\\' esc
     str_replace "$esc" '"' '\"' esc
     str_replace "$esc" "$_TW_NL" '\n' esc
     str_replace "$esc" "$_TW_CR" '\r' esc
     str_replace "$esc" "$_TW_TAB" '\t' esc
     str_replace "$esc" "$_TW_BS" '\b' esc
     str_replace "$esc" "$_TW_FF" '\f' esc
-    printf '"%s"' "$esc"
+    if [[ "$esc" == *$_TW_CTRL* ]]; then
+        for i in {1..31} 127; do
+            printf -v c '\\x%02x' "$i"
+            printf -v c '%b' "$c"
+            [[ "$esc" != *"$c"* ]] || str_replace "$esc" "$c" "\\u00$(printf '%02X' "$i")" esc
+        done
+    fi
+    _tws_out="\"$esc\""
 }
 
 #[pub]
@@ -297,14 +344,16 @@ toml_unset() {
 # value, or inside an inline table.
 # Usage: toml_append_table "file.toml" "row" -> prints row.3, returns 2 for a path one header cannot add to
 toml_append_table() {
-    local file="${1:-}" key="${2:-}" verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" IFS=$' \t\n'
+    local file="${1:-}" key="${2:-}" verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" shown="" IFS=$' \t\n'
     [[ -n "$file" && -n "$key" ]] || return 1
     [[ -f "$file" ]] || { : > "$file" 2>/dev/null || return 1; }
     _toml_open "$file" || return $?
     _toml_path_split "$key" || return 1
     last=$(( ${#_tp_pseg[@]} - 1 ))
     for (( i = 0; i <= last; i++ )); do
-        _toml_seg_show "${_tp_pseg[i]}"; whole+="${whole:+.}${_ts_out}"
+        _tw_key "${_tp_pseg[i]}" || return 2
+        whole+="${whole:+.}${_twk_out}"
+        _toml_seg_show "${_tp_pseg[i]}"; shown+="${shown:+.}${_ts_out}"
     done
     for (( i = 0; i <= last; i++ )); do
         seg="$node$_TOML_US${_tp_pseg[i]}"
@@ -351,5 +400,5 @@ toml_append_table() {
         (( e == 0 )) || [[ "${_tw_lines[e-1]%$'\r'}" =~ ^[[:blank:]]*$ ]] || _tw_edit "$e" $(( e - 1 )) ""
     fi
     _tw_out "$file" || return 1
-    printf '%s.%s\n' "${addr:-$whole}" "$n"
+    printf '%s.%s\n' "${addr:-$shown}" "$n"
 }

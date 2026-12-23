@@ -262,12 +262,10 @@ it_refuses_what_one_line_cannot_change_by_the_rows_place_in_the_file() {
 }
 
 #[test]
-it_refuses_a_value_that_would_leave_the_row_no_toml() {
-    # The writer takes a text in brackets for an array.
+it_sets_a_text_in_brackets_that_is_no_array_as_a_string() {
     _rk_set T-4 note '[x] done, see [y]'
-    assert_eq "$_RK_RC" "2"
-    assert_contains "$_RK_ERR" "cannot set task.3.note"
-    assert_eq "$_RK_IS" "$_RK_WAS"
+    assert_eq "$_RK_RC$_RK_ERR" "0"
+    assert_eq "$_RK_IS" "$(_rk_swapped 'note = "four"' 'note = "[x] done, see [y]"')"
 }
 
 #[test]
@@ -355,22 +353,17 @@ it_ends_the_line_above_a_last_key_it_takes_out_and_keeps_a_read_only_mode() {
 }
 
 #[test]
-it_refuses_a_value_that_is_no_toml_where_it_read_the_whole_file_too() {
-    local d body rc=0; d="$(_rk_dir)"
+it_sets_a_text_that_is_no_array_where_it_read_the_whole_file_too() {
+    local d n; d="$(_rk_dir)"
     printf '[[x.r]]\nid = "a"\nn = 1' > "$d/t.toml"
-    toml_row_set "$d/t.toml" x.r id a n '[oops]' 2> "$d/err" || rc=$?
-    _rk_bytes "$d/t.toml"; body="$_rk_b"
-    # The refused text is no tree a read of the file as it is would answer from.
-    local n; n="$(toml_row_set "$d/t.toml" x.r id a n '[oops]' 2>/dev/null; toml_get "$d/t.toml" x.r.0.n)"
-    toml_row_set "$d/t.toml" x.r id a n 2
+    # In one shell, so the tree the edit left is the one a read after it would take.
+    toml_row_set "$d/t.toml" x.r id a n '[oops]'
+    toml_get "$d/t.toml" x.r.0.n > "$d/n"
     _rk_bytes "$d/t.toml"
-    local err; err="$(cat "$d/err")"
+    n="$(cat "$d/n")"
     rm -rf "$d"
-    assert_eq "$rc" "2"
-    assert_contains "$err" "cannot set x.r.0.n"
-    assert_eq "$body" $'[[x.r]]\nid = "a"\nn = 1'
-    assert_eq "$n" "1"
-    assert_eq "$_rk_b" $'[[x.r]]\nid = "a"\nn = 2'
+    assert_eq "$n" "[oops]"
+    assert_eq "$_rk_b" $'[[x.r]]\nid = "a"\nn = "[oops]"'
 }
 
 #[test]

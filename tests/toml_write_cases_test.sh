@@ -100,4 +100,5 @@ it_writes_every_file_of_the_table_as_the_table_says() {
     unread="$(cat "$d/unread")"
     rm -rf "$d"
     assert_empty "$moved" "calls that write other than the table says"
+    assert_empty "$unread" "calls that leave a file the reader refuses"
 }

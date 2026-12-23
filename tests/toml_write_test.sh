@@ -734,3 +734,72 @@ it_refuses_to_write_a_file_the_reader_refuses() {
     assert_contains "$_TW_ERR" "defined twice"
     assert_eq "$_TW_SAME" "1"
 }
+
+# --- a value that is no TOML value is a string -------------------------------
+#
+# The writer took any text between brackets for an array and any run of digits
+# for a number, so a note that starts with `[x]` left a file no reader reads.
+
+#[test]
+it_reads_back_every_text_it_was_given() {
+    local d v; d="$(_tw_dir)"
+    for v in '[x] done, see [y]' '[' '[]]' '[1, 2' '["a", b]' $'[1]\nb = [2]' '[1] # c]' $'[1]\n[t]' \
+        01 -007 00.5 9223372036854775808 -9223372036854775809 1.2.3 $'a\x01b\x1f\x7f' $'[\x01]' $'["\x02"]' $'\x1e'; do
+        printf 'a = "x"\nb = 1\n' > "$d/t.toml"
+        assert_ok toml_set "$d/t.toml" a "$v"
+        assert_eq "$(toml_get "$d/t.toml" a; printf x)" "$v"$'\nx'
+        assert_eq "$(toml_get "$d/t.toml" b)" "1"
+    done
+    rm -rf "$d"
+}
+
+#[test]
+it_still_writes_numbers_bools_and_arrays_bare() {
+    local d v; d="$(_tw_dir)"
+    for v in 0 -0 7 -12 9223372036854775807 -9223372036854775808 0.0 1.50 -3.25 true false '[]' '[ 1, 2, ]' \
+        '["a]", [true], { k = "[" }]' $'[\n  1, # one ]\n  2\n]' "['é']"; do
+        : > "$d/t.toml"
+        assert_ok toml_set "$d/t.toml" a "$v"
+        _tw_bytes "$d/t.toml"
+        assert_eq "$_tw_b" "a = $v"$'\n'
+    done
+    rm -rf "$d"
+}
+
+#[test]
+it_escapes_a_control_character_no_reader_has_to_take_raw() {
+    local d; d="$(_tw_dir)"
+    toml_set "$d/t.toml" a $'\x01-\x0b-\x1b-\x7f'
+    _tw_bytes "$d/t.toml"
+    rm -rf "$d"
+    assert_eq "$_tw_b" 'a = "\u0001-\u000B-\u001B-\u007F"'$'\n'
+}
+
+#[test]
+it_spells_a_key_with_a_line_end_or_a_quote_in_it_as_toml_does() {
+    local d; d="$(_tw_dir)"
+    assert_ok toml_set "$d/t.toml" $'"l\ne"' 1
+    assert_ok toml_set "$d/t.toml" $'"h\t\\"q".k' 2
+    local p; p="$(toml_append_table "$d/t.toml" $'"r\nr"')"
+    _tw_bytes "$d/t.toml"
+    assert_eq "$_tw_b" $'"l\\ne" = 1\n\n["h\\t\\"q"]\nk = 2\n\n[["r\\nr"]]\n'
+    assert_eq "$p" $'"r\nr".0'
+    assert_ok toml_set "$d/t.toml" "$p.id" 3
+    assert_eq "$(toml_get "$d/t.toml" "$p.id")" "3"
+    rm -rf "$d"
+}
+
+#[test]
+it_refuses_a_key_the_reader_could_not_read_back() {
+    local call
+    for call in toml_set toml_append_table; do
+        _tw_refuse 'a = 1\n' "$call" $'"b\x1fc"' 1
+        assert_eq "$_TW_RC" "2"
+        assert_contains "$_TW_ERR" "separator"
+        assert_eq "$_TW_SAME" "1"
+    done
+    # There is none to take out.
+    _tw_refuse 'a = 1\n' toml_unset $'"b\x1fc"'
+    assert_eq "$_TW_RC" "0"
+    assert_eq "$_TW_SAME" "1"
+}

@@ -27,7 +27,7 @@
 [ -n "${_NUTSHELL_JSON_IMPL_JQ_SH:-}" ] && return 0
 _NUTSHELL_JSON_IMPL_JQ_SH=1
 
-use string
+use string super::json::utf8
 
 # _jq_lit <segment> -> `_jq_e`, the segment as a jq string literal
 # Backslash first, or the quote's backslash is escaped again.

@@ -98,6 +98,9 @@ _nut_resolve() {
         json::query)
             { [ "$_nr_reach" = public ] && { echo "nutshell: 'json::query' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/json/query.sh"; return 0; }
             ;;
+        json::utf8)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'json::utf8' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/json/utf8.sh"; return 0; }
+            ;;
         json::impl::bash)
             { [ "$_nr_reach" = public ] && { echo "nutshell: 'json::impl::bash' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/json/impl/bash.sh"; return 0; }
             ;;

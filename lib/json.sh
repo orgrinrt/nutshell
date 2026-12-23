@@ -206,17 +206,6 @@ _json_segs() {
     return 0
 }
 
-# _json_utf8 <text> -> rc 0 where the text is UTF-8 throughout
-# The reader in bash has the quicker check for a short text, and its cost grows
-# faster than the length, so a long one is `validate`'s.
-_json_utf8() {
-    if [ "${#1}" -le "$_JSON_FLOOR_MAX" ] && type _jb_utf8_ok >/dev/null 2>&1; then
-        _jb_utf8_ok "$1"
-        return
-    fi
-    use super::validate::utf8 && is_utf8 "$1"
-}
-
 # _json_ready_for <name> -> status 1 with the reason when nothing can read
 _json_ready_for() {
     _json_now && [ "$_JSON_READY" = "1" ] && return 0
@@ -375,7 +364,7 @@ json_set() {
     local json="${1:-}" value="${3:-}"
     _json_needs_tool json_set || return 2
     [ -z "$json" ] && return 1
-    _json_utf8 "${2:-}${_JSON_US}${value}" || return 1
+    use super::json::utf8 && _json_utf8 "${2:-}${_JSON_US}${value}" || return 1
     _json_segs "${2:-}" || return 2
     "_json_set_${_JSON_NOW}" "$json" "$_js_out" "$value"
 }
@@ -405,7 +394,7 @@ json_delete() {
 json_merge() {
     local json1="${1:-\{\}}" json2="${2:-\{\}}"
     _json_needs_tool json_merge || return 2
-    _json_utf8 "$json2" || return 1
+    use super::json::utf8 && _json_utf8 "$json2" || return 1
     "_json_merge_${_JSON_NOW}" "$json1" "$json2"
 }
 

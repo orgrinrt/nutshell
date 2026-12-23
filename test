@@ -35,6 +35,18 @@ if [[ $# -gt 0 ]]; then
             exit 2
         fi
     done
+fi
+
+# One temporary directory for the run, so what a test leaves behind is found and
+# is the run's to remove. A test that leaves something fails the run: each makes
+# a directory of its own and takes it away.
+left_in="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-run.XXXXXX")" || exit 1
+# In this process alone: a test in a subshell that adds to the EXIT trap carries
+# this one with it, and would take the directory from under the tests after it.
+trap '[[ "$BASHPID" != "$$" ]] || rm -rf "$left_in"' EXIT
+export TMPDIR="$left_in"
+
+if [[ $# -gt 0 ]]; then
     for f in "$@"; do
         log_step "${f##*/}"
         test_run "$f"
@@ -43,4 +55,11 @@ else
     test_run_dir "${BASH_SOURCE[0]%/*}/tests"
 fi
 
-test_summary
+rc=0
+test_summary || rc=1
+left="$(ls -A "$left_in")"
+if [[ -n "$left" ]]; then
+    log_error "left in the temporary directory: ${left//$'\n'/ }"
+    rc=1
+fi
+exit "$rc"

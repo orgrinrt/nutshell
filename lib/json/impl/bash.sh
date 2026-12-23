@@ -84,7 +84,7 @@ _jb_render() {
 
 # _jb_at <json> <path> -> `_jb_node`; rc 1 when it is not JSON or the path is not there
 _jb_at() {
-    _jb_load "$1" || return 1
+    _jb_load "$1" && _jb_utf8_ok "$1" || return 1
     _jb_find "${2:-}"
 }
 
@@ -99,7 +99,7 @@ _json_get_bash() {
 }
 
 _json_valid_bash() {
-    _jb_load "$1"
+    _jb_load "$1" && _jb_utf8_ok "$1"
 }
 
 _json_type_bash() {
@@ -140,11 +140,11 @@ _json_length_bash() {
 # `lib/json.sh` asks the floor first for a plain path of a small document, with
 # jq or another tool behind it, so a hook reading one field of its payload
 # runs no tool at all. The floor answers only where its text is the tool's to
-# the byte; anything else it hands back. The document has to parse; a string
-# in it has to be one jq prints as written (valid UTF-8, no NUL, no lone
-# surrogate); and the path has to mean to the floor what it means to jq. A
-# number is never handed back: every backend prints it as the document wrote
-# it, so the floor's answer is the one they give.
+# the byte; anything else it hands back. The document has to parse and be UTF-8,
+# which no backend reads one without; a string in it has to be one jq prints as
+# written (no NUL, no lone surrogate); and the path has to mean to the floor what
+# it means to jq. A number is never handed back: every backend prints it as the
+# document wrote it, so the floor's answer is the one they give.
 
 # _jb_utf8_ok <text> -> rc 0 where the text is UTF-8 throughout. Each well
 # formed sequence is replaced by one ASCII byte, so two fragments of a bad one
@@ -153,6 +153,7 @@ _json_length_bash() {
 _JB_U8_TEXT="" _JB_U8_RC=0
 _jb_utf8_ok() {
     local LC_ALL=C s="$1" c=$'[\x80-\xbf]'
+    [[ "$s" == *[$'\x80'-$'\xff']* ]] || return 0
     [[ "$s" == "$_JB_U8_TEXT" ]] && return "$_JB_U8_RC"
     s="${s//$'\xf0'[$'\x90'-$'\xbf']$c$c/.}"
     s="${s//[$'\xf1'-$'\xf3']$c$c$c/.}"
@@ -175,7 +176,7 @@ _json_floor() {
     _jb_load "$2" || return 3
     (( _JB_ODDH )) && return 3
     (( _JB_ODDS )) && [[ "$op" != type ]] && return 3
-    if [[ "$2" == *[$'\x80'-$'\xff']* ]]; then _jb_utf8_ok "$2" || return 3; fi
+    _jb_utf8_ok "$2" || return 1
     _jb_find "${3:-}" || rc=$?
     case "$rc" in 0) ;; 1) return 1 ;; *) return 3 ;; esac
     t="${_JB_T[$_jb_node]}"

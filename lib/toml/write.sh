@@ -120,8 +120,9 @@ _tw_walk() {
     esac
 }
 
-# _tw_key <segment> -> `_twk_out`, the segment as TOML spells a key, bare where it
+# Usage: _tw_key <segment> -> `_twk_out`, the segment as TOML spells a key, bare where it
 # may be; rc 2 and why where the reader could not read it back
+#[pub(lib)]
 _tw_key() {
     local LC_ALL=C
     case "$1" in
@@ -155,8 +156,9 @@ _tw_deny() {
     printf 'toml: %s: cannot %s %s: %s\n' "$file" "$verb" "$key" "$1" >&2
 }
 
-# _tw_read <file> -> `_tw_lines`, and `_tw_end`, the line end the last line has
+# Usage: _tw_read <file> -> `_tw_lines`, and `_tw_end`, the line end the last line has
 # in the file, empty where it has none
+#[pub(lib)]
 _tw_read() {
     local c=""
     mapfile -t _tw_lines < "$1"
@@ -167,25 +169,33 @@ _tw_read() {
 }
 
 # `_tw_lines` written to the file, through a rename.
-# Usage: _tw_out <file> -> returns 1 where it could not be written, the file as it was
+# Usage: _tw_out <file> [name of a variable] -> returns 1 where it could not be written, 3 where the file is no longer the text in that variable, the file as it was
 #
 # Through a draft of the file, so a reader never sees a half-written one, a crash
 # partway leaves the original intact, and its mode and a link to it stay. Its last
 # line ends as it did.
+#
+# What an edit was worked out from is named where another's write since is not to be
+# lost, and is looked at last, with the draft written: what is left of the time
+# another could write in is that between one read and the rename.
 #[pub(lib)]
 _tw_out() {
-    local _fsl _fsd _fsw n=${#_tw_lines[@]}
+    local _fsl _fsd _fsw _two_now="" n=${#_tw_lines[@]}
     fs_draft "$1" || return 1
     {
         (( n < 2 )) || printf '%s\n' "${_tw_lines[@]:0:n-1}"
         (( n < 1 )) || printf '%s%s' "${_tw_lines[n-1]}" "$_tw_end"
     } >| "$_fsd" || { rm -f "$_fsd"; return 1; }
+    if [[ -n "${2:-}" ]]; then
+        IFS= read -r -d '' _two_now < "$1" || true
+        [[ "$_two_now" == "${!2}" ]] || { rm -f "$_fsd"; return 3; }
+    fi
     fs_draft_put
 }
 
-# _tw_edit <first> <last> [text] -> `_tw_lines` with lines <first> to <last>
-# swapped for the text, or dropped without one; <last> one before <first> puts
-# the text in between. The text is one entry, over as many lines as it takes.
+# _tw_edit <first> <last> [text...] -> `_tw_lines` with lines <first> to <last>
+# swapped for the texts, or dropped without one; <last> one before <first> puts
+# them in between. Each is one entry, over as many lines as it takes.
 #
 # Every line of it ends in `\r` where the line before it does, or the line after
 # where none is before, and the file's BOM stays at the head of the file, alone
@@ -194,7 +204,7 @@ _tw_out() {
 # A text with a string over several lines in it keeps its inner line ends, which
 # are the string's own.
 _tw_edit() {
-    local a="$1" b="$2" new=("${@:3}") bom=$'\xef\xbb\xbf' n=${#_tw_lines[@]} cr="" end="" text
+    local a="$1" b="$2" new=("${@:3}") bom=$'\xef\xbb\xbf' n=${#_tw_lines[@]} cr="" end="" text i
     if (( ${#new[@]} )); then
         if [[ "${_tw_lines[b < 0 ? 0 : b]-}" == *$'\r' ]]; then
             cr=$'\r' end=$'\r'
@@ -202,9 +212,12 @@ _tw_edit() {
             cr=$'\r'
             (( a <= b )) || _tw_lines[b]+=$'\r'
         fi
-        text="${new[0]}"
-        [[ -z "$cr" || "$text" != *"$_TW_NL"* ]] || _tw_holds_ml "$text" || str_replace "$text" "$_TW_NL" $'\r\n' text
-        new[0]="$text$end"
+        for i in "${!new[@]}"; do
+            text="${new[i]}"
+            [[ -z "$cr" || "$text" != *"$_TW_NL"* ]] || _tw_holds_ml "$text" || str_replace "$text" "$_TW_NL" $'\r\n' text
+            # The last one has the end of the line it comes after.
+            if (( i + 1 < ${#new[@]} )); then new[i]="$text$cr"; else new[i]="$text$end"; fi
+        done
     fi
     if (( a == 0 )) && [[ "${_tw_lines[0]-}" == "$bom"* ]]; then
         _tw_lines[0]="${_tw_lines[0]#"$bom"}"
@@ -362,8 +375,13 @@ toml_unset() {
 # nothing else; an index in it is refused, with a path that is a table, a
 # value, or inside an inline table.
 # Usage: toml_append_table "file.toml" "row" -> prints row.3, returns 2 for a path one header cannot add to
-toml_append_table() {
-    local file="${1:-}" key="${2:-}" verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" IFS=$' \t\n'
+toml_append_table() { _tw_add_row "${1:-}" "${2:-}"; }
+
+# A row put after the others of an array of tables, and its path printed.
+# Usage: _tw_add_row <file> <path> [line of a key...] -> returns as `toml_append_table` does
+#[pub(lib)]
+_tw_add_row() {
+    local file="$1" key="$2" body=("${@:3}") verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" IFS=$' \t\n'
     [[ -n "$file" && -n "$key" ]] || return 1
     [[ -f "$file" ]] || { : > "$file" 2>/dev/null || return 1; }
     _toml_open "$file" || return $?
@@ -399,25 +417,56 @@ toml_append_table() {
         esac
     done
     _tw_read "$file"
-    e=${#_tw_lines[@]}
+    e=-1
     if (( n )); then
-        e=-1
         for k in "${!_TOML_E[@]}"; do
             [[ "$k" == "$node" || "$k" == "$node$_TOML_US"* ]] && (( _TOML_E[$k] > e )) && e="${_TOML_E[$k]}"
         done
-        for (( k = e + 1; k < ${#_tw_lines[@]}; k++ )); do
-            [[ "${_tw_lines[k]%$'\r'}" =~ $_TOML_RE_BLANK ]] || break
-        done
-        (( k < ${#_tw_lines[@]} )) || e=${#_tw_lines[@]}
     fi
-    if (( e < ${#_tw_lines[@]} )); then
-        _tw_edit $(( e + 1 )) "$e" "[[${whole}]]"
-        _tw_edit $(( e + 1 )) "$e" ""
-    else
-        e=${#_tw_lines[@]}
-        _tw_edit "$e" $(( e - 1 )) "[[${whole}]]"
-        (( e == 0 )) || [[ "${_tw_lines[e-1]%$'\r'}" =~ ^[[:blank:]]*$ ]] || _tw_edit "$e" $(( e - 1 )) ""
-    fi
+    _tw_row_in "$e" "[[${whole}]]" ${body[@]+"${body[@]}"}
     _tw_out "$file" || return 1
     printf '%s.%s\n' "$addr" "$n"
+}
+
+# A row's text put into `_tw_lines`, a blank line before it, after the last line
+# that holds a header or a key of the row above it: at the end of the file where
+# nothing but blanks and comments is left, or where there is no row above, -1.
+# Usage: _tw_row_in <line> <header> [line of a key...] -> changes `_tw_lines`
+#[pub(lib)]
+_tw_row_in() {
+    local e="$1" k n=${#_tw_lines[@]}
+    if (( e >= 0 )); then
+        for (( k = e + 1; k < n; k++ )); do
+            [[ "${_tw_lines[k]%$'\r'}" =~ $_TOML_RE_BLANK ]] || break
+        done
+        (( k < n )) || e=-1
+    fi
+    if (( e >= 0 )); then
+        _tw_edit $(( e + 1 )) "$e" "${@:2}"
+        _tw_edit $(( e + 1 )) "$e" ""
+    else
+        _tw_edit "$n" $(( n - 1 )) "${@:2}"
+        (( n == 0 )) || [[ "${_tw_lines[n-1]%$'\r'}" =~ ^[[:blank:]]*$ ]] || _tw_edit "$n" $(( n - 1 )) ""
+    fi
+}
+
+# Keys and values as the lines of a table, each value as `toml_set` writes it. The
+# tree in place is lost.
+# Usage: _tw_fields <key> <value>... -> `_twf_out`, one entry a key; returns 2 and says why for a key without a value, one given twice and one no file can hold
+#[pub(lib)]
+_tw_fields() {
+    local out="" written lines=()
+    _twf_out=()
+    while (( $# )); do
+        (( $# > 1 )) || { _tw_deny "the field $1 has no value"; return 2; }
+        _tw_key "$1" || return 2
+        written="$(_toml_write_value "$2")"
+        lines+=("$_twk_out = $written")
+        out+="${out:+$_TW_NL}$_twk_out = $written"
+        shift 2
+    done
+    # The reader says what two of a name are, and any other fault there might be.
+    _TOML_ID=""
+    _toml_parse_text fields "$out" || { _tw_deny "${_TOML_ERR#toml: fields:*: }"; return 2; }
+    _twf_out=(${lines[@]+"${lines[@]}"})
 }

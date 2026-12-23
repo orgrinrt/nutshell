@@ -474,3 +474,46 @@ git_unpushed() {
     git -C "$dir" stash list --format='%H%x09%s' 2>/dev/null
     return 0
 }
+
+#[pub]
+# The files of a commit written under a directory, for a tool that reads files and
+# is asked about a branch: neither the worktree, the index nor `HEAD` is touched, so
+# it is safe beside whatever anybody is doing there, and it works in a bare
+# repository. The directory is made where it is not there. What stands in it stays,
+# but for what is in the way of a file of the commit, a directory with all in it too.
+#
+# The paths are git's own, from the top of the repository wherever this is called,
+# and a directory is all under it; none is the whole commit. A file is as a checkout
+# would write it, but for one that git-lfs keeps, which is left the pointer it is.
+#
+# As a checkout, it runs the filters the attributes name and the repository's
+# `post-index-change` hook, with `GIT_WORK_TREE` the directory. Where it fails partway,
+# what was written by then stays, and so does a directory it made.
+# Usage: git_export dev "$dir" [path...] -> writes them; returns 1 where the ref is none or a path names nothing in it, 2 where this is no repository
+git_export() {
+    local ref="${1:-}" dir="${2:-}" index rc=0
+    { [ -n "$ref" ] && [ -n "$dir" ]; } || return 1
+    shift 2
+    git_word_ok "the ref" "$ref" || return 1
+    git rev-parse --git-dir >/dev/null 2>&1 || { log_error "git_export: not a repository: $PWD"; return 2; }
+    git rev-parse --verify --quiet "${ref}^{commit}" >/dev/null || { log_error "git_export: no commit $ref here"; return 1; }
+    # A `-` by itself is the directory before this one to `cd`.
+    case "$dir" in /*) ;; *) dir="./$dir" ;; esac
+    mkdir -p "$dir" && dir="$(CDPATH= cd -- "$dir" && pwd)" || return 1
+    # An index of its own, beside nothing of the repository's, and gone after.
+    index="$(mktemp -d "${TMPDIR:-/tmp}/nut-git.XXXXXX")" || return 1
+    case "$index" in /*) ;; *) index="$PWD/$index" ;; esac
+    (
+        GIT_INDEX_FILE="$index/index" GIT_WORK_TREE="$dir" GIT_LFS_SKIP_SMUDGE=1
+        export GIT_INDEX_FILE GIT_WORK_TREE GIT_LFS_SKIP_SMUDGE
+        GIT_DIR="$(git rev-parse --absolute-git-dir)" && export GIT_DIR || exit 1
+        CDPATH= cd -- "$dir" && git read-tree "${ref}^{commit}" || exit 1
+        # A path that names nothing is an error and no empty answer, and one is as it
+        # is written: no `*` of a caller's is a pattern.
+        [ "$#" -eq 0 ] || git --literal-pathspecs ls-files --error-unmatch -- "$@" >/dev/null || exit 1
+        git --literal-pathspecs ls-files -z -- "$@" > "$index/paths" \
+            && git checkout-index --force --quiet -z --stdin < "$index/paths"
+    ) || rc=1
+    rm -rf "$index"
+    return "$rc"
+}

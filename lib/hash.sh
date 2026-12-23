@@ -212,8 +212,9 @@ _hash_files() {
         [ "$rc" -ne 0 ] || out="$(_hash_digests "$tool" "$out")" || rc=1
         # Each is 64 digits and a line end, so how long they are says how many.
         if [ "$rc" -eq 0 ] && [ "$(( (${#out} + 1) / 65 ))" -eq "$#" ]; then
-            while IFS= read -r digest; do
-                printf '%s %s\n' "$digest" "$1"; shift
+            for path in "$@"; do
+                IFS= read -r digest || break
+                printf '%s %s\n' "$digest" "$path"
             done <<OUT
 $out
 OUT
@@ -285,4 +286,63 @@ hash_sums_pick() {
         return 0
     done
     return 1
+}
+
+#[pub]
+# One digest for a directory and everything under it, so two trees of the same
+# files, names and links have the same one and a change to any of them another.
+#
+# It is the sha256 of a list: a `<digest>  ./<path>` line for each file, sorted by
+# path byte for byte, then for each link a `link ./<path>` line and a `  to <target>`
+# line, sorted the same. A tree with no links is so what
+# `find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum` says in it, where no
+# name has a blank or a backslash. A link is not followed. Modes, times, owners and
+# empty directories are not in it.
+#
+# What the list has no line for is refused and named, never left out in silence:
+# a file that cannot be read, a name or a target with a line end in it, and a pipe,
+# a socket or a device.
+# Usage: hash_tree <dir> -> a lowercase hex digest; returns 1 where a part of it cannot be read or listed, 2 where nothing here can hash
+hash_tree() {
+    [ -n "${1:-}" ] && [ -d "$1" ] || { log_error "hash: no directory at ${1:-}"; return 1; }
+    [ -n "$(hash_impl)" ] || { log_warn "hash: no sha256sum, shasum or openssl here"; return 2; }
+    ( _hash_tree_list "$1" ) || return "$?"
+}
+
+# _hash_tree_list <dir> -> `hash_tree`'s digest. In a shell of its own: it moves
+# into the directory, and splits and globs its own way.
+_hash_tree_list() {
+    set +e; set -f
+    local nl='
+' at odd files links sums path to list=""
+    # A `-` by itself is the directory before this one to `cd`.
+    case "$1" in /*) at="$1" ;; *) at="./$1" ;; esac
+    CDPATH= cd -- "$at" || { log_error "hash: ${1} cannot be entered"; return 1; }
+    odd="$(find . \( -name "*${nl}*" -o ! -type f ! -type d ! -type l \) -print)" \
+        || { log_error "hash: not all of ${1} can be read"; return 1; }
+    [ -z "$odd" ] || { log_error "hash: no line can be given to ${odd%%"$nl"*} in ${1}"; return 1; }
+
+    files="$(find . -type f -print | LC_ALL=C sort)"
+    links="$(find . -type l -print | LC_ALL=C sort)"
+    if [ -n "$files" ]; then
+        IFS="$nl"
+        # One word a line, split on purpose.
+        # shellcheck disable=SC2086
+        set -- $files
+        unset IFS
+        sums="$(hash_sha256_files "$@")" || return "$?"
+        # The two spaces of a sums file, where that call has one.
+        list="$(printf '%s\n' "$sums" | sed 's/ /  /')${nl}"
+    fi
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        # Ended by a mark, since a target may end in a line end and `$(...)` cuts it.
+        to="$(readlink "$path" && printf .)" || { log_error "hash: ${1}: ${path} cannot be read"; return 1; }
+        to="${to%??}"
+        case "$to" in *"$nl"*) log_error "hash: ${path} leads to a name with a line end in it"; return 1 ;; esac
+        list="${list}link ${path}${nl}  to ${to}${nl}"
+    done <<LINKS
+$links
+LINKS
+    printf '%s' "$list" | hash_sha256 /dev/stdin
 }

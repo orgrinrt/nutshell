@@ -138,8 +138,10 @@ _tp_text() {
     fi
     [[ "$1" == *[$'\x80'-$'\xff']* ]] || return 0
     # Asked for here, since most files are ASCII.
-    if declare -F use >/dev/null 2>&1; then use super::validate::utf8
-    else source "${BASH_SOURCE[0]%/*}/../../validate/utf8.sh"
+    if declare -F use >/dev/null 2>&1; then
+        use super::validate::utf8
+    else
+        source "${BASH_SOURCE[0]%/*}/../../validate/utf8.sh"
     fi
     is_utf8 "$1" && return 0
     while is_utf8 "${_TL[_tp_ln]}"; do _tp_ln=$(( _tp_ln + 1 )); done

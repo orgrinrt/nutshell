@@ -30,7 +30,7 @@ _NL_SCAN='
 
     # A word of a command ended. The words a command may follow leave the next
     # one a command word too.
-    function endword() {
+    function _endword() {
         if (w == "") return
         if (cmd) {
             if (w == "case") C[sp]++
@@ -78,7 +78,7 @@ _NL_SCAN='
 
             if (k == "q") { if (c == "\047") sp--; prev = c; continue }
             if (c == "\\") {
-                if (i == n) { cont = 1; endword(); return }
+                if (i == n) { cont = 1; _endword(); return }
                 i++; w = w "\\"; prev = "\\"; continue
             }
             if (k == "Q") { if (c == "\047") sp--; prev = c; continue }
@@ -87,7 +87,7 @@ _NL_SCAN='
             if (c == "$") {
                 w = w c
                 if (nx == "(" && substr(s, i + 2, 1) == "(") { push("a"); P[sp] = 2; i += 2; prev = "("; continue }
-                if (nx == "(") { endword(); cmd = 0; push("p"); cmd = 1; i++; prev = "("; continue }
+                if (nx == "(") { _endword(); cmd = 0; push("p"); cmd = 1; i++; prev = "("; continue }
                 if (nx == "{") { push("b"); i++; prev = "{"; continue }
                 if (nx == "\047" && k != "d" && k != "b") { push("Q"); i++; prev = nx; continue }
                 # `$#` and `$$` are whole.
@@ -95,7 +95,7 @@ _NL_SCAN='
                 prev = c; continue
             }
             if (c == "`") {
-                if (k == "t") { endword(); sp--; cmd = 0 } else { w = w c; endword(); push("t"); cmd = 1 }
+                if (k == "t") { _endword(); sp--; cmd = 0 } else { w = w c; _endword(); push("t"); cmd = 1 }
                 prev = c; continue
             }
             if (k == "d") { if (c == "\"") sp--; prev = c; continue }
@@ -112,22 +112,22 @@ _NL_SCAN='
 
             # A command, at the top or in a capture.
             if (c == "#" && prev ~ /[ \t;&|()]/) { BARE = substr(s, 1, i - 1); break }
-            if (c == " " || c == "\t") { endword(); prev = c; continue }
+            if (c == " " || c == "\t") { _endword(); prev = c; continue }
             if (c == "<" && nx == "<") {
-                endword()
+                _endword()
                 if (substr(s, i + 2, 1) == "<") i += 2
                 else { i = heredoc(s, i + 2) }
                 prev = " "; continue
             }
-            if ((c == "<" || c == ">") && nx == "(") { endword(); push("p"); cmd = 1; i++; prev = "("; continue }
-            if (c == "<" || c == ">") { endword(); prev = c; continue }
-            if (c == ";" || c == "&" || c == "|") { endword(); cmd = 1; prev = c; continue }
+            if ((c == "<" || c == ">") && nx == "(") { _endword(); push("p"); cmd = 1; i++; prev = "("; continue }
+            if (c == "<" || c == ">") { _endword(); prev = c; continue }
+            if (c == ";" || c == "&" || c == "|") { _endword(); cmd = 1; prev = c; continue }
             if (c == "(") {
                 if (nx == "(" && w == "" && cmd) { push("a"); P[sp] = 2; i++; cmd = 0; prev = c; continue }
-                endword(); P[sp]++; cmd = 1; prev = c; continue
+                _endword(); P[sp]++; cmd = 1; prev = c; continue
             }
             if (c == ")") {
-                endword(); cmd = 1; prev = c
+                _endword(); cmd = 1; prev = c
                 if (P[sp] > 0) P[sp]--
                 # A pattern of a `case` closes nothing it did not open.
                 else if (C[sp] == 0 && k == "p") { sp--; cmd = 0; w = "$" }
@@ -140,7 +140,7 @@ _NL_SCAN='
             if (c == "!" && cmd && w == "" && nx ~ /[ \t]/) { prev = c; continue }
             w = w c; prev = c
         }
-        if (sp == 0 || K[sp] == "p" || K[sp] == "t") endword()
+        if (sp == 0 || K[sp] == "p" || K[sp] == "t") _endword()
         if (hn > 0) { hopen = 1; hi = 1 }
     }
 

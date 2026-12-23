@@ -105,6 +105,26 @@ _hb_broken_error() {
 #[test]
 it_takes_no_error_that_broke_off_for_a_whole_one() { _hb_each _hb_broken_error; }
 
+_hb_measured() {
+    [[ "$1" == wget ]] || return 0
+    local head='cut:HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 50\r\n'
+    srv_start "$PORT" "$DIR" "${head}Content-Encoding: identity\\r\\n\\r\\nshort" \
+        "${head}Content-Encoding: gzip\\r\\n\\r\\nshort" "404:the whole page"
+    printf 'old' > "$DIR/out"
+    assert_fails _hb_tries 0 http_get "$URL" --body-to "$DIR/out"
+    assert_eq "$(http_status)|$(cat "$DIR/out")" "|old" "one named as not packed"
+    assert_ok _hb_tries 0 http_get "$URL" --body-to "$DIR/out"
+    assert_eq "$(http_status)|$(cat "$DIR/out")" "404|short" "one packed that nobody asked to be"
+    assert_ok _hb_tries 0 http_get "$URL" --body-to "$DIR/out" --no-content-on-error
+    assert_eq "$(http_status)|$(cat "$DIR/out")" "404|" "one an option of the caller's asked no body of"
+}
+
+#[test]
+it_measures_an_error_wget_took_only_where_its_length_is_that_of_what_comes() {
+    deps_has wget || { skip "no wget on this machine"; return 0; }
+    _hb_each _hb_measured
+}
+
 #[test]
 it_makes_no_file_of_a_descriptor_that_is_none() {
     http_ready 2>/dev/null || { skip "neither curl nor wget is on this machine"; return 0; }

@@ -15,7 +15,9 @@
 #
 # What it ends with is taken for the answer curl gives: an answer that came is
 # one whatever its status, its body with it, and an answer that broke off, one
-# redirect too many and one that is no HTTP are none.
+# redirect too many and one that is no HTTP are none. An answer in chunks that broke
+# off inside one is the exception, a 200 as well: wget ends with 0 and says nothing,
+# what it wrote has no mark of it, and the part is taken for the whole.
 #
 # Its messages are read, so it is run to give them untranslated: `LANGUAGE=C` says
 # that and leaves the characters of the locale alone, which it spells a url by.
@@ -80,10 +82,12 @@ _http_wget_whole() {
     local line length="" coding="" got=0 f
     [[ "$2" == 8 && "$1" != HEAD && "$_HTTP_LAST_STATUS" == [45]* ]] || return 0
     while IFS= read -r line; do
+        line="${line//[[:space:]]/}"
         case "${line,,}" in
             transfer-encoding:*) return 0 ;;
+            content-encoding:identity) ;;
             content-encoding:*) coding=1 ;;
-            content-length:*) length="${line#*:}"; length="${length//[[:space:]]/}" ;;
+            content-length:*) length="${line#*:}" ;;
         esac
     done <<<"$_HTTP_LAST_HEADERS"
     [[ "$length" =~ ^[0-9]{1,18}$ ]] || return 0

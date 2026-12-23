@@ -26,9 +26,13 @@
 #                               `http_download` is for a file or a failure. The file
 #                               is written once the answer is whole, and `http_body`
 #                               is empty then. A 304 has no body and leaves it
-#                               empty. Of an error that broke off wget says nothing, and
-#                               it is known by its Content-Length: one sent in chunks, or
-#                               packed and not asked to be, is taken as it came
+#                               empty, and with wget so do a 401 and a 416, whose
+#                               bodies it does not read. What wget cannot tell is
+#                               taken as it came, here and in `http_download`: any
+#                               answer sent in chunks, a 200 as well, that broke off
+#                               inside one. Of an error that broke off it says nothing,
+#                               and that is known by its Content-Length, but for one
+#                               that is packed and was not asked to be
 #   --compressed                the answer may come compressed, and is given plain.
 #                               curl asks for all it knows, and with wget it is gzip.
 #                               Of one that has its whole length and is no whole

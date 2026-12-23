@@ -105,6 +105,8 @@ str_rtrim() {
 # first occurrence and keeping what is either side, which is two POSIX
 # expansions and no tool: `sed` would need the needle escaped as a regular
 # expression, and a caller's needle is a literal.
+# A shell that is not bash is the one that reads this file, and it has no other way.
+#[allow(large_strip)]
 str_replace() {
     _str="${1:-}"; _from="${2:-}"; _to="${3:-}"; _sr_out="${4:-}"
     if [ -n "$_sr_out" ]; then

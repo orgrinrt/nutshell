@@ -5,7 +5,8 @@
 # Part of nutshell - Everything you need, in a nutshell.
 # https://github.com/orgrinrt/nutshell
 #
-# This file provides perl-based implementation of fs_size and fs_mtime.
+# This file provides perl-based implementation of fs_size, fs_mtime, fs_mode
+# and fs_owner.
 # When sourced, it REPLACES the stubs in fs.sh with the real functions.
 #
 # This is a fallback for when stat is unavailable or has unknown variant.
@@ -34,6 +35,20 @@ _fs_mtime_perl_impl() {
     deps_run perl -e 'print((stat($ARGV[0]))[9])' -- "$path"
 }
 
+# Index 2 is the mode, the kind of file in its high bits, and 4 the owner. `stat`
+# in perl follows a link.
+_fs_mode_perl_impl() {
+    local path="${1:-}"
+    [ ! -e "$path" ] && return 1
+    deps_run perl -e 'printf("%o\n", (stat($ARGV[0]))[2] & 07777)' -- "$path"
+}
+
+_fs_owner_perl_impl() {
+    local path="${1:-}"
+    [ ! -e "$path" ] && return 1
+    deps_run perl -e 'print((stat($ARGV[0]))[4], "\n")' -- "$path"
+}
+
 # Sourced, always: the resolver is the only thing that opens this file, and it
 # sources it. The `if [[ "${BASH_SOURCE[0]}" != "${0}" ]]` this replaces asked
 # whether that was so, which is a question with one answer and a bad
@@ -47,4 +62,14 @@ _fs_size() {
 #[pub(super)]
 _fs_mtime() {
     _fs_mtime_perl_impl "$@"
+}
+
+#[pub(super)]
+_fs_mode() {
+    _fs_mode_perl_impl "$@"
+}
+
+#[pub(super)]
+_fs_owner() {
+    _fs_owner_perl_impl "$@"
 }

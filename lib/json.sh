@@ -263,6 +263,7 @@ _json_read() {
 # Usage: json_get '{"k.d":{"z":1}}' '"k.d".z' -> "1"
 # Returns: The value at the path, a number as the document wrote it; status 1
 # when there is none, or the document is not one JSON value
+#[large(1)]
 json_get() { _json_read get json_get "$@"; }
 
 #[pub]
@@ -271,6 +272,7 @@ json_get() { _json_read get json_get "$@"; }
 # Usage: json_keys '{"x":{"y":1}}' "x" -> prints "y"
 # Returns: Keys, one per line; status 1 where there is nothing at the path or it
 # holds a scalar, on every backend
+#[large(1)]
 json_keys() { _json_read keys json_keys "$@"; }
 
 #[pub]
@@ -278,6 +280,7 @@ json_keys() { _json_read keys json_keys "$@"; }
 # Usage: json_valid '{"foo":"bar"}' -> returns 0 (valid)
 # Usage: json_valid 'not json' -> returns 1 (invalid)
 # Returns: 0 if valid, 1 if invalid
+#[large(1)]
 json_valid() {
     local json="${1:-}"
     [ -z "$json" ] && return 1
@@ -295,6 +298,7 @@ json_valid() {
 # Usage: json_type 'true' -> "boolean"
 # Usage: json_type 'null' -> "null"
 # Returns: "object", "array", "string", "number", "boolean", or "null"
+#[large(1)]
 json_type() { _json_read type json_type "$@"; }
 
 #[pub]
@@ -305,6 +309,7 @@ json_type() { _json_read type json_type "$@"; }
 # Usage: json_length null -> "0"
 # Returns: The count of an array or object, the characters of a string, 0 for
 # null; status 1 for a number or a boolean, which have none
+#[large(1)]
 json_length() { _json_read length json_length "$@"; }
 
 #[pub]
@@ -312,6 +317,7 @@ json_length() { _json_read length json_length "$@"; }
 # Usage: json_has '{"a":{"b":1}}' "a.b" -> returns 0 (exists)
 # Usage: json_has '{"a":1}' "b" -> returns 1 (not found)
 # Returns: 0 if path exists and is neither null nor empty, 1 otherwise
+#[large(1)]
 json_has() {
     local json="${1:-}" path="${2:-}" result rc
     [ -z "$json" ] && return 1
@@ -329,6 +335,7 @@ json_has() {
 # Usage: json_get_or '{"a":1}' "b" "default" -> "default"
 # Usage: json_get_or '{"a":1}' "a" "default" -> "1"
 # Returns: Value at path or default
+#[large(1)]
 json_get_or() {
     local json="${1:-}"
     local path="${2:-}"
@@ -354,7 +361,10 @@ json_get_or() {
 _json_is_literal() {
     local n="$1"
     case "$n" in true | false | null | '['* | '{'*) return 0 ;; esac
-    n="${n#-}"
+    # Behind the compare, since a value may be as long as a file and a strip that
+    # does not match costs the square of its length: 2.6 s on 800 KB.
+    #[allow(large_strip)]
+    case "$n" in -*) n="${n#-}" ;; esac
     case "$n" in
         0 | 0.* | [1-9]*) ;;
         *) return 1 ;;
@@ -370,6 +380,7 @@ _json_is_literal() {
 # ` 7` and `"q"` are the characters they are written with.
 # Usage: json_set '{}' "new.key" "value" -> '{"new":{"key":"value"}}'
 # Returns: The modified JSON; status 2 with none of jq, python or perl
+#[large(1, 3)]
 json_set() {
     local json="${1:-}" value="${3:-}" kind
     _json_needs_tool json_set || return 2
@@ -389,6 +400,7 @@ json_set() {
 # Usage: json_delete '{"b":2}' "a.c" -> '{"b":2}'
 # Returns: JSON with key removed; status 1 where the path names nothing or the
 # document is not one JSON value, 2 with none of jq, python or perl
+#[large(1)]
 json_delete() {
     local json="${1:-}"
     _json_needs_tool json_delete || return 2
@@ -402,6 +414,7 @@ json_delete() {
 # Usage: json_merge '{"a":1}' '{"b":2}' -> '{"a":1,"b":2}'
 # Returns: Merged JSON object; status 1 where either is not an object, 2 with
 # none of jq, python or perl
+#[large(1, 2)]
 json_merge() {
     local json1="${1:-}" json2="${2:-}"
     [ -n "$json1" ] || json1='{}'
@@ -415,6 +428,7 @@ json_merge() {
 # Pretty print JSON with indentation
 # Usage: json_pretty '{"a":1,"b":2}' -> prints formatted JSON
 # Returns: Pretty-printed JSON; status 2 with none of jq, python or perl
+#[large(1)]
 json_pretty() {
     local json="${1:-}"
     _json_needs_tool json_pretty || return 2
@@ -426,6 +440,7 @@ json_pretty() {
 # Compact JSON (remove whitespace)
 # Usage: json_compact '{ "a": 1, "b": 2 }' -> '{"a":1,"b":2}'
 # Returns: Compact JSON on single line; status 2 with none of jq, python or perl
+#[large(1)]
 json_compact() {
     local json="${1:-}"
     _json_needs_tool json_compact || return 2
@@ -438,6 +453,7 @@ json_compact() {
 # Usage: json_write '{"a":1}' "/path/to/file.json"
 # Returns: 0 on success, 1 on failure, 2 with none of jq, python or perl. The
 # file is not touched where the text is not JSON or nothing here can write it
+#[large(1)]
 json_write() {
     local json="${1:-}"
     local file="${2:-}"

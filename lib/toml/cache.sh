@@ -126,9 +126,9 @@ _toml_cache_trusted() {
 # With `tool`, the tree of the JSON the picked tool gave for the text, which is
 # kept beside the floor's under the tool's name. The tool is picked before this
 # is asked, so a tool that is hidden or pinned elsewhere never answers from here.
-# Read whole from one open descriptor first, then that descriptor's file
-# checked, then what was read run: a tree swapped in after the check is never
-# the one that runs.
+# Opened once, that descriptor's file checked, then read from it and run: a file
+# swapped in after the check is never the one that runs, and one that is not to be
+# trusted is never read, whatever its size.
 #[pub(super)]
 _toml_cache_load() {
     local f="$1" _tc_src="$2" kind="${3-}" _tcb _tca _tcr _tcm g fd ok=1 fresh=0
@@ -143,14 +143,14 @@ _toml_cache_load() {
         [[ -f "$_tca" && ! -L "$_tca" && -r "$_tca" ]] || return 1
         local -a from=("${_TOML_CACHE_FLOOR}/bash.sh" "${_TOML_CACHE_FLOOR}/bash_lex.sh" \
             "${_TOML_CACHE_FLOOR}/bash_path.sh" "$_TOML_CACHE_SELF")
-        [[ -z "$kind" ]] || from+=("${_TOML_CACHE_FLOOR}/${_TOML_BACKEND}.sh" "${_TOML_CACHE_FLOOR}/strict.sh" "${_TOML_CACHE_FLOOR}/from_json.sh" \
+        [[ -z "$kind" ]] || from+=("${_TOML_CACHE_FLOOR}/${_TOML_BACKEND}.sh" "${_TOML_CACHE_FLOOR}/strict.sh" \
+            "${_TOML_CACHE_FLOOR}/awk_tables.sh" "${_TOML_CACHE_FLOOR}/from_json.sh" \
             "${_TOML_CACHE_FLOOR}/../../json/impl/bash_parse.sh" "${_TOML_CACHE_FLOOR}/../../toml.sh" "$_TOML_TOOL")
         for g in "${from[@]}"; do
             [[ "$_tca" -nt "$g" ]] || return 1
         done
         { exec {fd}< "$_tca"; } 2>/dev/null || return 1
-        IFS= read -r -d '' _tcm <&"$fd"
-        _toml_cache_trusted "$_tca" "$fd" "$_tcr" || ok=0
+        if _toml_cache_trusted "$_tca" "$fd" "$_tcr"; then IFS= read -r -d '' _tcm <&"$fd"; else ok=0; fi
         exec {fd}<&-
         [[ "$ok" == 1 ]] || return 1
         fresh=1
@@ -206,65 +206,52 @@ _toml_cache_store() {
 # not its mtime, taken only where the file and every directory to the cache root
 # are the reader's own and nobody else can write, and not taken where the files
 # that write it are newer, `lib/toml.sh` among them. The file is a line of the
-# floor's version, bash's and the byte lengths of the text and the JSON, a line of
-# the path of the taplo that wrote the JSON and one of the version it said, both
-# empty where none did, then the text, then the JSON. A kept JSON a taplo wrote is
-# taken only where the tool picked now is that one, saying that version and no
-# newer than the JSON: what the file names is compared and never run. Nor is one
-# taken where the JSON is not its length.
+# floor's version, bash's and the byte lengths of the text and the JSON, then the
+# text, then the JSON. What writes one writes the same text whatever tool there is,
+# so none is named. One whose JSON is not its length is not taken.
 #
 # The text and the JSON are read each from the one descriptor, the text by its
 # length, rather than read whole and cut apart: taking a 4 MB text and a 4 MB
 # JSON out of one 8 MB string copies megabytes four times over and cost more
 # than reading the file did.
 
-# _toml_jcache_stands <tool> <version> -> 0 where the tool picked now is the one
-# that wrote the JSON at `_tca`
-_toml_jcache_stands() {
-    [[ -z "${_TOML_FLOOR_ONLY:-}" ]] || return 1
-    [[ "$_TOML_BACKEND" == taplo && "$1" == "$_TOML_TOOL" && "$2" == "${_TOML_TOOL_SAYS-}" && "$_tca" -nt "$1" ]]
-}
-
-# Usage: _toml_jcache_load <file> <text> -> `_tj_json`, the JSON kept for that text; rc 1 where none is,
-# 2 where a tool wrote it and none is picked yet, which the caller does and asks again
+# Usage: _toml_jcache_load <file> <text> -> `_tj_json`, the JSON kept for that text; rc 1 where none is
 #[pub(super)]
 _toml_jcache_load() {
-    local f="$1" src="$2" _tcb _tca _tcr _tcm hdr kept json="" g fd tool="" says="" ok=1 LC_ALL=C
+    local f="$1" src="$2" _tcb _tca _tcr _tcm hdr kept json="" g fd ok=1 LC_ALL=C
     _toml_cache_at "$f" || return 1
     _tca="${_tca}.json"
     ! _toml_cache_recall "$_tca" "$src" || { _tj_json="$_tcm"; return 0; }
     [[ -f "$_tca" && ! -L "$_tca" && -r "$_tca" ]] || return 1
     for g in "${_TOML_CACHE_FLOOR}/bash.sh" "${_TOML_CACHE_FLOOR}/bash_lex.sh" \
-        "${_TOML_CACHE_FLOOR}/bash_path.sh" "${_TOML_CACHE_FLOOR}/taplo.sh" "${_TOML_CACHE_FLOOR}/strict.sh" \
+        "${_TOML_CACHE_FLOOR}/bash_path.sh" "${_TOML_CACHE_FLOOR}/awk_json.sh" "${_TOML_CACHE_FLOOR}/awk_tables.sh" \
         "${_TOML_CACHE_FLOOR}/../emit.sh" "${_TOML_CACHE_FLOOR}/../large.sh" \
         "${_TOML_CACHE_FLOOR}/../../toml.sh" "$_TOML_CACHE_SELF"; do
         [[ "$_tca" -nt "$g" ]] || return 1
     done
     _toml_cache_by
     { exec {fd}< "$_tca"; } 2>/dev/null || return 1
-    IFS= read -r hdr <&"$fd"
-    if [[ "$hdr" == "${_tcb}|${#src}|"* ]]; then
-        IFS= read -r tool <&"$fd"
-        IFS= read -r says <&"$fd"
-        if [[ -n "$tool" && -z "$_TOML_BACKEND" && -z "${_TOML_FLOOR_ONLY:-}" ]]; then exec {fd}<&-; return 2; fi
+    # Checked before a byte is read, as above, and the line read no further than
+    # one of these goes.
+    if ! _toml_cache_trusted "$_tca" "$fd" "$_tcr"; then
+        ok=0
+    elif IFS= read -r -n "$(( ${#_tcb} + 64 ))" hdr <&"$fd"; [[ "$hdr" == "${_tcb}|${#src}|"* ]]; then
         IFS= read -r -N "${#src}" kept <&"$fd"
         IFS= read -r -d '' json <&"$fd"
     else
         ok=0
     fi
-    _toml_cache_trusted "$_tca" "$fd" "$_tcr" || ok=0
     exec {fd}<&-
     (( ok )) || return 1
     [[ "$kept" == "$src" && "$hdr" == "${_tcb}|${#src}|${#json}" ]] || return 1
-    [[ -z "$tool" ]] || _toml_jcache_stands "$tool" "$says" || return 1
     _toml_cache_remember "$_tca" "$src" "$json"
     _tj_json="$json"
 }
 
-# Usage: _toml_jcache_store <file> <text> <json> [<taplo path>] -> 0 always; the cache is never needed for an answer
+# Usage: _toml_jcache_store <file> <text> <json> -> 0 always; the cache is never needed for an answer
 #[pub(super)]
 _toml_jcache_store() {
-    local f="$1" src="$2" json="$3" by="${4-}" _tcb _tca tmp LC_ALL=C
+    local f="$1" src="$2" json="$3" _tcb _tca tmp LC_ALL=C
     _toml_cache_at "$f" || return 0
     _tca="${_tca}.json"
     _toml_cache_by
@@ -272,7 +259,7 @@ _toml_jcache_store() {
     (
         umask 077
         [[ -d "${_tca%/*}" ]] || mkdir -p "${_tca%/*}" || exit 0
-        printf '%s|%d|%d\n%s\n%s\n%s%s' "$_tcb" "${#src}" "${#json}" "$by" "${by:+${_TOML_TOOL_SAYS-}}" "$src" "$json" > "$tmp" || { rm -f "$tmp"; exit 0; }
+        printf '%s|%d|%d\n%s%s' "$_tcb" "${#src}" "${#json}" "$src" "$json" > "$tmp" || { rm -f "$tmp"; exit 0; }
         mv -f "$tmp" "$_tca" || rm -f "$tmp"
     ) 2>/dev/null
     return 0

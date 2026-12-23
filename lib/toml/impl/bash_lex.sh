@@ -24,6 +24,11 @@ _TOML_RE_BSTR='^(([^"\\]|\\.)*)"'
 _TOML_RE_LSTR="^'([^']*)'"
 _TOML_RE_TOKEN='^[A-Za-z0-9_.:+-]+'
 _TOML_RE_DTSP='^ [0-9]{2}:'
+# A scalar on one line with a comma after it, and a key of bare words with one.
+_TOML_RE_ITEM="^[[:blank:]]*(\"([^\"\\\\]|\\\\.)*\"|'[^']*'|[A-Za-z0-9_.:+-]+)[[:blank:]]*,"
+_TOML_RE_PAIR="^[[:blank:]]*[A-Za-z0-9_.-]+[[:blank:]]*=${_TOML_RE_ITEM#^}"
+# How much of a long line is read from at a time.
+_TOML_WINDOW=1024
 _TOML_RE_FOLD=$'^[ \t]*\n'
 _TOML_RE_DEC='^[+-]?(0|[1-9](_?[0-9])*)$'
 _TOML_RE_HEX='^0x[0-9A-Fa-f](_?[0-9A-Fa-f])*$'
@@ -50,6 +55,30 @@ _tp_err() {
 # Usage: _tp_skip_ws -> moves the cursor past the blanks on its line
 #[pub(lib)]
 _tp_skip_ws() { _tp_s="${_tp_s#"${_tp_s%%[![:blank:]]*}"}"; }
+
+# The items at the cursor that a regex matches whole, each with the comma after it
+# and each read by a command, taken from the front of a long line a window at a
+# time. Every token taken off a line copies what is left of it, so an array of 2000
+# strings on one took 1.5 s, and takes 0.4 in windows. What is not
+# matched whole, for its kind or for where the window ends, is the caller's to read.
+# Usage: _tp_plain <regex> <command...> -> returns 2 where an item is no TOML
+#[pub(super)]
+_tp_plain() {
+    local re="$1" line used
+    shift
+    while (( ${#_tp_s} > 2 * _TOML_WINDOW )); do
+        line="$_tp_s" used=0
+        _tp_s="${line:0:_TOML_WINDOW}"
+        while [[ "$_tp_s" =~ $re ]]; do
+            _tp_skip_ws
+            "$@" || return 2
+            _tp_skip_ws
+            _tp_s="${_tp_s:1}" used=1
+        done
+        _tp_s="${line:_TOML_WINDOW-${#_tp_s}}"
+        (( used )) || return 0
+    done
+}
 
 #[pub(super)]
 _tp_next_line() {

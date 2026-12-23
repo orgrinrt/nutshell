@@ -149,8 +149,8 @@ _toml_open() {
 # whose module rebinds this name, and calls it. `_toml_reset` puts the stub
 # back. Where only the floor serves, it is rebound to rc 3, no JSON. In this
 # shell, never a subshell, or the pick is lost with it and made again on every
-# call. With `--choose` as its only argument it picks and runs nothing, for the
-# large-file path, which needs to know the backend before it has anything to ask.
+# call. With `--choose` as its only argument it picks and runs nothing, for a caller
+# that has to know the backend before it has anything to ask.
 _toml_tool_pick() {
     nut_lazy_guard _toml_tool_json || return 1
     local _NUT_LAZY__toml_tool_json=1
@@ -183,15 +183,6 @@ _toml_tool_pick() {
 }
 
 _toml_tool_json() { _toml_tool_pick "$@"; }
-
-# _toml_taplo_compact <text> -> `_tt_json`, the text as taplo's compact JSON
-# The backend is picked first if it has not been. rc 1 where taplo is not the
-# backend, or refuses the text. For the large-file path of `toml_to_json`, which
-# takes the JSON as it is and builds no tree of it.
-_toml_taplo_compact() {
-    [[ -n "$_TOML_BACKEND" ]] || _toml_tool_pick --choose
-    [[ "$_TOML_BACKEND" == taplo ]] && _toml_tool_compact "$1"
-}
 
 # _toml_follow -> the pick dropped where `deps` reads another manifest than the
 # one it was made under, whose pins are other tools. Asked before a pick is used,

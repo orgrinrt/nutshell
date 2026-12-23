@@ -69,11 +69,11 @@ it_writes_the_files_json_where_the_tool_answered_an_empty_table() {
     _rd_run '{}' "$_RD_DEP" 'use toml::json; toml_to_json "$1"'
     assert_contains "$_RD_OUT" '"lib":{"git":"file:///x","ref":"main"}'
     assert_contains "$_RD_ERR" "nothing"
-    # Past the size from which a tool's JSON is taken as it is.
+    # Past the size from which no reader of TOML but bash is asked.
     local long; printf -v long '%5000s' ''
     _rd_run '{}' "${_RD_DEP}long = \"${long// /x}\"\n" 'use toml::json; toml_to_json "$1"'
     assert_contains "$_RD_OUT" '"lib":{"git":"file:///x"'
-    assert_contains "$_RD_ERR" "taplo at @/taplo"
+    assert_eq "$_RD_ERR" ""
 }
 
 #[test]

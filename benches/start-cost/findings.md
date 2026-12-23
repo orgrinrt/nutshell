@@ -215,3 +215,44 @@ after, on a machine that was running other work.
 
 **holds for:** this host only, bash 5.2.21, taplo 0.10, tools as this container
 has them.
+
+## A manifest that pins no engine, 23 December 2026, runs `results/20261223131044` and `results/20261223131114`
+
+Same host and bash, load about 1 on 4 cores, 10 starts per arm, best of 7, the runs
+one after the other: the trunk at c192a02 and this tree.
+
+| per start | before ms | after ms |
+|---|---|---|
+| bash, nothing loaded | 3.8 | 3.6 |
+| bash sourcing init | 6.2 | 6.2 |
+| init, use deps | 12.0 | 13.2 |
+| script, no use, no manifest | 11.2 | 11.3 |
+| script, no use, 300-line manifest | 37.0 | 11.1 |
+| script, no use, 300-line manifest, cold | 136.3 | 10.7 |
+| script, use toml, 300-line manifest | 33.4 | 21.5 |
+| script, use json, no manifest | 19.3 | 18.5 |
+| script, use json, one json_get of 2 KB stdin | 21.8 | 24.9 |
+| script, no use, first deps_has jq | 18.4 | 20.4 |
+
+What moved it: the text of the manifest is asked for the key of a pin, or an escape
+that could spell one, before `toml` is loaded to read it. Nearly every manifest has
+neither, and what a script beside one paid over a bare one, 26 ms and 125 with
+nothing kept, is gone.
+
+The json and deps arms are 2 to 3 ms apart and nothing on their way changed; two
+runs of one tree differ by as much. The first `deps_has jq` misses its target of 14
+in both.
+
+A script is read for what it defines as far as its first 32 KB and no further. One of
+529 KB with 20000 functions in it starts in 0.15 to 0.21 s and took 1.95 to 2.07,
+where bash alone reads it in 0.07 (ad hoc, three starts each, no arm).
+
+Not taken: the ownership check of a kept tree stays with `find`. `stat` answers the
+same question in the same 1.6 ms, and asking it through `fs_mode` would load `deps`
+and `fs`, some 8 ms, into every start that reads a manifest.
+
+What is left of a bare start is bash itself, 3.6 ms, `init`, 2.6, and `bin/nutshell`,
+5, of which the stubs of the prelude are about 1.
+
+**holds for:** this host only, bash 5.2.21, `XDG_CACHE_HOME` writable, tools as this
+container has them.

@@ -76,9 +76,9 @@ Core: may use the two above
                 toml/write.sh edits in place, rows of an array of tables
                 included, a link's target and not the link (uses string,
                 fs), toml/json.sh converts to JSON with toml/emit.sh,
-                and a file of 4 KB or more by toml/large.sh: the JSON kept
-                for its text, or taplo's own JSON where taplo is the
-                reader, else the bash reader. toml/find.sh names
+                and a file of 1 KB or more by toml/large.sh: the JSON kept
+                for its text, or the one awk writes as it reads, else the
+                bash reader's. toml/find.sh names
                 the files of many where a key holds a value, toml/rows.sh
                 finds the row of an array of tables whose key holds one,
                 reads a field of it and sets one, parsing that row and not
@@ -131,7 +131,7 @@ deps.sh finds tools using this order:
    read through the toml module, in any spelling TOML allows. A pin to
    something that is not an executable file is refused, said once on stderr,
    and never falls through to PATH. A manifest that is not TOML pins nothing,
-   and that is said once a shell.
+   and that is said once a shell where its text could hold a pin.
 2. Else walk `PATH` element by element, an empty element being the working
    directory, and take the first `<dir>/<tool>` that is an executable regular
    file. No `which` and no `command -v`: the walk is in the shell, with no fork
@@ -358,14 +358,16 @@ the real function, and then calls the function again by name. Where the `use`
 loaded the module but the name is still the stub, `_nut_prelude` stops with
 `[ERROR] log_info: use log loaded but did not define it` rather than calling
 itself until the stack gives out. A script that calls none of them loads
-nothing; the stubs cost about 2ms a start, measured in `benches/start-cost`.
+nothing; the stubs cost about 1ms a start, measured in `benches/start-cost`.
 
 Before the script runs, the interpreter reads its text once, cut at each `(`
 and at each `function `, for two things the rules below use: the functions of
 the table it defines (`name()`, `name ()`, `function name`), and those a `$(` of
-it calls, as the first word of any command there. That is about 1ms for a 3KB
-script and 4ms for a 17KB one. Text in a file the script sources is not
-read, only that there is one.
+it calls, as the first word of any command there. The time that takes grows with
+the script, measured in `benches/start-cost`. Text in a file the script sources is
+not read, only that there is one. Nor is it read past its first 32KB: what
+comes after may define any function of the table, and is treated as text that is
+sourced is.
 
 Three rules keep a script working as it did when both modules loaded first:
 

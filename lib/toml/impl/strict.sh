@@ -29,57 +29,10 @@
 [ -n "${_NUTSHELL_TOML_IMPL_STRICT_SH:-}" ] && return 0
 _NUTSHELL_TOML_IMPL_STRICT_SH=1
 
-use deps
+use deps super::toml::impl::awk_tables
 
-# `kind` holds what made each path: `table` its own header, `above` the header of
-# one under it, `dotted` a dotted key, `rows` an array of tables, `value` a key. A
-# path through an array of tables carries the number of its last element, so a
-# table under one element is another than its namesake under the next.
 _TOML_STRICT_AWK='
-function bad() { refused = 1; exit 1 }
-function trimmed(t) { sub(/^[ \t]+/, "", t); return t }
-
-# `s` is what is next of the line, a piece of it at a time: cutting a token off the
-# whole of a long line copies the line for each. A token that does not fit has the
-# piece made longer.
-function more(n) {
-    if (pos > length(line)) return 0
-    s = s substr(line, pos, n); pos += n
-    return 1
-}
-
-# A quoted key without its escapes, so two spellings of a key are one. One with a
-# character by its number is not read here.
-function plainly(key,   out, i, c) {
-    if (key ~ /\\[uU]/) bad()
-    out = ""
-    while (i = index(key, "\\")) {
-        c = substr(key, i + 1, 1)
-        out = out substr(key, 1, i - 1) (c == "\"" || c == "\\" ? c : "\\" c)
-        key = substr(key, i + 2)
-    }
-    return out key
-}
-
-# The key path `s` begins with, taken off it into `part`, and how many it has.
-function keys(   seg, n) {
-    n = 0
-    while (1) {
-        if (length(s) < 256) more(1024)
-        s = trimmed(s)
-        if (match(s, /^[A-Za-z0-9_-]+/)) seg = substr(s, 1, RLENGTH)
-        else if (match(s, /^\047[^\047]*\047/)) seg = substr(s, 2, RLENGTH - 2)
-        else if (match(s, /^"([^"\\]|\\.)*"/)) seg = substr(s, 2, RLENGTH - 2)
-        else if (s ~ /^["\047]/ && more(length(s))) continue
-        else bad()
-        quoted = (substr(s, 1, 1) == "\"")
-        s = substr(s, RLENGTH + 1)
-        part[++n] = (quoted ? plainly(seg) : seg)
-        s = trimmed(s)
-        if (substr(s, 1, 1) != ".") return n
-        s = substr(s, 2)
-    }
-}
+function made(p, above, i, what) {}
 
 # The rest of a value on this line, taken off `s`, and whether it goes on after it.
 # `quote` is the string over several lines it is in, `depth` how many brackets are
@@ -124,25 +77,6 @@ function closed(   q) {
     if (substr(s, 1, 1) == q) s = substr(s, 2)
 }
 
-function header(rows,   i, p) {
-    p = ""
-    for (i = 1; i < parts; i++) {
-        p = p "\037" part[i]
-        if (!(p in kind)) kind[p] = "above"
-        else if (kind[p] == "value") bad()
-        else if (kind[p] == "rows") p = p "\036" count[p]
-    }
-    p = p "\037" part[parts]
-    if (rows) {
-        if ((p in kind) && kind[p] != "rows") bad()
-        kind[p] = "rows"
-        at = p "\036" (++count[p])
-        return
-    }
-    if ((p in kind) && kind[p] != "above") bad()
-    kind[p] = "table"; at = p
-}
-
 # The next key of the inline table that is open, which is a table of its own.
 function inline() {
     s = trimmed(s)
@@ -150,18 +84,6 @@ function inline() {
     parts = keys()
     if (substr(s, 1, 1) != "=") bad()
     pair(scope[depth])
-}
-
-# What the key path just read makes, in the table `p`.
-function pair(p,   i) {
-    for (i = 1; i < parts; i++) {
-        p = p "\037" part[i]
-        if ((p in kind) && kind[p] != "dotted") bad()
-        kind[p] = "dotted"
-    }
-    p = p "\037" part[parts]
-    if (p in kind) bad()
-    kind[p] = "value"
 }
 
 BEGIN {
@@ -212,5 +134,5 @@ END { if (plain && !keyed) refused = 1; exit refused }
 _toml_strict() {
     local plain=0
     [[ "$1" != yq ]] || plain=1
-    printf '%s\n' "$2" | LC_ALL=C deps_run awk -v plain="$plain" "$_TOML_STRICT_AWK" >/dev/null 2>&1
+    printf '%s\n' "$2" | LC_ALL=C deps_run awk -v plain="$plain" "$_TOML_AWK_TABLES$_TOML_STRICT_AWK" >/dev/null 2>&1
 }

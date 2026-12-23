@@ -126,12 +126,12 @@ it_names_the_toml_reader_of_the_unit_it_moved_to() {
 }
 
 #[test]
-it_reads_a_large_toml_file_with_the_reader_of_the_unit_it_moved_to() {
+it_reads_a_large_toml_file_with_the_awk_of_the_unit_it_moved_to() {
     _dm_begin
     # A stand-in that writes down that it was asked, and refuses, so the floor reads.
-    printf '#!/bin/sh\ncase "$1" in --version) echo "taplo x";; *) echo asked >> "%s/asked"; exit 1;; esac\n' "$_DMT" > "$_DMT/bin/taplo"
-    chmod +x "$_DMT/bin/taplo"
-    _dm_unit pinned taplo "$_DMT/bin/taplo"
+    printf '#!/bin/sh\necho asked >> "%s/asked"\nexit 1\n' "$_DMT" > "$_DMT/bin/awk"
+    chmod +x "$_DMT/bin/awk"
+    _dm_unit pinned awk "$_DMT/bin/awk"
     local i; for i in {1..400}; do printf 'key_%s = "value %s"\n' "$i" "$i"; done > "$_DMT/big.toml"
     cp "$_DMT/big.toml" "$_DMT/big2.toml"; printf 'more = 1\n' >> "$_DMT/big2.toml"
     assert_eq "$(_dm_run "toml toml::json" 'cd "$1/plain"; toml_to_json "$1/big.toml" >/dev/null; cd "$1/pinned"; toml_to_json "$1/big2.toml" >/dev/null 2>&1; sort -u "$1/asked"')" "asked"

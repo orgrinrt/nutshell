@@ -13,8 +13,7 @@
 #
 # An edit puts back the file it read with one row changed, so the file is looked at
 # again before it is replaced. Where another wrote to it since, nothing is written
-# and the edit is made anew from what they left: each time round is a write of
-# somebody's that is kept.
+# and the edit is made anew from what they left, up to fifty times.
 #
 # `grep` names the lines the walk has to see, the headers, the lines of the key
 # and any that is not a plain value on one line, an eighth of a large file;
@@ -277,6 +276,18 @@ toml_row_get() {
     printf '%s\n' "$_tx_out"
 }
 
+# _trw_until_kept <function> [args...] -> the edit it makes to `file`, made again for
+# as long as it answers 3, that another wrote there meanwhile; rc 1 where they never stop
+_trw_until_kept() {
+    local rc left=50
+    while (( left-- )); do
+        rc=0; "$@" || rc=$?
+        (( rc == 3 )) || return "$rc"
+    done
+    printf 'toml: %s: not written, it changed at each of 50 tries\n' "$file" >&2
+    return 1
+}
+
 #[pub]
 # Append a row to an array of tables with its fields, in one write, and print its
 # path.
@@ -299,13 +310,12 @@ toml_row_get() {
 # written as `toml_append_table` writes, which does not look again.
 # Usage: toml_row_append "tasks.toml" task id T-5 status open -> prints task.17; returns 2 for a path one header cannot add to or fields that make no table
 toml_row_append() {
-    local file="${1:-}" array="${2:-}" key="${2:-}" verb="append a row to" rc=3 IFS=$' \t\n'
+    local file="${1:-}" array="${2:-}" key="${2:-}" verb="append a row to" IFS=$' \t\n'
     local _twf_out=()
     [[ -n "$file" && -n "$array" ]] || return 1
     shift 2
     _tw_fields "$@" || return 2
-    while (( rc == 3 )); do rc=0; _trw_put_row || rc=$?; done
-    return "$rc"
+    _trw_until_kept _trw_put_row
 }
 
 # _trw_put_row -> one time through `toml_row_append`, its `file`, `array` and
@@ -349,10 +359,9 @@ _trw_put_row() {
 # `toml_row_append`, and the row is looked for again in what they left.
 # Usage: toml_row_set "tasks.toml" task id T-4 status done -> returns 1 when no row matches, 2 when two do or one line cannot change it
 toml_row_set() {
-    local file="${1:-}" rc=3 IFS=$' \t\n'
+    local file="${1:-}" IFS=$' \t\n'
     [[ -n "$file" && -n "${2:-}" && -n "${3:-}" && -n "${5:-}" ]] || return 1
-    while (( rc == 3 )); do rc=0; _trw_put_field "$@" || rc=$?; done
-    return "$rc"
+    _trw_until_kept _trw_put_field "$@"
 }
 
 # _trw_put_field <file> <array> <key> <value> <field> <new value> -> one time through

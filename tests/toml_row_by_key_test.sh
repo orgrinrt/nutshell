@@ -563,6 +563,23 @@ CASES
 }
 
 #[test]
+it_gives_up_on_a_file_that_never_stops_changing_and_leaves_it() {
+    local d call; d="$(mktemp -d)"
+    for call in 'toml_row_append f.toml t id 2' 'toml_row_set f.toml t id 1 n 5'; do
+        printf '[[t]]\nid = 1\n' > "$d/f.toml"
+        (
+            CDPATH= cd -- "$d" || exit 1
+            eval "$(declare -f _trw_scan | sed '1s/.*/_rk_own()/')"
+            _trw_scan() { _rk_own "$@" || return $?; printf '# more\n' >> f.toml; }
+            $call > said 2>&1
+            assert_eq "$? $(cat said)" "1 toml: f.toml: not written, it changed at each of 50 tries" "$call"
+        ) || return 1
+        assert_eq "$(grep -vc '^# more' "$d/f.toml") $(grep -c '^# more' "$d/f.toml") $(ls "$d" | tr '\n' ' ')" "2 50 f.toml said " "$call"
+    done
+    rm -rf "$d"
+}
+
+#[test]
 it_keeps_the_rows_of_calls_made_at_once() {
     local d i; d="$(mktemp -d)"
     { for i in {1..300}; do printf '[[t]]\nid = "r%s"\nnote = "some words"\n\n' "$i"; done; } > "$d/f.toml"

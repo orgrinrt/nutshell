@@ -138,3 +138,39 @@ take the tree route.
 `toml` as of this commit, files of this shape. A file holding a float, a
 date-time, an integer past 64 bits, a `null` or a key with a separator in it is
 the floor's whatever its size, so the taplo arms do not describe it.
+
+## Written by awk, 23 December 2026, runs `results/20261223122855` to `results/20261223123040`
+
+A large file no longer goes to a reader of TOML and back: `awk_json.sh` writes the
+JSON as it reads the text. The runs before are of the commit before, on the same
+machine in the same hour (`taplo, cold` and `floor, cold` of the arms as they
+were); the machine was running tests of its own through both, at a load of 3 to 7
+on 4 cores, so the ratios are worth more than the milliseconds.
+
+| per start, cold | before, taplo here | before, no tool | after |
+|---|---|---|---|
+| 1 KB | 108 | 52 | 54 |
+| 2 KB | 107 | 68 | 58 |
+| 4 KB | 120 | 71 | 62 |
+| 1 MB | 504 | 3590 | 271 to 369 |
+| 4 MB | 1581, November | 10933, November | 982 |
+| one line of 900 KB | over 28 s | not run | 498 to 607 |
+
+What moved it:
+
+- taplo's time on one line grows with the square of its length, 0.2 s at 42 KB and
+  0.9 s at 86, by itself. awk's grows with it.
+- A file with a float, a date or a wide integer in it was the floor's whatever its
+  size, since taplo respells them. awk writes them as they stand, so such a file
+  costs what any other does.
+- With taplo or yq there, a file of 1 to 4 KB paid for finding the tool, asking its
+  version and reading its JSON into a tree. The path of a large file begins at 1 KB
+  now and not at 4.
+
+The 4 MB targets are missed, 982 ms cold against 500 and 523 warm against 500, and
+the floor's 2 s by far, as it was. On its own awk takes 0.5 s of the cold run; the
+rest is bash holding a text of 4 MB, read, compared with the kept one and printed,
+which is what a warm start costs as well.
+
+**holds for:** this host only, bash 5.2.21, mawk 1.3.4, taplo 0.10.0, files of these
+shapes, a machine under load. gawk, busybox awk and the awk of macOS are not shown.

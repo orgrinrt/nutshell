@@ -6,40 +6,39 @@
 # `[[action]]` tables of string keys and long strings. Converting that to JSON
 # cost about 1.2 s per MB, which kept a port of the tracker from python blocked.
 # So this bench prices the conversion on the tracker's shape at two sizes, 1 MB
-# and 4 MB, through each reader `toml` can pick, each in a fresh process under
-# `env -i` because the cost is paid once per process.
+# and 4 MB, and on one inline table of 900 KB on one line, by each way a file can
+# take, each in a fresh process under `env -i` because the cost is paid once per
+# process.
 #
 # **Cold and warm are different questions.** Cold is a process that has never
-# seen the file's text: the reader parses it. Warm is a process that finds what
+# seen the file's text: something reads it. Warm is a process that finds what
 # an earlier process kept for the same text, `lib/toml/cache.sh`. The tracker
 # runs warm nearly always and cold once per edit, so both are arms; each cold
 # start gets a cache directory of its own that does not exist yet.
 #
-# The readers are picked by hiding the others from `deps` through
-# `NUT_DEPS_HIDE`, the way the hide list is meant to be used, so the arm is the
-# pick `toml` itself makes. An arm whose tool is absent is left out of the
-# agreement and the timing, and the table says so.
+# The ways are picked by hiding tools from `deps` through `NUT_DEPS_HIDE`, the way
+# the hide list is meant to be used, so the arm is the pick `toml` itself makes:
+# the floor with no tool at all, awk with no reader of TOML, and what the machine
+# has. An arm whose tool is absent is left out of the agreement and the timing, and
+# the table says so.
 #
 # The file is generated here, deterministically, in the tracker's shape: an
 # `[[action]]` table of six or seven string keys, a note of about 700 bytes
 # written as one basic string with `\n` and `\"` escapes, and every seventh
-# entry a `"""` string over several lines. No float and no date-time, since the
-# tracker holds none and a backend hands either to the floor anyway.
+# entry a `"""` string over several lines.
 #
 # The targets were stated before the work on the conversion: 4 MB under 2 s on
-# the floor alone, and under 0.5 s where taplo is present, on an idle machine.
-#
-# mikefarah yq is held to the 1 MB case: it reads 1 MB in about 17 s through
-# the tree and 4 MB would take minutes per start, which is itself the result.
+# the floor alone, and under 0.5 s where a tool is present, on an idle machine.
 #
 # Usage:
-#   ./bench toml-json [repeats] [sizes in KB, "4 1000 4000" by default]
+#   ./bench toml-json [repeats] [sizes in KB, "4 1000 4000 line" by default, `line`
+#   the one line]
 # =============================================================================
 
 use bench deps
 
 BENCH_REPEATS="${1:-${BENCH_REPEATS:-3}}"
-SIZES="${2:-4 1000 4000}"
+SIZES="${2:-4 1000 4000 line}"
 ROOT="$(CDPATH= cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 
 _TJ_TMP="$(mktemp -d "${TMPDIR:-/tmp}/nut-tomljson.XXXXXX")"
@@ -56,21 +55,16 @@ _tj_child() {
         bash -c '. "$1/init" || exit 1; use toml::json; toml_to_json "$2" | cksum' _ "$ROOT" "$3"
 }
 _tj_cold() { _tj_child "$1" "$_TJ_TMP/cold/${SRANDOM:-$RANDOM}.${RANDOM}" "$2"; }
-_tj_warm() { _tj_child "$1" "$_TJ_TMP/warm" "$2"; }
 
 _TJ_FILE=""
-arm_floor_cold()  { _tj_cold "taplo yq" "$_TJ_FILE"; }
-arm_floor_warm()  { _tj_warm "taplo yq" "$_TJ_FILE"; }
-arm_taplo_cold()  { _tj_cold "yq" "$_TJ_FILE"; }
-arm_taplo_warm()  { _tj_warm "yq" "$_TJ_FILE"; }
-arm_yq_cold()     { _tj_cold "taplo" "$_TJ_FILE"; }
-arm_yq_warm()     { _tj_warm "taplo" "$_TJ_FILE"; }
+arm_floor_cold()  { _tj_cold "taplo yq awk" "$_TJ_FILE"; }
+arm_awk_cold()    { _tj_cold "taplo yq" "$_TJ_FILE"; }
+arm_found_cold()  { _tj_cold "" "$_TJ_FILE"; }
+arm_warm()        { _tj_child "" "$_TJ_TMP/warm" "$_TJ_FILE"; }
 _answer_of() { "$1"; }
 
-use deps
-_TJ_HAS_TAPLO=0 _TJ_HAS_YQ=0
-{ deps_has taplo >/dev/null && [[ "$(deps_variant taplo)" == taplo ]]; } && _TJ_HAS_TAPLO=1
-{ deps_has yq >/dev/null && [[ "$(deps_variant yq)" == mikefarah ]]; } && _TJ_HAS_YQ=1
+_TJ_HAS_AWK=0
+deps_has awk >/dev/null && _TJ_HAS_AWK=1
 
 # _tj_declare <arm> <label> <present> <why absent>
 _tj_declare() {
@@ -82,28 +76,24 @@ _tj_declare() {
     fi
 }
 
+# _tj_case <label> <file> <KB> <1 for the size the targets are for> <1 to run the floor>
 _tj_case() {
-    local label="$1" file="$2" kb="$3" top="$4" has_yq="$5" rc=0
+    local label="$1" file="$2" kb="$3" top="$4" floor="$5" rc=0
     _TJ_FILE="$file"
     rm -rf "$_TJ_TMP/warm"
     # Kept by one start before any is timed: what a warm start finds.
-    arm_floor_warm >/dev/null
-    (( _TJ_HAS_TAPLO )) && arm_taplo_warm >/dev/null
-    (( has_yq ))        && arm_yq_warm >/dev/null
-    bench_case "toml_to_json over ${label} of tracker-shaped TOML, ${BENCH_REPEATS} starts per arm"
+    arm_warm >/dev/null
+    bench_case "toml_to_json over ${label}, ${BENCH_REPEATS} starts per arm"
     bench_size "$kb"
     bench_verify _answer_of
-    bench_arm "floor, cold"                      arm_floor_cold
-    bench_arm "floor, warm"                      arm_floor_warm
-    _tj_declare arm_taplo_cold "taplo, cold"     "$_TJ_HAS_TAPLO" "no taplo"
-    _tj_declare arm_taplo_warm "taplo, warm"     "$_TJ_HAS_TAPLO" "no taplo"
-    _tj_declare arm_yq_cold    "mikefarah yq, cold" "$has_yq" "not run past 1 MB, or no mikefarah yq"
-    _tj_declare arm_yq_warm    "mikefarah yq, warm" "$has_yq" "not run past 1 MB, or no mikefarah yq"
+    bench_arm "the tools here, cold"       arm_found_cold
+    bench_arm "the tools here, warm"       arm_warm
+    _tj_declare arm_awk_cold   "awk, cold"   "$_TJ_HAS_AWK" "no awk"
+    _tj_declare arm_floor_cold "floor, cold" "$floor" "not run: a line costs the floor its square"
     if (( top )); then
+        (( _TJ_HAS_AWK )) && bench_target arm_found_cold 500
+        bench_target arm_warm 500
         bench_target arm_floor_cold 2000
-        bench_target arm_floor_warm 2000
-        (( _TJ_HAS_TAPLO )) && bench_target arm_taplo_cold 500
-        (( _TJ_HAS_TAPLO )) && bench_target arm_taplo_warm 500
     fi
     bench_run || rc=$?
     bench_reset
@@ -115,11 +105,15 @@ _tj_case() {
 _tj_rc=0
 for _tj_kb in $SIZES; do
     _tj_file="$_TJ_TMP/${_tj_kb}kb.toml"
+    if [[ "$_tj_kb" == line ]]; then
+        { printf 'a = {'; printf 'k%s = "value", ' {1..58000}; printf 'z = 1}\n'; } > "$_tj_file"
+        _tj_case "900 KB, one inline table on one line" "$_tj_file" 900 0 0 || _tj_rc=1
+        continue
+    fi
     bench_tracker_toml "$(( _tj_kb * 1000 ))" "$_tj_file"
-    _tj_top=0 _tj_yq=$_TJ_HAS_YQ _tj_label="${_tj_kb} KB"
+    _tj_top=0 _tj_label="${_tj_kb} KB"
     (( _tj_kb >= 4000 )) && _tj_top=1
-    (( _tj_kb > 1000 )) && _tj_yq=0
     (( _tj_kb >= 1000 )) && _tj_label="$(( _tj_kb / 1000 )) MB"
-    _tj_case "$_tj_label" "$_tj_file" "$_tj_kb" "$_tj_top" "$_tj_yq" || _tj_rc=1
+    _tj_case "$_tj_label of tracker-shaped TOML" "$_tj_file" "$_tj_kb" "$_tj_top" 1 || _tj_rc=1
 done
 exit "$_tj_rc"

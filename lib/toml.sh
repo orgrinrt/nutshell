@@ -184,15 +184,6 @@ _toml_tool_pick() {
 
 _toml_tool_json() { _toml_tool_pick "$@"; }
 
-# _toml_taplo_compact <text> -> `_tt_json`, the text as taplo's compact JSON
-# The backend is picked first if it has not been. rc 1 where taplo is not the
-# backend, or refuses the text. For the large-file path of `toml_to_json`, which
-# takes the JSON as it is and builds no tree of it.
-_toml_taplo_compact() {
-    [[ -n "$_TOML_BACKEND" ]] || _toml_tool_pick --choose
-    [[ "$_TOML_BACKEND" == taplo ]] && _toml_tool_compact "$1"
-}
-
 # _toml_follow -> the pick dropped where `deps` reads another manifest than the
 # one it was made under, whose pins are other tools. Asked before a pick is used,
 # since once it is made nothing here asks `deps` again.

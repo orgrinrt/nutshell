@@ -76,9 +76,9 @@ Core: may use the two above
                 toml/write.sh edits in place, rows of an array of tables
                 included, a link's target and not the link (uses string,
                 fs), toml/json.sh converts to JSON with toml/emit.sh,
-                and a file of 4 KB or more by toml/large.sh: the JSON kept
-                for its text, or taplo's own JSON where taplo is the
-                reader, else the bash reader. toml/find.sh names
+                and a file of 1 KB or more by toml/large.sh: the JSON kept
+                for its text, or the one awk writes as it reads, else the
+                bash reader's. toml/find.sh names
                 the files of many where a key holds a value, toml/rows.sh
                 finds the row of an array of tables whose key holds one,
                 reads a field of it and sets one, parsing that row and not

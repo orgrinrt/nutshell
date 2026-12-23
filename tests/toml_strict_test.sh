@@ -273,14 +273,32 @@ it_answers_every_file_as_written_with_mikefarah_yq() {
     _ts_check yq taplo
 }
 
+# _ts_by_awk <directory> <count> -> what `_ts_answers` prints, by the way a large
+# file takes to its JSON and with no reader behind it
+_ts_by_awk() {
+    XDG_CACHE_HOME="$1/cache.awk" bash -c '. "$1/init" || exit 1
+        use toml toml::impl::awk_json
+        for (( i = 0; i < $3; i++ )); do
+            rc=0; IFS= read -r -d "" text < "$2/$i.toml"
+            _toml_awk_json "${text#$'"'\\xef\\xbb\\xbf'"'}" || rc=2
+            printf "%s %s %s\n" "$i" "$rc" "$_ta_json"
+        done' _ "$NUTSHELL_ROOT" "$1" "$2"
+}
+
 #[test]
-it_refuses_a_large_file_taplo_takes_and_toml_does_not() {
-    # `toml_to_json` has a way of its own for a large file, taplo's JSON as it is.
-    deps_can toml_json_taplo || { skip "no taplo that prints TOML as JSON here"; return 0; }
-    local d rc=0 i; d="$(mktemp -d)"
-    { printf '[a.b]\n[a]\n[a]\n[c]\n'; for i in {1..400}; do printf 'key_%s = "value"\n' "$i"; done; } > "$d/f.toml"
-    XDG_CACHE_HOME="$d/cache" NUT_DEPS_HIDE=yq bash -c '. "$1/init"; use toml::json; toml_to_json "$2"' _ "$NUTSHELL_ROOT" "$d/f.toml" >/dev/null 2>&1 || rc=$?
-    assert_eq "$rc" "2"
+it_writes_every_file_as_written_by_the_way_of_a_large_file() {
+    # The rows as files of their own, whatever their size.
+    deps_has awk || { skip "no awk on this machine"; return 0; }
+    local d i=0 rc text json report="" got; d="$(mktemp -d)"
+    while IFS='~' read -r rc text json; do
+        # shellcheck disable=SC2059
+        printf "$text" > "$d/$i.toml"
+        printf '%s %s %s\n' "$i" "$rc" "$json" >> "$d/want"
+        i=$(( i + 1 ))
+    done <<< "$_TS_ROWS"
+    _ts_by_awk "$d" "$i" > "$d/got"
+    # A bad file is left and not answered, and what is left is never one that is TOML.
+    assert_empty "$(diff "$d/want" "$d/got")" "rows awk writes otherwise"
     rm -rf "$d"
 }
 
@@ -350,6 +368,10 @@ it_answers_generated_files_alike_with_every_reader() {
         [[ -z "$i" ]] || fail "$tool reads this another way than bash, seed $seed:"$'\n'"$(cat "$d/$i.toml")"$'\n'"$(diff "$d/bash" "$d/$tool" | head -n 4)"
     done
     assert_ne "$(grep -c '^[0-9]* 0 ' "$d/bash")" "0" "some of them are TOML"
+    # And what a large file is written by, which leaves what is no TOML.
+    _ts_by_awk "$d" 120 > "$d/awk"
+    i="$(diff "$d/bash" "$d/awk" | sed -n 's/^< \([0-9]*\) .*/\1/p' | head -n 1)"
+    [[ -z "$i" ]] || fail "awk writes this another way than bash, seed $seed:"$'\n'"$(cat "$d/$i.toml")"$'\n'"$(diff "$d/bash" "$d/awk" | head -n 4)"
     rm -rf "$d"
     [[ "$ran" == 1 ]] || skip "neither taplo nor yq is here to compare"
 }

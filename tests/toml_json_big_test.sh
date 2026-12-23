@@ -3,26 +3,25 @@
 #
 # The workspace's task tracker converts about 4 MB of TOML per run, and the
 # conversion cost about 1.2 s per MB, so a large file has a path of its own: the
-# JSON kept for the next process that reads the same text, and taplo's JSON
-# taken as it is, where taplo is present and the file holds nothing it would
-# rewrite. A small file keeps the path it had, through the tree.
+# JSON kept for the next process that reads the same text, and the JSON awk writes
+# as it reads, with the reader in bash behind it. A small file keeps the path it
+# had, through the tree.
 #
 # Each process is a fresh bash under `env -i` with a cache directory of its own,
 # so nothing the test process holds reaches it. A reader is picked by hiding the
-# others from `deps`, and taplo is reached through a proxy that logs every call
-# and runs the real one, so the route a file took is read from the log and not
-# guessed from the answer. The expected JSON of the parity case is taplo's output
-# put through jq, which is not the code under test.
+# others from `deps`, and what awk wrote is told from what bash did by a parser in
+# bash that says it was called. The expected JSON of the parity case is taplo's
+# output put through jq, which is not the code under test.
 
 use test deps
 
 INIT="${BASH_SOURCE[0]%/*}/../init"
 
-# _tbg_file <path> [extra lines] -> a tracker-shaped file of about 80 KB, past
+# _tbg_file <path> [extra lines] [entries] -> a tracker-shaped file of about 80 KB, past
 # the size at which a file takes the large path, every note written as one basic
 # string with escapes, and every seventh entry a multi-line one
 _tbg_file() {
-    local f="$1" extra="${2:-}" i body
+    local f="$1" extra="${2:-}" entries="${3:-150}" i body
     body='a note with \"quotes\", a back\\slash, a tab\there,\nand a second line,\n\nand a third, a control \u0001 and \u001f, an é and a smiley \U0001F600.'
     # What the compaction of taplo's JSON could confuse for structure: a key and
     # a string that start with a colon and a space, a quote and a colon inside a
@@ -43,7 +42,7 @@ first
 second \
    third"""
 EOT
-    for (( i = 0; i < 150; i++ )); do
+    for (( i = 0; i < entries; i++ )); do
         printf '[[action]]\nkey = "ticket_%d"\nowner = "op"\nnote = "%d: %s %s %s"\n' \
             "$i" "$i" "$body" "$body" "$body" >> "$f"
         (( i % 7 )) || printf 'detail = """\nentry %d, over lines\nwith a "quote" and a fold \\\n   into one.\n"""\n' "$i" >> "$f"
@@ -64,16 +63,10 @@ _tbg_run() {
 
 # A tree loaded or a file parsed says so, so a process answered from kept JSON is
 # told apart from one that read the file.
-_TBG_CANARY='_toml_cache_load() { printf "treeload "; return 1; }
+_TBG_NO_BASH='_toml_cache_load() { printf "treeload "; return 1; }
 _toml_parse_text() { printf "parsed "; _TOML_ERR="canary"; return 2; }'
-
-# _tbg_proxy <dir> -> a `taplo` in <dir>/bin that logs its arguments to <dir>/log
-# and runs the real one
-_tbg_proxy() {
-    mkdir -p "$1/bin"
-    printf '#!/bin/sh\necho "$*" >> "%s/log"\nexec "%s" "$@"\n' "$1" "$(deps_path taplo)" > "$1/bin/taplo"
-    chmod +x "$1/bin/taplo"
-}
+_TBG_CANARY="$_TBG_NO_BASH
+_toml_awk_json() { return 1; }"
 
 _tbg_taplo() { [[ "$(deps_variant taplo)" == taplo ]] && deps_can toml_json_taplo; }
 
@@ -122,81 +115,55 @@ it_does_not_take_a_kept_json_others_can_write() {
 }
 
 #[test]
-it_takes_the_json_of_taplo_for_a_large_file_and_prints_it_compact() {
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
-    local d floor tool; d="$(mktemp -d)"
-    _tbg_file "$d/big.toml"
-    _tbg_proxy "$d"
-    floor="$(_tbg_run "taplo yq" "$d/c1" "" "$d/big.toml")"
-    tool="$(_tbg_run "yq" "$d/c2" "" "$d/big.toml" "$d/bin")"
-    local calls; calls="$(grep -c 'get' "$d/log" 2>/dev/null)"
+it_writes_a_large_file_by_awk_as_the_floor_does() {
+    # Each text ends a large file. Written by awk, whose answer is then the floor's
+    # to the byte, or left to the floor, which says why it is none.
+    local d t by want got; d="$(mktemp -d)"
+    while IFS='~' read -r by t; do
+        [[ -n "$by" ]] || continue
+        printf -v t '%b' "$t"
+        _tbg_file "$d/big.toml" "$t" 10
+        _tbg_run "taplo yq awk" "$d/none" '_toml_jcache_store() { :; }' "$d/big.toml" > "$d/out"
+        want="$_tbg_rc $(cat "$d/out")"
+        _tbg_run "taplo yq" "$d/none" '_toml_jcache_store() { :; }' "$d/big.toml" > "$d/out"
+        got="$_tbg_rc $(cat "$d/out")"
+        [[ "$got" == "$want" ]] || fail "not as the floor: $t"$'\n'"${got: -120}"$'\n'"${want: -120}"
+        assert_eq "${want%% *}" "$([[ "$by" == awk ]] && echo 0 || echo 2)" "$t"
+        [[ "$by" != awk ]] || assert_not_contains "$(_tbg_run "taplo yq" "$d/none" \
+            "_toml_jcache_store() { :; }; $_TBG_NO_BASH" "$d/big.toml")" "parsed" "awk left it: $t"
+    done <<'CASES'
+awk~
+awk~digest = "pre-push-1794792541456061999.log"\n
+awk~f = 1e3\ng = 3.0\nh = 6.02_2e+23\ni = +1.50\nj = -0.0\n
+awk~at = 1979-05-27T07:32:00+00:00\nb = 1979-05-27 07:32:00.5z\nc = 07:32:00\n
+awk~b = 9223372036854775807\nc = -9223372036854775808\nd = 0x7fff_ffff_ffff_ffff\ne = 0o17\nf = 0b1_01\n
+awk~b = "\\u00e9 \\U0001F600 \\u0022 \\u005c \\u000a \\u007f \\b\\f"\n
+awk~b = """\\\n\\\n   x \\\\\n"" y""""\nc = \x27\x27\x27\n\\ "\x27\x27\x27\x27\n
+awk~"k \\"q\\" " = 1\n\x27l"\\\x27 = 2\n
+floor~b = 9223372036854775808\n
+floor~b = [1, 18446744073709551615]\n
+floor~c = "x"\nb = -9223372036854775809\n
+floor~b = 0x8000000000000000\n
+floor~n = "x\\u0000y"\n
+floor~"k\\u001fz" = 1\n
+floor~x = inf\n
+floor~y = [nan]\n
+floor~x = 2021-02-29\n
+floor~x = "\xff"\n
+floor~n = 1\n
+CASES
     rm -rf "$d"
-    assert_eq "$tool" "$floor"
-    assert_eq "$calls" "1" "taplo was asked once for the large file"
 }
 
 #[test]
-it_takes_a_large_file_with_a_digest_in_a_string_to_taplo() {
-    # Nineteen digits in a row inside a string are not an integer past 64 bits,
-    # and sent the whole file to the floor, which is the slow way.
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
-    local d floor tool calls; d="$(mktemp -d)"
-    _tbg_file "$d/big.toml" 'digest = "pre-push-1794792541456061999.log"
-'
-    _tbg_proxy "$d"
-    floor="$(_tbg_run "taplo yq" "$d/c1" "" "$d/big.toml")"
-    tool="$(_tbg_run "yq" "$d/c2" "" "$d/big.toml" "$d/bin")"
-    calls="$(grep -c 'get' "$d/log" 2>/dev/null)"
+it_writes_one_line_of_a_megabyte_in_a_time_that_grows_with_it() {
+    # taplo takes half a minute for an inline table this long.
+    local d t0="$SECONDS" out; d="$(mktemp -d)"
+    { printf 'a = {'; printf 'k%s = "value", ' {1..60000}; printf 'z = 1}\n'; } > "$d/f.toml"
+    out="$(_tbg_run "" "$d/c" "" "$d/f.toml")"
+    assert_ok test "$(( SECONDS - t0 ))" -lt 10
+    assert_eq "${out:0:14} ${out: -22}" '{"a":{"k1":"va 60000":"value","z":1}}'
     rm -rf "$d"
-    assert_eq "$tool" "$floor"
-    assert_contains "$tool" '"digest":"pre-push-1794792541456061999.log"'
-    assert_eq "$calls" "1"
-}
-
-#[test]
-it_refuses_a_large_file_with_an_integer_past_64_bits_beside_a_digest_in_a_string() {
-    # taplo gives -9223372036854775809 as 0. Its digits are not in the JSON, the
-    # digest's are, so the digits of the text and of the JSON differ and the
-    # floor reads the file and refuses it.
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
-    local d out; d="$(mktemp -d)"
-    _tbg_file "$d/big.toml" 'digest = "pre-push-1794792541456061999.log"
-b = -9223372036854775809
-'
-    _tbg_proxy "$d"
-    _tbg_run "yq" "$d/c1" "" "$d/big.toml" "$d/bin" > "$d/out"
-    out="$(cat "$d/out")"
-    rm -rf "$d"
-    assert_eq "$_tbg_rc" "2"
-    assert_contains "$out" "out of range"
-}
-
-#[test]
-it_gives_the_floors_text_for_a_float_in_a_large_file() {
-    # taplo rewrites `1e3` as `1000.0`, so a file holding a float is the floor's.
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
-    local d out; d="$(mktemp -d)"
-    _tbg_file "$d/big.toml" 'f = 1e3
-g = 3.0
-'
-    _tbg_proxy "$d"
-    out="$(_tbg_run "yq" "$d/c1" "" "$d/big.toml" "$d/bin")"
-    rm -rf "$d"
-    assert_contains "$out" '"f":1e3,"g":3.0}'
-}
-
-#[test]
-it_gives_the_floors_text_for_a_date_time_in_a_large_file() {
-    # taplo gives `+00:00` as `Z`, and a string that reads as a date-time is
-    # the floor's to write.
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
-    local d out; d="$(mktemp -d)"
-    _tbg_file "$d/big.toml" 'at = 1979-05-27T07:32:00+00:00
-'
-    _tbg_proxy "$d"
-    out="$(_tbg_run "yq" "$d/c1" "" "$d/big.toml" "$d/bin")"
-    rm -rf "$d"
-    assert_contains "$out" '"at":"1979-05-27T07:32:00+00:00"}'
 }
 
 #[test]
@@ -216,20 +183,16 @@ u = "v: 2.5e3, 12:30:00"
 #[test]
 it_converts_a_large_file_to_the_same_text_through_every_reader() {
     # The expected text is jq's compaction of taplo's own output: a reader that
-    # is not the code under test. The floor and each tool present print it.
+    # is not the code under test.
     command -v jq > /dev/null 2>&1 || { skip "jq absent: no second opinion on the text"; return 0; }
     _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
     local d want got; d="$(mktemp -d)"
     _tbg_file "$d/big.toml"
     want="$("$(deps_path taplo)" get -o json < "$d/big.toml" | jq -c .)"
-    got="$(_tbg_run "taplo yq" "$d/c1" "" "$d/big.toml")"
+    got="$(_tbg_run "taplo yq awk" "$d/c1" "" "$d/big.toml")"
     assert_eq "$got" "$want" "the floor"
-    got="$(_tbg_run "yq" "$d/c2" "" "$d/big.toml")"
-    assert_eq "$got" "$want" "taplo"
-    if [[ "$(deps_variant yq)" == mikefarah ]]; then
-        got="$(_tbg_run "taplo" "$d/c3" "" "$d/big.toml")"
-        assert_eq "$got" "$want" "mikefarah yq"
-    fi
+    got="$(_tbg_run "" "$d/c2" "" "$d/big.toml")"
+    assert_eq "$got" "$want" "awk"
     rm -rf "$d"
 }
 
@@ -240,58 +203,29 @@ _tbg_sized() {
 }
 
 #[test]
-it_takes_the_large_path_from_4096_bytes_and_the_tree_route_below() {
+it_takes_the_large_path_from_1024_bytes_and_the_tree_route_below() {
     # The kept JSON is what the large path leaves and the tree route does not.
     local d n first second; d="$(mktemp -d)"
-    for n in 4095 4096; do
+    for n in 1023 1024; do
         _tbg_sized "$d/f$n.toml" "$n"
         first="$(_tbg_run "taplo yq" "$d/c$n" "" "$d/f$n.toml")"
         second="$(_tbg_run "taplo yq" "$d/c$n" "$_TBG_CANARY" "$d/f$n.toml")"
-        if (( n == 4096 )); then assert_eq "$second" "$first" "4096 bytes is kept"
-        else assert_contains "$second" "treeload" "4095 bytes is not"; fi
+        if (( n == 1024 )); then assert_eq "$second" "$first" "1024 bytes is kept"
+        else assert_contains "$second" "treeload" "1023 bytes is not"; fi
     done
     rm -rf "$d"
-}
-
-#[test]
-it_refuses_an_integer_past_64_bits_on_both_sides_of_the_threshold_through_taplo() {
-    # taplo echoes 9223372036854775808 and 18446744073709551615, which no
-    # reader may hold; the floor refuses them, so every path does, and a refusal
-    # is never kept to be answered later with taplo out of reach.
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
-    local d t big out; d="$(mktemp -d)"
-    _tbg_proxy "$d"
-    for t in 'b = 9223372036854775808
-' 'b = 18446744073709551615
-' 'b = [1, 9223372036854775808]
-'; do
-        for big in 0 1; do
-            if (( big )); then _tbg_file "$d/f.toml" "$t"; else printf '%s' "$t" > "$d/f.toml"; fi
-            rm -rf "$d/c"
-            _tbg_run "yq" "$d/c" "" "$d/f.toml" "$d/bin" > "$d/out"; out="$(cat "$d/out")"
-            assert_eq "$_tbg_rc" "2" "taplo, big=$big, $t"
-            assert_contains "$out" "out of range"
-            _tbg_run "taplo yq" "$d/c" "" "$d/f.toml" > "$d/out"
-            assert_eq "$_tbg_rc" "2" "taplo hidden after, big=$big"
-        done
-    done
-    _tbg_file "$d/f.toml" 'b = 9223372036854775807
-'
-    out="$(_tbg_run "yq" "$d/c2" "" "$d/f.toml" "$d/bin")"
-    rm -rf "$d"
-    assert_contains "$out" '"b":9223372036854775807}'
 }
 
 #[test]
 it_converts_the_text_it_read_where_the_file_is_swapped_for_another_meanwhile() {
-    # taplo is refused, so the floor reads, and between the first read and the
+    # awk leaves the file, so the floor reads, and between the first read and the
     # second the file is replaced: the JSON kept under the first text must be the
     # first text's, never the second's.
     local d ref swapped again; d="$(mktemp -d)"
     _tbg_file "$d/f.toml"
     cp "$d/f.toml" "$d/orig.toml"
     ref="$(_tbg_run "taplo yq" "$d/ref" "" "$d/f.toml")"
-    swapped="$(_tbg_run "taplo yq" "$d/c" '_tj_tool() { printf "swapped = 1\n" > "'"$d"'/f.toml"; return 1; }' "$d/f.toml")"
+    swapped="$(_tbg_run "taplo yq" "$d/c" '_toml_awk_json() { printf "swapped = 1\n" > "'"$d"'/f.toml"; return 1; }' "$d/f.toml")"
     cp "$d/orig.toml" "$d/f.toml"
     again="$(_tbg_run "taplo yq" "$d/c" "" "$d/f.toml")"
     rm -rf "$d"
@@ -300,44 +234,7 @@ it_converts_the_text_it_read_where_the_file_is_swapped_for_another_meanwhile() {
 }
 
 #[test]
-it_converts_again_where_the_taplo_that_wrote_the_kept_json_was_replaced() {
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
-    local d calls; d="$(mktemp -d)"
-    _tbg_file "$d/f.toml"
-    _tbg_proxy "$d"
-    _tbg_run "yq" "$d/c" "" "$d/f.toml" "$d/bin" > /dev/null
-    _tbg_run "yq" "$d/c" "" "$d/f.toml" "$d/bin" > /dev/null
-    calls="$(grep -c get "$d/log")"
-    assert_eq "$calls" "1" "kept while taplo is the one that wrote it"
-    touch -d "now + 10 seconds" "$d/bin/taplo"
-    _tbg_run "yq" "$d/c" "" "$d/f.toml" "$d/bin" > /dev/null
-    calls="$(grep -c get "$d/log")"
-    rm -rf "$d"
-    assert_eq "$calls" "2" "taplo is asked again once its binary is newer"
-}
-
-#[test]
-it_refuses_what_the_floor_refuses_on_the_large_path_through_taplo() {
-    # A NUL escape, a key holding the unit separator, inf and nan: taplo takes
-    # each, and the floor does not, so the file is the floor's.
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
-    local d t out; d="$(mktemp -d)"
-    _tbg_proxy "$d"
-    for t in 'n = "x\u0000y"
-' '"k\u001fz" = 1
-' 'x = inf
-' 'y = nan
-'; do
-        _tbg_file "$d/f.toml" "$t"
-        _tbg_run "yq" "$d/c$RANDOM" "" "$d/f.toml" "$d/bin" > "$d/out"
-        assert_eq "$_tbg_rc" "2" "$t"
-    done
-    rm -rf "$d"
-}
-
-#[test]
 it_cuts_a_byte_order_mark_on_the_large_path() {
-    _tbg_taplo || { skip "taplo absent: no taplo that prints TOML as json here"; return 0; }
     local d plain bom; d="$(mktemp -d)"
     _tbg_file "$d/plain.toml"
     { printf '\xef\xbb\xbf'; cat "$d/plain.toml"; } > "$d/bom.toml"

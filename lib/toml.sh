@@ -10,8 +10,8 @@
 # `deps` finds, picked at the first call: taplo where it prints TOML as JSON, else
 # mikefarah yq where it reads TOML, else the bash floor in
 # `lib/toml/impl/bash.sh`, which reads TOML 1.0 in full or refuses the file and
-# needs nothing. Never the python yq. A tool turns the file into JSON once per
-# process, kept while the file's text is unchanged, and every reader answers
+# needs nothing. Never the python yq. A tool turns the file into JSON once for a
+# text, whichever process asks (`lib/toml/cache.sh`), and every reader answers
 # from the tree of it through one path language.
 #
 # JSON has the values and not how the file wrote them, so whatever turns on
@@ -198,12 +198,13 @@ _toml_reset() {
 }
 
 # _toml_open_values <file> -> the file read for its values, codes as `_toml_open`
-# The tree of the backend's JSON, made once while the file's text is the same.
-# The floor's tree where that is loaded already or kept by an earlier process for
-# the same text, since it
-# answers everything, or where the backend cannot serve. `_TOML_FROM` says
-# which, `json` or `bash`. Where `_TOML_FLOOR_ONLY` is set, the floor alone: deps
-# sets it to read its own pins, since a backend is picked by asking deps.
+# The tree of the backend's JSON, made once while the file's text is the same
+# and kept for the next process, a command substitution among them. The floor's
+# tree where that is loaded already or kept by an earlier process for the same
+# text, since it answers everything, or where the backend cannot serve.
+# `_TOML_FROM` says which, `json` or `bash`. Where `_TOML_FLOOR_ONLY` is set, the
+# floor alone: deps sets it to read its own pins, since a backend is picked by
+# asking deps.
 _toml_open_values() {
     local f="$1" c=""
     [[ -f "$f" && -r "$f" ]] || return 1
@@ -224,7 +225,13 @@ _toml_open_values() {
     # digest, send the file there too: only slower, never wrong, since the
     # floor reads all of TOML 1.0.
     [[ "$c" =~ $_TOML_RE_WIDE ]] && { _TOML_FROM=bash; _toml_open "$f"; return; }
+    # The pick comes before the kept tree is asked for, so what is kept is only
+    # ever the answer of the tool that would be run now.
     _TOML_ID=""
+    [[ -n "$_TOML_BACKEND" ]] || _toml_tool_pick --choose
+    case "$_TOML_BACKEND" in
+        taplo|yq) _toml_cache_load "$f" "$c" tool && return 0 ;;
+    esac
     local body="$c"; _toml_bom_cut body
     # A NUL escape is one the floor refuses and the parser of the tool's JSON
     # cannot hold, so a JSON with one in it is the floor's to answer, and so, only
@@ -233,6 +240,7 @@ _toml_open_values() {
         && _toml_json_tree "$f" "$_tt_json" && { [[ -n "${_TOML_K[R]}" ]] || ! _toml_left_all "$f" "$body"; }; then
         # Set again: the pick may have had deps read its pins through the floor.
         _TOML_ID="json$_TOML_US$f" _TOML_SRC="$c" _TOML_RC=0 _TOML_FROM=json
+        _toml_cache_store "$f" "$c" tool
         return 0
     fi
     _TOML_FROM=bash

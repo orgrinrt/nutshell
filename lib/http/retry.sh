@@ -170,7 +170,8 @@ _http_retrying() {
     _http_now_ms; start="$_HTTP_NOW"
     while :; do
         _HTTP_TRY_NOSEND=0
-        "$@"; rc=$?
+        # Not `; rc=$?`, which a caller's `set -e` ends the shell at.
+        rc=0; "$@" || rc=$?
         [[ "$n" -ge "$_HTTP_RETRY_MAX" ]] && return "$rc"
         _http_transient || return "$rc"
         _http_retry_after "$_HTTP_LAST_HEADERS"

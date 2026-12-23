@@ -1135,14 +1135,30 @@ nutshell_loaded() {
     _nut_loaded_get LOADED "$1"
 }
 
-# List loaded modules
-# Usage: nutshell_modules
+# List loaded modules, one line a file, by the name a `use` takes: as it was
+# asked for, or as nutshell's own manifest has it for a module of nutshell's
+# that only another of them loaded. A module of another unit that only its own
+# unit loaded is `super::` and its name, which is all there is to call it by. A
+# file loaded by no name, sourced and guarded by `nut_once`, is its path.
+# Usage: nutshell_modules -> prints one name a line, sorted
 nutshell_modules() {
-    local mod rest="$_NUT_LOADED_KEYS"
-    while [[ -n "$rest" ]]; do
-        mod="${rest%%$'\n'*}"; rest="${rest#*$'\n'}"
-        _nut_loaded_get LOADED "$mod" && printf '%s\n' "$mod"
-    done | sort
+    local file name own=""
+    local -A names=()
+    _nut_realpath_to "${_NUTSHELL_ROOT}/init" && own="${_nr%/*}/"
+    while IFS= read -r name; do
+        _nut_loaded_get LOADED_AS "$name" || continue
+        file="$_nl"
+        if [[ "$name" == "$file::super::"* ]]; then
+            name="${name#"$file::"}"
+            [[ -z "$own" || "$file" != "$own"* ]] || name="${name#super::}"
+        fi
+        # A name anybody can write over one that is the unit's own.
+        [[ -n "${names[$file]:-}" && "${names[$file]}" != super::* ]] || names[$file]="$name"
+    done <<< "$_NUT_LOADED_AS_KEYS"
+    while IFS= read -r file; do
+        # The list ends in a line end, and the text it is read from in one more.
+        if _nut_loaded_get LOADED "$file"; then printf '%s\n' "${names[$file]:-$file}"; fi
+    done <<< "$_NUT_LOADED_KEYS" | sort
 }
 
 # List all available modules
@@ -1174,6 +1190,7 @@ _nut_deps_pin_check() { use deps::pins || return 0; _deps_pin_check "$@"; }
 _nut_loaded_set LOADED_AS key "${_NUTSHELL_ROOT}/lib/key.sh"
 
 # The version, of this library and so of the script that loads it. Last, since an
-# edited manifest is read by a module.
-_nut_package_load 2>/dev/null
+# edited manifest is read by a module. `|| :`, since a read to the end of a file
+# ends with 1, and a script under `set -e` ended here.
+_nut_package_load 2>/dev/null || :
 export NUTSHELL_VERSION="$_NUT_VER"

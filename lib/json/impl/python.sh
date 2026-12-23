@@ -13,7 +13,8 @@
 # are loaded rather than only the selected one, so a caller (or a test) can
 # move `_JSON_IMPL` and get the implementation it named.
 #
-# One program, read from stdin, taking the operation and its arguments on argv.
+# One program, read from stdin, taking the operation, the path and the kind of a
+# value on argv.
 #
 # Every function here used to build its own program by interpolating the
 # document into the source text between triple quotes. That is code injection,
@@ -41,17 +42,18 @@ use deps
 # Get python command (python3 preferred)
 _json_python_cmd() { deps_path python3 || deps_path python; }
 
-# _json_py <operation> <arguments...>
+# _json_py <operation> <document> [<path> [<value> [<kind>]]]
 #
 # `-` as the program path means "read the program from stdin", which keeps the
-# program and the document on separate channels. The document is on a third, fd 3:
-# an argument is capped at about 128 KB by the kernel, and a document past it
-# came back as nothing. The arguments after it are the path and the value.
+# program and what it reads on separate channels. The document and the value are
+# on a third, fd 3, a NUL between them, which no text of a shell holds: an
+# argument is capped at about 128 KB by the kernel, and one past it came back as
+# nothing.
 _json_py() {
-    local python_cmd op="$1" doc="$2" rc=0
+    local python_cmd rc=0
     python_cmd="$(_json_python_cmd)"
-    shift 2
-    "$python_cmd" - "$op" "$@" <<'PYTHON' 3<<NUTSHELL_JSON_DOCUMENT 2>/dev/null || rc=$?
+    printf '%s\0%s' "$2" "${4:-}" |
+        "$python_cmd" - "$1" "${3:-}" "${5:-}" 3<&0 <<'PYTHON' 2>/dev/null || rc=$?
 import json
 import os
 import sys
@@ -60,16 +62,14 @@ import sys
 sys.setrecursionlimit(5000)
 
 op = sys.argv[1]
-# The heredoc that carries the document ends it with one newline of its own. A
-# document that is not UTF-8 is not JSON.
+path = sys.argv[2]
+given_as = sys.argv[3]
+# A document that is not UTF-8 is not JSON.
 with os.fdopen(3, "rb") as fd:
     try:
-        document = fd.read().decode("utf-8")
+        document, _, given = fd.read().decode("utf-8").partition("\0")
     except UnicodeDecodeError:
         sys.exit(1)
-if document.endswith("\n"):
-    document = document[:-1]
-args = [document] + sys.argv[2:]
 
 
 # A number as the document spelled it. Python reads `1e3` as 1000.0 and `-0` as 0,
@@ -211,11 +211,10 @@ def load(text):
 
 def main():
     if op == "valid":
-        load(args[0])
+        load(document)
         return 0
 
-    data = load(args[0])
-    path = args[1] if len(args) > 1 else ""
+    data = load(document)
 
     if op == "get":
         emit(walk(data, path))
@@ -244,8 +243,8 @@ def main():
     elif op == "compact":
         print(dump(data))
     elif op == "set":
-        value = args[2]
-        if args[3] == "json":
+        value = given
+        if given_as == "json":
             try:
                 value = load(value)
             except ValueError:
@@ -262,7 +261,7 @@ def main():
         # replaces them, so one call built a different document depending on
         # the tool; the contract is that the right operand replaces a key
         # rather than merging into it.
-        other = load(args[1])
+        other = load(given)
         if not (isinstance(data, dict) and isinstance(other, dict)):
             return 1
         data.update(other)
@@ -277,8 +276,6 @@ try:
 except (KeyError, IndexError, TypeError, ValueError):
     sys.exit(1)
 PYTHON
-${doc}
-NUTSHELL_JSON_DOCUMENT
     # Not what a shell gives for a python that could not be started either.
     [ "$rc" -eq 0 ] || return 1
 }
@@ -291,5 +288,5 @@ _json_pretty_python()  { _json_py pretty "$1"; }
 _json_compact_python() { _json_py compact "$1"; }
 _json_type_python()    { _json_py type "$1" "${2:-}"; }
 _json_length_python()  { _json_py length "$1" "${2:-}"; }
-_json_merge_python()   { _json_py merge "$1" "$2"; }
+_json_merge_python()   { _json_py merge "$1" "" "$2"; }
 _json_delete_python()  { _json_py delete "$1" "$2"; }

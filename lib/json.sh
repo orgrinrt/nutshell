@@ -62,7 +62,8 @@
 #   - an empty segment is dropped, so a path of nothing but those is the
 #     whole document, and an empty key cannot be reached
 #   - a key holding a unit separator cannot be named in a path, and a path that
-#     holds one is status 2 with the reason
+#     holds one is status 2 with the reason, and so is a path of more than
+#     16000 characters
 #   - outside it: a string holding a NUL or a lone surrogate, which jq and perl
 #     repair or refuse and python and the reader in bash keep
 #
@@ -195,6 +196,11 @@ _json_now() {
 _json_segs() {
     local p="${1:-}" seg
     _js_out=""
+    # A path goes to a tool as an argument, which linux ends at 128 KB, jq having
+    # it in quotes and brackets: up to eight bytes for a segment of one character.
+    if [ "${#p}" -gt 16000 ]; then
+        echo "json: a path of ${#p} characters is longer than the 16000 one may have" >&2; return 2
+    fi
     # The segments go to a backend joined by this, so one that holds it would name
     # another key. A document can have such a key, so it is refused and not missed.
     case "$p" in *"$_JSON_US"*)

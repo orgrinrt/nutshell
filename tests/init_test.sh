@@ -352,3 +352,9 @@ it_finds_the_directory_of_a_relative_path() {
     assert_eq "$b" "[$d/sub]"
     assert_eq "$c" "[$d/sub/deeper]"
 }
+
+#[test]
+it_loads_for_a_script_that_ends_at_a_failure() {
+    assert_eq "$(bash -c 'set -e; . "$1/init"; use string; printf %s "$NUTSHELL_VERSION"' _ "$NUTSHELL_ROOT")" \
+        "$(bash -c '. "$1/init"; printf %s "$NUTSHELL_VERSION"' _ "$NUTSHELL_ROOT")"
+}

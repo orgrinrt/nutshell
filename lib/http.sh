@@ -11,6 +11,14 @@
 # There is no third rung: HTTPS from perl needs modules no base image carries,
 # so a machine with neither refuses, and `http_ready` says which two it wanted.
 #
+# A failure is told one way whichever made the call, as the table in
+# `tests/http_failures_test.sh` has it: an answer that came is one whatever its
+# status, and a call returns 1 with no status, no headers and the tool's reason as
+# the body where there was none, one cut short, one with a redirect too many and
+# one that is no HTTP among them. Three things are wget's own: it reads no body of
+# a 401, nor of a redirect it was told not to follow, and it asks once more where
+# what came is no HTTP.
+#
 # Features:
 #   - GET, POST, PUT, DELETE, PATCH requests
 #   - Headers management
@@ -346,43 +354,15 @@ http_get_json() {
 # Public API - File Operations
 # -----------------------------------------------------------------------------
 
-# One attempt at a download. Leaves the answer's status and headers where there
-# were any, so an error page is told from a network failure and a Retry-After
-# is read, and no body, not that of the call before it either. The module's options
-# only: `http_download` refuses the rest.
-_http_download_once() {
-    local url="$1" output="$2" rc=0 raw
-    _HTTP_LAST_STATUS=""
-    _HTTP_LAST_BODY=""
-    _HTTP_LAST_HEADERS=""
-    if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then
-        raw="$(_http_curl_run -fsS -L -D - -o "$output" -w '%{http_code}' \
-            --max-time "$HTTP_TIMEOUT" \
-            -A "$HTTP_USER_AGENT" \
-            "${_HTTP_X_ARGS[@]}" \
-            "$url")" || rc=$?
-        _http_headers_last "${raw%???}"
-        raw="${raw: -3}"
-        [[ "$raw" =~ ^[1-5][0-9][0-9]$ ]] && _HTTP_LAST_STATUS="$raw"
-    else
-        raw="$("$_HTTP_CALL_BIN" -nv -S -O "$output" --tries=1 \
-            --timeout="$HTTP_TIMEOUT" \
-            --user-agent="$HTTP_USER_AGENT" \
-            "${_HTTP_X_ARGS[@]}" \
-            "$url" 2>&1 >/dev/null)" || rc=$?
-        _http_wget_parse_err "$raw"
-    fi
-    _HTTP_TRY_RC=$rc
-    return $rc
-}
-
 #[pub]
 # Download a file to a local path
 # Usage: http_download "https://example.com/file.zip" "/tmp/file.zip"
 # Usage: http_download "https://example.com/file.zip" "/tmp/file.zip" --header "Accept: application/zip"
-# Returns: 0 on success, non-zero on failure, an error status included, so a
-# 404 page is never saved as though it were the file. 2 for an option refused.
-# A 429, 502, 503 or 504 and a connection that failed are tried again.
+# Returns: 0 on success, 1 on failure, an error status included, so a 404 page is
+# never saved as though it were the file, and what was at the path stays there. A
+# 304, to a header that asks for a newer one only, is 0 and leaves the path too.
+# 2 for an option refused. A 429, 502, 503 or 504 and a connection that failed are
+# tried again.
 # Only the module's own options are taken after the output path: anything else
 # is refused with status 2 naming it, since a curl flag means something else to wget.
 http_download() {
@@ -403,7 +383,8 @@ http_download() {
         return 2
     fi
     _HTTP_TRY_METHOD="GET"
-    _http_retrying _http_download_once "$url" "$output"
+    use super::http::download || return 1
+    _http_download_to "$url" "$output"
 }
 
 #[pub]

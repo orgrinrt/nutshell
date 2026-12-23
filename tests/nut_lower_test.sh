@@ -448,7 +448,7 @@ it_never_fails_inside_its_own_preamble() {
 # A ratchet on how many closures a POSIX shell will take, so the number can
 # only move one way.
 #
-# Fourteen of twenty-nine today, twelve without the shaking. That is a fact about
+# Nineteen of thirty-four today, sixteen without the shaking. That is a fact about
 # the modules nobody has converted rather than about the lowering, and it is
 # written down here because it was previously asserted nowhere: the two tests
 # above lower `os` and `string`, which are two of the ones that already pass.
@@ -477,15 +477,15 @@ it_ratchets_how_many_closures_reach_the_floor() {
 
     # Spelled as comparisons rather than bare counts, so a failure names the
     # number it got and the number it owed instead of reporting that 4 is not 6.
-    local v="ok"; [ "$shaken" -lt 14 ] && v="only ${shaken} of ${total} shaken"
-    assert_eq "$v" "ok" "the shaken floor dropped below fourteen"
+    local v="ok"; [ "$shaken" -lt 19 ] && v="only ${shaken} of ${total} shaken"
+    assert_eq "$v" "ok" "the shaken floor dropped below nineteen"
 
-    v="ok"; [ "$whole" -lt 12 ] && v="only ${whole} of ${total} whole"
-    assert_eq "$v" "ok" "the unshaken floor dropped below twelve"
+    v="ok"; [ "$whole" -lt 16 ] && v="only ${whole} of ${total} whole"
+    assert_eq "$v" "ok" "the unshaken floor dropped below sixteen"
 
     # Dropping what nothing calls can only help a POSIX shell, never hurt it:
     # an unconverted function nobody reaches stops being a parse error when it
-    # stops being in the file. Fourteen against twelve today, and the
+    # stops being in the file. Nineteen against sixteen today, and the
     # direction is the part that has to hold.
     v="ok"; [ "$shaken" -lt "$whole" ] && v="shaken ${shaken} < whole ${whole}"
     assert_eq "$v" "ok" "shaking made fewer closures parse, which it cannot do"
@@ -528,34 +528,6 @@ it_does_not_mark_the_lowered_file_executable() {
     rm -rf "$d"
 }
 
-# Load `nut-lower`'s own functions, with its trailing `main "$@"` neutered.
-#
-# The three cases below are about one function, `_nl_shake`, and driving them
-# through the command line would need a module tree and a `lib.nut` to lower,
-# which is a lot of scaffolding between the test and the thing it checks.
-#
-# The substitution is asserted rather than assumed: if that last line is ever
-# spelled differently the sed quietly does nothing, `main` runs with no
-# arguments, and the tests would fail somewhere confusing instead of here.
-_nl_load() {
-    local src="${NUTSHELL_ROOT}/bin/nut-lower"
-    # A root of its own, linked back at the real one. `nut-lower` finds its
-    # library at `${BASH_SOURCE[0]%/*}/..`, so a copy sourced from anywhere
-    # else points that at a directory holding no `init` and refuses to load.
-    _NL_FAKE_ROOT="$(mktemp -d)"
-    mkdir -p "${_NL_FAKE_ROOT}/bin"
-    ln -s "${NUTSHELL_ROOT}/init"    "${_NL_FAKE_ROOT}/init"
-    ln -s "${NUTSHELL_ROOT}/lib"     "${_NL_FAKE_ROOT}/lib"
-    ln -s "${NUTSHELL_ROOT}/lib.nut" "${_NL_FAKE_ROOT}/lib.nut"
-    local tmp="${_NL_FAKE_ROOT}/bin/nut-lower"
-    sed 's/^main "$@"$/: "neutered by nut_lower_test"/' "$src" > "$tmp"
-    grep -q 'neutered by nut_lower_test' "$tmp" || return 1
-    # shellcheck disable=SC1090
-    . "$tmp"
-}
-
-_nl_unload() { rm -rf "${_NL_FAKE_ROOT:-}"; unset _NL_FAKE_ROOT; }
-
 #[test]
 it_does_not_count_a_brace_inside_a_comment_or_a_string() {
     # The brace count used to run over the raw line, so a lone brace in a
@@ -568,7 +540,7 @@ it_does_not_count_a_brace_inside_a_comment_or_a_string() {
     # the module that was edited. A comment in `toml.sh` took out the whole of
     # `fs/impl/stat_bsd.sh` further down the lowered file, so `fs_size` fell
     # through to the GNU implementation and returned nothing on a mac.
-    assert_ok _nl_load
+    use super::lower::scan
     local d; d="$(mktemp -d)"
     cat > "$d/mod.sh" <<'INNER'
 #!/usr/bin/env bash
@@ -587,13 +559,12 @@ INNER
     assert_contains "$out" "probe_after()"
     assert_not_contains "$out" "_probe_unused()"
     rm -rf "$d"
-    _nl_unload
 }
 
 #[test]
 it_still_drops_a_function_nothing_retained() {
     # The control. Ignoring braces in comments must not stop it shaking.
-    assert_ok _nl_load
+    use super::lower::scan
     local d; d="$(mktemp -d)"
     cat > "$d/mod.sh" <<'INNER'
 #!/usr/bin/env bash
@@ -607,7 +578,6 @@ INNER
     assert_not_contains "$out" "probe_gone()"
     assert_contains "$out" "probe_kept()"
     rm -rf "$d"
-    _nl_unload
 }
 
 #[test]
@@ -615,7 +585,7 @@ it_keeps_a_parameter_expansion_that_uses_a_hash() {
     # `${x#y}` has its `#` in the middle of a word, so it is not a comment and
     # the closing brace must still count. Reading it as one would drop the
     # `}` and unbalance the function the other way.
-    assert_ok _nl_load
+    use super::lower::scan
     local d; d="$(mktemp -d)"
     cat > "$d/mod.sh" <<'INNER'
 #!/usr/bin/env bash
@@ -630,5 +600,123 @@ INNER
     assert_not_contains "$out" "probe_gone()"
     assert_contains "$out" "probe_after()"
     rm -rf "$d"
-    _nl_unload
+}
+
+# A module holding one function nothing calls, <body> its text, and two that
+# are, and what the shake leaves of it: the two and the assignment between.
+_nl_shaken_around() {
+    local d out; d="$(mktemp -d)"
+    { printf 'probe_gone() {\n%s\n}\n' "$1"
+      printf 'PROBE_SET=1\nprobe_kept() {\n    printf kept\n}\n'
+      printf 'probe_also_gone() {\n    :\n}\n'
+      printf 'probe_after() {\n    printf after\n}\n'; } > "$d/mod.sh"
+    bash -n "$d/mod.sh" || { rm -rf "$d"; printf 'not a shell file\n'; return 0; }
+    printf 'probe_kept\nprobe_after\n' > "$d/keep"
+    _nl_shake "$d/mod.sh" "$d/keep" | tr -s '\n'
+    rm -rf "$d"
+}
+
+#[test]
+it_ends_a_function_where_the_shell_does() {
+    # The count of braces once began each line outside any quote, so an awk
+    # program over several lines, which half the modules hold, left it off and
+    # every function after was kept, called or not.
+    use super::lower::scan
+    local want name body got
+    want=$'PROBE_SET=1\nprobe_kept() {\n    printf kept\n}\nprobe_after() {\n    printf after\n}'
+    while IFS='|' read -r name body; do
+        [ -n "$name" ] || continue
+        printf -v body '%b' "$body"
+        got="$(_nl_shaken_around "$body")"
+        assert_eq "$got" "$want" "$name"
+    done <<'CASES'
+a program quoted over lines|    awk '\n    /x/ { if (a) {\n    # it is "one\n    }\n    /{/ { n++ }\n    ' f
+an unclosed brace in one|    awk '\n    { s = "}" "}"\n    }\n    ' f
+a double quoted text over lines|    echo "a {\n    b '{ \\" {\n    c"
+a brace in a comment|    # a lone { and it's\n    :
+a here document|    cat <<-'X Y'\n\t} it's {{ "\n\tX Y
+a here document with a word bare|    cat <<EOT; echo {\n} }' `\nEOT\n    echo }
+two here documents of one line|    cat <<A - <<\\B\n{'\nA\n}"\nB
+a here string|    cat <<< "{"
+a shift and not a here document|    echo $(( 1 << 2 )); (( x = 1 <<\n 3 ))
+a word with braces in it|    echo {a,b} x{ }y
+a strip by a quoted brace|    a="${b%'}'}"; a="${b:-'}'}"; a=${b#\\}}
+an expansion in an expansion|    a="${b:-"${c:-{}"}"
+a quote in a capture in a quote|    a="$(echo "}" '"' "$(echo '}')")"
+a case in a capture|    a="$(case x in a) echo "{" ;; (b) echo '}' ;; esac)"
+an ansi quote|    a=$'\\'}{'
+back quotes|    a=`echo '}' "}"`
+a hash inside a word|    a=${b#x} c=$# ; echo a#{
+a block in the block|    { :; }\n    {\n    :\n    }
+a strip of a quote written as an ansi one|    x="${1//$'\\''/x}"; y=${1//$'}'/{}
+a shift in a subscript|    a[1<<2]=x; b[c[1]]=y
+a shift in a loop of arithmetic|    for (( i = 1 << 2; i; i-- )); do :; done
+a function in the function|    function inner {\n        :\n    }\n    function other { :; }
+a coprocess|    coproc {\n        :\n    }\n    coproc NAME {\n        :\n    }
+a timed block|    time {\n        :\n    }\n    time -p {\n        :\n    }
+a hash in a pattern|    [[ $1 =~ (^|[[:space:]])#(.*)$ ]] && {\n        :\n    }
+a brace in a pattern|    [[ $1 =~ (^|{) || $1 == *[{]* ]] && {\n        :\n    }
+a test over lines|    [[ a == b &&\n        c < {d \n    ]] || {\n        :\n    }
+a brace after a quote over lines|    echo "a\nb" }
+a brace after an ansi quote over lines|    echo $'a\nb' {
+a brace that is a pattern|    case $1 in\n        {) : ;;\n        a|{b) : ;;\n        (x) { :; } ;;\n        in) :\n    esac
+a here document with an ansi word|    cat <<$'E'\n}'\nE
+a here document in a capture|    a="$(cat <<E\n}"' (\nE\n)"
+a word that begins as a comment does|    echo a;#}\n    echo $#}
+CASES
+}
+
+#[test]
+it_drops_a_function_whose_brace_is_on_the_next_line() {
+    # Cut at the line of the name alone, the block after it stayed and ran
+    # while the file loaded.
+    use super::lower::scan
+    local d; d="$(mktemp -d)"
+    printf 'probe_gone()\n{\n    echo ran\n}\nprobe_kept()\n{\n    :\n}\nprobe_sub()\n(\n    :\n)\n' > "$d/mod.sh"
+    printf 'probe_kept\n' > "$d/keep"
+    assert_eq "$(_nl_shake "$d/mod.sh" "$d/keep")" \
+        $'probe_kept()\n{\n    :\n}\nprobe_sub()\n(\n    :\n)'
+    rm -rf "$d"
+}
+
+#[test]
+it_keeps_what_a_file_calls_at_its_own_level_and_no_more() {
+    # The roots are read off the same scan. A count left open by a quoted text
+    # hid the call below it, and its function was dropped with the call left.
+    local d; d="$(mktemp -d)"
+    mkdir -p "$d/lib"
+    printf '#!/usr/bin/env nutshell\nuse modgraph\nmodgraph_build "$1"\nmodgraph_modules\n' > "$d/prog.sh"
+    assert_ok "$_LOWER" "$d/prog.sh" -o "$d/low.sh"
+    local left; left="$(grep -oE '^(modgraph_(audit|cycle)|log_error|validate_[a-z_]*)\(\)' "$d/low.sh")"
+    assert_eq "$left" "" "kept and called by nothing"
+    assert_eq "$(bash -c '. "$1"; modgraph_build "$2"; modgraph_modules' _ "$d/low.sh" "$NUTSHELL_ROOT")" \
+        "$(bash -c '. "$1/init"; use modgraph; modgraph_build "$1"; modgraph_modules' _ "$NUTSHELL_ROOT")"
+    rm -rf "$d"
+}
+
+#[test]
+it_ends_well_when_the_interpreter_runs_it() {
+    # The trap that takes the scratch directory away outlived the function that
+    # set it, and fired again as the sourced file returned.
+    local d out rc=0; d="$(mktemp -d)"
+    mkdir "$d/tmp"
+    printf '#!/usr/bin/env nutshell\nuse os\n' > "$d/prog.sh"
+    out="$(TMPDIR="$d/tmp" "${NUTSHELL_ROOT}/bin/nutshell" "$_LOWER" "$d/prog.sh" -o "$d/low.sh" 2>&1)" || rc=$?
+    assert_eq "$rc:$out" "0:"
+    assert_ok test -s "$d/low.sh"
+    assert_eq "$(ls -A "$d/tmp")" "" "a scratch directory was left"
+    rm -rf "$d"
+}
+
+#[test]
+it_writes_nothing_where_the_dropping_failed() {
+    # An awk that stops half way left an empty file and status 0.
+    local d out rc=0; d="$(mktemp -d)"
+    printf '#!/usr/bin/env nutshell\nuse os\n' > "$d/prog.sh"
+    mkdir "$d/bin"; printf '#!/bin/sh\nexit 2\n' > "$d/bin/awk"; chmod +x "$d/bin/awk"
+    out="$(PATH="$d/bin:$PATH" "$_LOWER" "$d/prog.sh" -o "$d/low.sh" 2>&1)" || rc=$?
+    assert_eq "$rc" "1"
+    assert_contains "$out" "$d/prog.sh"
+    assert_fails test -e "$d/low.sh"
+    rm -rf "$d"
 }

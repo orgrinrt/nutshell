@@ -20,13 +20,38 @@ use string
 # through `eval` so a POSIX shell never parses it: each capture is a fork, and
 # this file loads with `json`, before a script's first line.
 if [ -n "${BASH_VERSION:-}" ]; then  # any bash: $'...' quoting
-    eval "_JSON_NL=\$'\\n' _JSON_TAB=\$'\\t'"
+    eval "_JSON_NL=\$'\\n' _JSON_TAB=\$'\\t' _JSON_CTL=\$'\\001\\002\\003\\004\\005\\006\\007\\010\\013\\014\\015\\016\\017\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\\177'"
 else
     _JSON_NL="$(printf '\n.')"; _JSON_NL="${_JSON_NL%.}"
     _JSON_TAB="$(printf '\t.')"; _JSON_TAB="${_JSON_TAB%.}"
+    _JSON_CTL="$(printf '\001\002\003\004\005\006\007\010\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177')"
 fi
 
 # -----------------------------------------------------------------------------
+
+# _json_quote <text> -> `_json_q`, the text as a JSON string with its quotes: the
+# spelling every reader and writer here gives it. Backslash first, since any other
+# order escapes the backslashes it adds. The other control characters, `_JSON_CTL`,
+# are looked for one by one with the escape of each, and only in a text that has one.
+_json_quote() {
+    local ctl ch esc
+    _json_q="$1"
+    str_replace "$_json_q" '\' '\\' _json_q
+    str_replace "$_json_q" '"' '\"' _json_q
+    str_replace "$_json_q" "$_JSON_NL" '\n' _json_q
+    str_replace "$_json_q" "$_JSON_TAB" '\t' _json_q
+    case "$_json_q" in *[[:cntrl:]]*)
+        ctl="$_JSON_CTL"
+        for esc in '\u0001' '\u0002' '\u0003' '\u0004' '\u0005' '\u0006' '\u0007' '\b' \
+            '\u000b' '\f' '\r' '\u000e' '\u000f' '\u0010' '\u0011' '\u0012' '\u0013' '\u0014' \
+            '\u0015' '\u0016' '\u0017' '\u0018' '\u0019' '\u001a' '\u001b' '\u001c' '\u001d' \
+            '\u001e' '\u001f' '\u007f'; do
+            ch="${ctl%"${ctl#?}"}"; ctl="${ctl#?}"
+            case "$_json_q" in *"$ch"*) str_replace "$_json_q" "$ch" "$esc" _json_q ;; esac
+        done ;;
+    esac
+    _json_q="\"$_json_q\""
+}
 
 # What `json_object` in `lib/json.sh` prints, where its documentation is.
 # Usage: _json_object_build "key1" "value1" ... -> the object
@@ -43,18 +68,12 @@ _json_object_build() {
         [ "$first" -eq 0 ] && result="${result},"
         first=0
 
-        # Escape special characters in value
-        # Backslash first. Any other order escapes the backslashes it adds.
-        str_replace "$value" '\' '\\' value
-        str_replace "$value" '"' '\"' value
-        str_replace "$value" "$_JSON_NL" '\n' value
-        str_replace "$value" "$_JSON_TAB" '\t' value
-
-        result="${result}""\"${key}\":\"${value}\""
+        _json_quote "$key"; result="${result}${_json_q}:"
+        _json_quote "$value"; result="${result}${_json_q}"
     done
 
-    result="${result}""}"
-    echo "$result"
+    result="${result}}"
+    printf '%s\n' "$result"
 }
 
 # What `json_array` in `lib/json.sh` prints.
@@ -62,23 +81,16 @@ _json_object_build() {
 #[pub(super)]
 _json_array_build() {
     local result="["
-    local first=1
+    local first=1 value
 
     for value in "$@"; do
         [ "$first" -eq 0 ] && result="${result},"
         first=0
 
-        # Escape special characters
-        # Backslash first. Any other order escapes the backslashes it adds.
-        str_replace "$value" '\' '\\' value
-        str_replace "$value" '"' '\"' value
-        str_replace "$value" "$_JSON_NL" '\n' value
-        str_replace "$value" "$_JSON_TAB" '\t' value
-
-        result="${result}""\"${value}\""
+        _json_quote "$value"; result="${result}${_json_q}"
     done
 
-    result="${result}""]"
-    echo "$result"
+    result="${result}]"
+    printf '%s\n' "$result"
 }
 

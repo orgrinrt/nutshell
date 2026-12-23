@@ -143,7 +143,7 @@ _toml_cache_load() {
         [[ -f "$_tca" && ! -L "$_tca" && -r "$_tca" ]] || return 1
         local -a from=("${_TOML_CACHE_FLOOR}/bash.sh" "${_TOML_CACHE_FLOOR}/bash_lex.sh" \
             "${_TOML_CACHE_FLOOR}/bash_path.sh" "$_TOML_CACHE_SELF")
-        [[ -z "$kind" ]] || from+=("${_TOML_CACHE_FLOOR}/${_TOML_BACKEND}.sh" "${_TOML_CACHE_FLOOR}/from_json.sh" \
+        [[ -z "$kind" ]] || from+=("${_TOML_CACHE_FLOOR}/${_TOML_BACKEND}.sh" "${_TOML_CACHE_FLOOR}/strict.sh" "${_TOML_CACHE_FLOOR}/from_json.sh" \
             "${_TOML_CACHE_FLOOR}/../../json/impl/bash_parse.sh" "${_TOML_CACHE_FLOOR}/../../toml.sh" "$_TOML_TOOL")
         for g in "${from[@]}"; do
             [[ "$_tca" -nt "$g" ]] || return 1
@@ -235,7 +235,7 @@ _toml_jcache_load() {
     ! _toml_cache_recall "$_tca" "$src" || { _tj_json="$_tcm"; return 0; }
     [[ -f "$_tca" && ! -L "$_tca" && -r "$_tca" ]] || return 1
     for g in "${_TOML_CACHE_FLOOR}/bash.sh" "${_TOML_CACHE_FLOOR}/bash_lex.sh" \
-        "${_TOML_CACHE_FLOOR}/bash_path.sh" "${_TOML_CACHE_FLOOR}/taplo.sh" \
+        "${_TOML_CACHE_FLOOR}/bash_path.sh" "${_TOML_CACHE_FLOOR}/taplo.sh" "${_TOML_CACHE_FLOOR}/strict.sh" \
         "${_TOML_CACHE_FLOOR}/../emit.sh" "${_TOML_CACHE_FLOOR}/../large.sh" \
         "${_TOML_CACHE_FLOOR}/../../toml.sh" "$_TOML_CACHE_SELF"; do
         [[ "$_tca" -nt "$g" ]] || return 1

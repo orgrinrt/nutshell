@@ -362,8 +362,13 @@ toml_unset() {
 # nothing else; an index in it is refused, with a path that is a table, a
 # value, or inside an inline table.
 # Usage: toml_append_table "file.toml" "row" -> prints row.3, returns 2 for a path one header cannot add to
-toml_append_table() {
-    local file="${1:-}" key="${2:-}" verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" IFS=$' \t\n'
+toml_append_table() { _tw_add_row "${1:-}" "${2:-}" ""; }
+
+# A row put after the others of an array of tables, and its path printed.
+# Usage: _tw_add_row <file> <path> <text of its keys, or none> -> returns as `toml_append_table` does
+#[pub(lib)]
+_tw_add_row() {
+    local file="$1" key="$2" body="$3" verb="append a table to" node=R seg t i last e k n=0 addr="" whole="" IFS=$' \t\n'
     [[ -n "$file" && -n "$key" ]] || return 1
     [[ -f "$file" ]] || { : > "$file" 2>/dev/null || return 1; }
     _toml_open "$file" || return $?
@@ -399,25 +404,55 @@ toml_append_table() {
         esac
     done
     _tw_read "$file"
-    e=${#_tw_lines[@]}
+    e=-1
     if (( n )); then
-        e=-1
         for k in "${!_TOML_E[@]}"; do
             [[ "$k" == "$node" || "$k" == "$node$_TOML_US"* ]] && (( _TOML_E[$k] > e )) && e="${_TOML_E[$k]}"
         done
-        for (( k = e + 1; k < ${#_tw_lines[@]}; k++ )); do
-            [[ "${_tw_lines[k]%$'\r'}" =~ $_TOML_RE_BLANK ]] || break
-        done
-        (( k < ${#_tw_lines[@]} )) || e=${#_tw_lines[@]}
     fi
-    if (( e < ${#_tw_lines[@]} )); then
-        _tw_edit $(( e + 1 )) "$e" "[[${whole}]]"
-        _tw_edit $(( e + 1 )) "$e" ""
-    else
-        e=${#_tw_lines[@]}
-        _tw_edit "$e" $(( e - 1 )) "[[${whole}]]"
-        (( e == 0 )) || [[ "${_tw_lines[e-1]%$'\r'}" =~ ^[[:blank:]]*$ ]] || _tw_edit "$e" $(( e - 1 )) ""
-    fi
+    _tw_row_in "$e" "[[${whole}]]${body:+$_TW_NL}$body"
     _tw_out "$file" || return 1
     printf '%s.%s\n' "$addr" "$n"
+}
+
+# A row's text put into `_tw_lines`, a blank line before it, after the last line
+# that holds a header or a key of the row above it: at the end of the file where
+# nothing but blanks and comments is left, or where there is no row above, -1.
+# Usage: _tw_row_in <line> <text> -> changes `_tw_lines`
+#[pub(lib)]
+_tw_row_in() {
+    local e="$1" k n=${#_tw_lines[@]}
+    if (( e >= 0 )); then
+        for (( k = e + 1; k < n; k++ )); do
+            [[ "${_tw_lines[k]%$'\r'}" =~ $_TOML_RE_BLANK ]] || break
+        done
+        (( k < n )) || e=-1
+    fi
+    if (( e >= 0 )); then
+        _tw_edit $(( e + 1 )) "$e" "$2"
+        _tw_edit $(( e + 1 )) "$e" ""
+    else
+        _tw_edit "$n" $(( n - 1 )) "$2"
+        (( n == 0 )) || [[ "${_tw_lines[n-1]%$'\r'}" =~ ^[[:blank:]]*$ ]] || _tw_edit "$n" $(( n - 1 )) ""
+    fi
+}
+
+# Keys and values as the lines of a table, each value as `toml_set` writes it. The
+# tree in place is lost.
+# Usage: _tw_fields <key> <value>... -> `_twf_out`; returns 2 and says why for a key without a value, one given twice and one no file can hold
+#[pub(lib)]
+_tw_fields() {
+    local out="" written
+    _twf_out=""
+    while (( $# )); do
+        (( $# > 1 )) || { _tw_deny "the field $1 has no value"; return 2; }
+        _tw_key "$1" || return 2
+        written="$(_toml_write_value "$2")"
+        out+="${out:+$_TW_NL}$_twk_out = $written"
+        shift 2
+    done
+    # The reader says what two of a name are, and any other fault there might be.
+    _TOML_ID=""
+    _toml_parse_text fields "$out" || { _tw_deny "${_TOML_ERR#toml: fields:*: }"; return 2; }
+    _twf_out="$out"
 }

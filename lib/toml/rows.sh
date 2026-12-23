@@ -28,6 +28,7 @@
 #   toml_row_find   where the rows are whose key holds a value
 #   toml_row_get    one field of the one row
 #   toml_row_set    the same field, set in place
+#   toml_row_append a row put after the last, its fields with it
 
 [ -n "${_NUTSHELL_TOML_ROWS_SH:-}" ] && return 0
 _NUTSHELL_TOML_ROWS_SH=1
@@ -265,6 +266,48 @@ toml_row_get() {
     _trw_one "$1" "$2" "$3" "$4" || return $?
     _toml_path_split "$_trw_path.$5" && _toml_lookup && _toml_text "$_tl_node" || return 1
     printf '%s\n' "$_tx_out"
+}
+
+#[pub]
+# Append a row to an array of tables with its fields, in one write, and print its
+# path.
+#
+# The row goes where `toml_append_table` puts one, and the fields are written in the
+# order given. A field is one key of the row, taken as it is, dots and all, and its
+# value is as `toml_set` takes one. An array the file has not got yet is opened at
+# its end, and so is a file that is not there. A field without a value, or given
+# twice, is refused with the file as it was.
+#
+# The file is walked and not parsed where the array is named by one key, so a row
+# goes onto thousands in the time of one read and one write.
+# Usage: toml_row_append "tasks.toml" task id T-5 status open -> prints task.17; returns 2 for a path one header cannot add to or fields that make no table
+toml_row_append() {
+    local file="${1:-}" array="${2:-}" key="${2:-}" verb="append a row to" e i IFS=$' \t\n'
+    local _twf_out _twk_out _ts_out
+    [[ -n "$file" && -n "$array" ]] || return 1
+    shift 2
+    _tw_fields "$@" || return 2
+    if [[ -f "$file" && -r "$file" ]] && _toml_path_split "$array" && (( ${#_tp_pseg[@]} == 1 )) \
+        && ! IFS= read -r -d '' _trw_text < "$file"; then
+        mapfile -t _trw_lines <<< "$_trw_text"
+        _tf_look_for ""
+        if _trw_scan "${_tp_pseg[0]}" ""; then
+            i=$(( ${#_trw_from[@]} - 1 )) e=-1
+            if (( i >= 0 )); then
+                # Up from where the row's part of the file ends to its last key.
+                e="${_trw_to[i]}"
+                while [[ "${_TL[e]}" =~ $_TOML_RE_BLANK ]]; do e=$(( e - 1 )); done
+            fi
+            _tw_read "$file"
+            _tw_key "${_tp_pseg[0]}" || return 2
+            _tw_row_in "$e" "[[$_twk_out]]${_twf_out:+$_TW_NL}$_twf_out"
+            _toml_seg_show "${_tp_pseg[0]}"
+            _tw_out "$file" || return 1
+            printf '%s.%s\n' "$_ts_out" "$(( i + 1 ))"
+            return 0
+        fi
+    fi
+    _tw_add_row "$file" "$array" "$_twf_out"
 }
 
 #[pub]

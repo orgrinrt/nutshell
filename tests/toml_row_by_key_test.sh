@@ -422,3 +422,86 @@ it_matches_no_row_by_a_key_with_a_separator_in_it() {
     done
     rm -rf "$d"
 }
+
+# _tra_same <file text> <array> <fields...> -> the file after `toml_row_append`, and
+# whether it is what `toml_append_table` and a `toml_set` a field leave of the same
+_tra_both() {
+    local d text="$1" array="$2" at one two; shift 2
+    d="$(mktemp -d)"
+    printf '%b' "$text" > "$d/one.toml"; cp "$d/one.toml" "$d/two.toml"
+    one="$(toml_row_append "$d/one.toml" "$array" "$@")"
+    two="$(toml_append_table "$d/two.toml" "$array")"
+    at="$two"
+    while (( $# )); do toml_set "$d/two.toml" "$at.$1" "$2" || at=refused; shift 2; done
+    _TRA_AT="$one|$two"
+    _TRA_ONE="$(cat "$d/one.toml"; printf .)" _TRA_TWO="$(cat "$d/two.toml"; printf .)"
+    rm -rf "$d"
+}
+
+#[test]
+it_appends_a_row_with_its_fields_as_a_table_and_a_write_for_each_would() {
+    local text name
+    while IFS='|' read -r name text; do
+        [[ -n "$name" ]] || continue
+        _tra_both "$text" task id T-9 n 42 done false note $'two\n"lines"' tags '["a", "b"]'
+        assert_eq "${_TRA_AT%|*}" "${_TRA_AT#*|}" "$name, the path"
+        assert_eq "$_TRA_ONE" "$_TRA_TWO" "$name"
+    done <<'CASES'
+an empty file|
+no such array|a = 1\n[b]\nc = 2\n
+one row|[[task]]\nid = "T-1"\n
+rows at the end|x = 1\n\n[[task]]\nid = "T-1"\n\n[[task]]\nid = "T-2" # c\n
+rows and then a table|[[task]]\nid = "T-1"\n\n# about b\n[b]\nc = 2\n
+a table under the last row|[[task]]\nid = "T-1"\n[task.more]\nk = 1\n\n[b]\nc = 2\n
+a comment and blanks after the last|[[task]]\nid = "T-1"\n\n# the end\n\n
+a last line with no end|[[task]]\nid = "T-1"
+a string over lines at the end|[[task]]\nid = """\n# not one\n\n"""\n[b]\n
+an array over lines at the end|[[task]]\nid = [\n  1, # one\n\n]\n[b]\n
+lines ended as on Windows|[[task]]\r\nid = "T-1"\r\n[b]\r\nc = 1\r\n
+a mark at the head|\xef\xbb\xbf[[task]]\nid = "T-1"\n
+a header in a string|note = """\n[[task]]\n"""\n[[task]]\nid = 1\n
+CASES
+}
+
+#[test]
+it_appends_a_row_to_an_array_named_by_a_path_as_well() {
+    _tra_both '[a]\nb = 1\n[[a.rows]]\nid = 1\n[c]\n' a.rows id 2
+    assert_eq "$_TRA_AT" "a.rows.1|a.rows.1"
+    assert_eq "$_TRA_ONE" "$_TRA_TWO"
+}
+
+#[test]
+it_refuses_a_row_it_cannot_write_with_the_file_as_it_was() {
+    local d out rc args; d="$(mktemp -d)"
+    while IFS='|' read -r text args out; do
+        [[ -n "$args" ]] || continue
+        printf '%b' "$text" > "$d/f.toml"
+        rc=0
+        # shellcheck disable=SC2086
+        got="$(toml_row_append "$d/f.toml" $args 2>&1)" || rc=$?
+        assert_eq "$rc" "2" "$args"
+        assert_contains "$got" "$out" "$args"
+        assert_eq "$(cat "$d/f.toml"; printf .)" "$(printf '%b' "$text"; printf .)" "$args, the file"
+    done <<'CASES'
+[[t]]\nid = 1\n|t id 2 id 3|defined twice
+[[t]]\nid = 1\n|t id|has no value
+[t]\nid = 1\n|t id 2|not an array of tables
+t = 1\n|t id 2|not an array of tables
+t = [1]\n|t id 2|not an array of tables
+CASES
+    # No fields, a file that is not there and one key with a dot in it.
+    assert_eq "$(toml_row_append "$d/new.toml" t a.b 1) $(toml_row_append "$d/new.toml" t)" "t.0 t.1"
+    assert_eq "$(cat "$d/new.toml")" $'[[t]]\n"a.b" = 1\n\n[[t]]'
+    rm -rf "$d"
+}
+
+#[test]
+it_appends_to_many_rows_without_reading_each() {
+    local d t0; d="$(mktemp -d)"
+    { local i; for i in {1..6000}; do printf '[[task]]\nid = "T-%s"\nnote = "some words on it"\nstate = "open"\n\n' "$i"; done; } > "$d/f.toml"
+    # A parse of the whole file says so.
+    t0="$(eval "$(declare -f _toml_open | sed '1s/.*/_tra_open()/')"; _toml_open() { printf 'opened '; _tra_open "$@"; }; toml_row_append "$d/f.toml" task id T-x)"
+    assert_eq "$t0" "task.6000"
+    assert_eq "$(tail -n 4 "$d/f.toml")" $'state = "open"\n\n[[task]]\nid = "T-x"'
+    rm -rf "$d"
+}

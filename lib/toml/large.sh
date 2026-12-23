@@ -25,9 +25,9 @@ use super::toml super::toml::impl::bash super::toml::impl::bash_path super::toml
 
 # The size in bytes from which a file takes this path, measured rather than
 # guessed: `benches/toml-json` prices the ways from 1 KB up, and there awk and the
-# floor cost the same, 60 ms a start, where finding a tool and reading its JSON into
-# a tree cost 90. Below this the tree route stands, with the process keeping the
-# tree it built.
+# floor are within some 10 ms of each other, where finding a tool and reading its
+# JSON into a tree cost twice either. Below this the tree route stands, with the
+# process keeping the tree it built.
 _TOML_JSON_LARGE=1024
 
 # Usage: _tj_large <file> -> the file's JSON printed, rc 0; rc 3 where the file is not

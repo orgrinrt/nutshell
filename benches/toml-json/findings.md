@@ -139,22 +139,32 @@ take the tree route.
 date-time, an integer past 64 bits, a `null` or a key with a separator in it is
 the floor's whatever its size, so the taplo arms do not describe it.
 
-## Written by awk, 23 December 2026, runs `results/20261223122855` to `results/20261223123040`
+## Written by awk, 23 December 2026
 
 A large file no longer goes to a reader of TOML and back: `awk_json.sh` writes the
-JSON as it reads the text. The runs before are of the commit before, on the same
-machine in the same hour (`taplo, cold` and `floor, cold` of the arms as they
-were); the machine was running tests of its own through both, at a load of 3 to 7
-on 4 cores, so the ratios are worth more than the milliseconds.
+JSON as it reads the text. Before are the runs `results/20261223140825` to
+`20261223140910`, this same bench over the commit the work began on, where the arm
+that hides taplo and yq is the bash reader as well; after are `20261223140621` to
+`20261223140823`. The machine was running other work through both, at a load of
+about 2 on 4 cores, so the ratios are worth more than the milliseconds. The best of
+three starts, and the worst:
 
-| per start, cold | before, taplo here | before, no tool | after |
+| per start, cold, ms | before, taplo here | before, no tool | after |
 |---|---|---|---|
-| 1 KB | 108 | 52 | 54 |
-| 2 KB | 107 | 68 | 58 |
-| 4 KB | 120 | 71 | 62 |
-| 1 MB | 504 | 3590 | 271 to 369 |
-| 4 MB | 1581, November | 10933, November | 982 |
-| one line of 900 KB | over 28 s | not run | 498 to 607 |
+| 1 KB | 112 to 134 | 63 to 67 | 56 to 64 |
+| 2 KB | 132 to 149 | 63 to 75 | 58 to 60 |
+| 4 KB | 122 to 143 | 75 to 90 | 55 to 66 |
+| 1 MB | 579 to 602 | 4043 to 4518 | 257 to 415 |
+| 4 MB | 1581, November | 10933, November | 1022 to 1168 |
+| one line of 900 KB | 198610, by hand, one start | not run | 590 to 667 |
+| one string of 300000 escapes | 552 to 624, by hand | not run | 531 to 632 |
+
+The runs `20261223122855` to `20261223123040` are of the same day and an earlier
+state of the program, whose time on a string of many escapes grew with the square of
+it: 31 s for the last row, by hand.
+
+With no tool the reader in bash is level with awk up to 2 KB, 48 to 54 ms against 55
+to 81 at 1 KB, and behind it from 4.
 
 What moved it:
 
@@ -167,7 +177,7 @@ What moved it:
   version and reading its JSON into a tree. The path of a large file begins at 1 KB
   now and not at 4.
 
-The 4 MB targets are missed, 982 ms cold against 500 and 523 warm against 500, and
+The 4 MB targets are missed, 1022 ms cold against 500 and 506 warm against 500, and
 the floor's 2 s by far, as it was. On its own awk takes 0.5 s of the cold run; the
 rest is bash holding a text of 4 MB, read, compared with the kept one and printed,
 which is what a warm start costs as well.

@@ -1,0 +1,7 @@
+case      toml_to_json over 900 KB, one inline table on one line, 3 starts per arm
+size      900
+repeats   3
+baseline  the tools here, cold
+bash      5.2.21(1)-release
+host      Linux x86_64
+taken     2026-12-23T14:08:17Z

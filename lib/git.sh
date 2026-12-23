@@ -5,7 +5,8 @@
 # Part of nutshell - Everything you need, in a nutshell.
 # https://github.com/orgrinrt/nutshell
 #
-# Layer 0: shells out to git and nothing else.
+# Layer 0: shells out to git, 2.24 or newer, and nothing else: an older one does
+# not know `--end-of-options`, and what asks for it finds nothing there.
 #
 # Reading, never writing. A module that could commit or push is a module
 # somebody eventually calls by accident from a check script, and the blast
@@ -134,7 +135,7 @@ git_branch() {
 # remote-tracking refs the clone already has;
 # `--live` asks the remote itself, which needs the network, and gives up on one
 # that has not answered after `NUT_GIT_LIVE_TIMEOUT` seconds (see
-# `_git_ls_remote`).
+# `_git_ls_remote`). With `--or-head` it may have to ask twice.
 # Fails where there is no such remote or it has none of the preferred branches;
 # `--or-head` instead answers the branch the remote's HEAD names then.
 #[pub]
@@ -337,7 +338,7 @@ git_tracked() {
 # `git ls-remote` that cannot sit on a prompt, nor on a connection for good. The
 # whole of it has `NUT_GIT_LIVE_TIMEOUT` seconds, 20 where that is unset or no
 # whole number over 0, a connect nobody answers included, and is stopped then.
-# An ssh remote is asked with no prompt unless the caller names its own ssh.
+# Nothing it runs can ask a person anything, by an ssh the caller names either.
 _git_ls_remote() {
     local dir=$1 secs="${NUT_GIT_LIVE_TIMEOUT:-20}"; shift
     case "$secs" in ''|0*|*[!0-9]*) secs=20 ;; esac

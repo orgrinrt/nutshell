@@ -19,8 +19,10 @@ _pr_begin() {
 _pr_end() { rm -rf "$_PRT"; }
 
 # _pr_gone <pid> -> nothing runs under that pid any more: there is no such process,
-# or it is one that has ended and waits for its parent to ask how
+# or it is one that has ended and waits for its parent to ask how; not where there
+# is no pid, since then nothing was started
 _pr_gone() {
+    [ -n "$1" ] || return 1
     case "$(ps -o stat= -p "$1" 2>/dev/null)" in ''|Z*) return 0 ;; esac
     return 1
 }
@@ -193,6 +195,96 @@ it_leaves_no_timer_behind_a_command_that_ended() {
     # Only `ps` and the capture around it are this shell's children now.
     assert_ok test "$(printf '%s\n' "$after" | awk -v p="$before" '$1 == p' | wc -l)" -le 1
 }
+#[test]
+it_answers_the_same_under_set_e_where_the_command_is_stopped() {
+    # The timer is a subshell, which has the caller's `set -e`, in dash even where
+    # the caller is on the left of `||`; a `wait` cut short ended it before it had
+    # said what it did, or killed what does not heed being asked.
+    _pr_begin
+    local sh body want out
+    for sh in bash dash; do
+        command -v "$sh" >/dev/null 2>&1 || continue
+        for body in "tail -f /dev/null" "sh -c 'trap \"\" TERM; while :; do :; done'"; do
+            out="$(PATH="$_PRT/bin:$PATH" "$sh" -c '. "$1/lib/shell.sh"; set -e; eval "_nut_bounded 3 $2" || printf "or%s;" "$?"
+                (set -e; eval "_nut_bounded 3 $2"; printf "not here"); printf "%s" "$?"' _ "$NUTSHELL_ROOT" "$body" 2>&1)" || true
+            assert_contains "$out" "or124;" "$sh: $body"
+            assert_not_contains "$out" "not here" "$sh: $body"
+            PATH="$_PRT/bin:$PATH" "$sh" -c '. "$1/lib/shell.sh"; set -e; eval "_nut_bounded 3 $2"' _ "$NUTSHELL_ROOT" "$body" >/dev/null 2>&1
+            assert_eq "$?" "124" "$sh, bare: $body"
+        done
+    done
+    _pr_end
+}
+
+#[test]
+it_kills_a_child_that_does_not_heed_being_asked_under_set_e() {
+    _pr_begin
+    local sh
+    for sh in bash dash; do
+        command -v "$sh" >/dev/null 2>&1 || continue
+        rm -f "$_PRT/child"
+        PATH="$_PRT/bin:$PATH" "$sh" -c '. "$1/lib/shell.sh"; set -e; _nut_bounded 3 sh -c "(trap \"\" TERM; while :; do :; done) & echo \$! > \"\$0/child\"; wait" "$2" || :' _ "$NUTSHELL_ROOT" "$_PRT" >/dev/null 2>&1
+        assert_ok _pr_gone "$(cat "$_PRT/child")"
+    done
+    _pr_end
+}
+
+#[test]
+it_does_not_wait_out_the_limit_where_the_timer_cannot_be_told() {
+    # With TERM ignored from the start no shell can trap it, so the timer has to
+    # see for itself that the command is gone. A limit of a minute, and what is
+    # checked is that nothing near it passed.
+    local sh t0
+    for sh in bash dash; do
+        command -v "$sh" >/dev/null 2>&1 || continue
+        t0=$SECONDS
+        ( trap '' TERM; "$sh" -c '. "$1/lib/shell.sh"; _nut_bounded 60 true' _ "$NUTSHELL_ROOT" )
+        assert_ok test "$(( SECONDS - t0 ))" -lt 20
+    done
+}
+
+#[test]
+it_gives_the_commands_status_where_a_trap_ran_meanwhile() {
+    # The trap outlasts the command: it lets it end and then waits until it is
+    # gone, so the `wait` it cut short is the last there was.
+    _pr_begin
+    local how out sh
+    for how in "" timeout; do
+        for sh in bash dash; do
+            command -v "$sh" >/dev/null 2>&1 || continue
+            # dash has the timer alone.
+            [ "$sh$how" = "dash" ] && continue
+            rm -f "$_PRT/go" "$_PRT/up"
+            out="$("$sh" -c '
+                if [ -n "$BASH_VERSION" ]; then . "$1/init"; use proc; [ -z "$3" ] || deps_hide "$3"
+                else . "$1/lib/shell.sh"; proc_bounded() { _nut_bounded "$@"; }; fi
+                trap "touch \"$2/go\"; while [ ! -e \"$2/over\" ]; do :; done; rm \"$2/over\"" USR1
+                me=$$; ( while [ ! -e "$2/up" ]; do :; done; kill -USR1 "$me" ) &
+                proc_bounded 30 sh -c "touch \"\$0/up\"; while [ ! -e \"\$0/go\" ]; do :; done; touch \"\$0/over\"; exit 7" "$2"
+                printf "%s" "$?"' _ "$NUTSHELL_ROOT" "$_PRT" "$how" 2>&1)"
+            assert_eq "$out" "7" "$sh, hidden: [$how]"
+        done
+    done
+    _pr_end
+}
+
+#[test]
+it_leaves_no_sleep_that_holds_what_the_caller_has_open() {
+    # A `sleep` left behind held a lock or a pipe of the caller's for its second.
+    # This one never ends by itself, and the command waits until it is there.
+    _pr_begin
+    printf '#!/bin/sh\necho $$ > "%s/asleep"\nexec tail -f /dev/null\n' "$_PRT" > "$_PRT/bin/sleep"
+    local sh
+    for sh in bash dash; do
+        command -v "$sh" >/dev/null 2>&1 || continue
+        rm -f "$_PRT/asleep"
+        PATH="$_PRT/bin:$PATH" "$sh" -c '. "$1/lib/shell.sh"; _nut_bounded 30 sh -c "while [ ! -s \"\$0/asleep\" ]; do :; done" "$2"' _ "$NUTSHELL_ROOT" "$_PRT"
+        assert_eq "$?" "0" "$sh"
+        assert_ok _pr_gone "$(cat "$_PRT/asleep")"
+    done
+    _pr_end
+}
+
 
 # --- the two callers ----------------------------------------------------------
 

@@ -10,10 +10,17 @@
 # seconds, and when they are up it is stopped with whatever it started, so a
 # caller reading its output through a pipe is not left waiting on a child of it.
 #
-# `timeout` does it where `deps` finds the one of coreutils, which ends a whole
-# process group. Where there is none, on macOS among others, and for a function
-# of the caller's, which no program can run, `lib/shell.sh` does it with a run in
-# the background and a timer. Both answer the same.
+# `timeout` does it where `deps` finds the one of coreutils. Where there is none,
+# on macOS among others, and for a function of the caller's, which no program can
+# run, `lib/shell.sh` does it with a run in the background and a timer. Both give
+# the same status. They differ at the edges:
+#   - `timeout` ends the process group the command runs in, so what started a
+#     group of its own, another `timeout` say, is left. The timer ends every
+#     process the command started that `ps` still shows under it, and without a
+#     `ps` the command alone. A caller that must not wait on such a one reads
+#     from a file and not through a pipe.
+#   - a command that opens the terminal itself is stopped there under `timeout`,
+#     until the limit, so one that asks a person something is not for this.
 #
 # Usage:
 #   use proc
@@ -33,7 +40,7 @@ _PROC_NL='
 # Run a command for at most so many whole seconds. It is asked to stop then, and
 # killed a second later if it is still there. Its standard input is empty, its
 # output goes where the caller's goes, and an interrupt ends the caller at once
-# and the command by its limit at the latest.
+# and the command by its limit at the latest. `$!` is another one after it.
 # Usage: proc_bounded 20 curl "$url" -> the command's status; 124 where it was stopped, 2 for a limit that is no whole number over 0
 proc_bounded() {
     case "${1:-}" in
@@ -62,10 +69,10 @@ _proc_timeout() {
     _nut_wait_for "$!"
     rc="$_nwf_rc"
     # 137 is its word for a command it had to kill, and for one that somebody
-    # else did; only the first can have used up its time.
+    # else did. The first had its time and a second more.
     if [ "$rc" = 137 ]; then
         to="${EPOCHSECONDS:-$(date +%s)}"
-        [ "$(( to - from ))" -lt "$secs" ] || rc=124
+        [ "$(( to - from ))" -le "$secs" ] || rc=124
     fi
     return "$rc"
 }

@@ -96,8 +96,7 @@ _nut_shell_ask() {
 # there is a shell that can load a module.
 #
 # The timer counts one `sleep 1` at a time, a plain `sleep` taking whole seconds
-# only and macOS having no `timeout`, so what it leaves running when it is
-# stopped ends within the second. What it was doing when it was stopped is its
+# only and macOS having no `timeout`; the one it is in ends with it. What it was doing when it was stopped is its
 # own exit status, so nothing is written anywhere to tell. The command reads
 # nothing: one in the background that reads the terminal is stopped by it.
 # Usage: _nut_bounded <seconds> <command> [args...] -> the command's status, 124 where it was stopped
@@ -107,22 +106,32 @@ _nut_bounded() {
     "$@" </dev/null &
     _nb_p=$!
     (
-        # The loops below split on blanks, whatever the caller holds.
+        # Its own way of failing and of splitting, whatever the caller holds: a
+        # `kill` that finds nobody and a `wait` cut short are what it lives on.
+        set +e
         unset IFS
-        trap 'exit 0' TERM
+        _nb_s=""
+        # The `sleep` goes with it, or it would hold what the caller has open.
+        trap '[ -z "$_nb_s" ] || kill "$_nb_s" 2>/dev/null; exit 0' TERM
         _nb_i=0
         while [ "$_nb_i" -lt "$_nb_n" ]; do
+            # The command is gone and the word of it did not arrive: sent before
+            # the trap stood, or to a process that was born not heeding TERM. The
+            # caller has waited for it by then, or is gone itself.
+            kill -0 "$_nb_p" 2>/dev/null || exit 0
             # Waited for, since a trap runs at once in a `wait` and only after a
             # command that is run in front.
-            sleep 1 & wait "$!"
+            sleep 1 & _nb_s=$!
+            wait "$_nb_s"
             _nb_i=$((_nb_i + 1))
         done
-        trap : TERM
+        trap 'kill "$_nb_s" 2>/dev/null' TERM
         _nb_all="$(_nut_started_by "$_nb_p")"
         kill -s TERM "$_nb_p" 2>/dev/null || exit 0
         for _nb_c in $_nb_all; do kill -s TERM "$_nb_c" 2>/dev/null; done
         # Until the command is gone, which ends this `wait`, or for the second.
-        sleep 1 & wait "$!"
+        sleep 1 & _nb_s=$!
+        wait "$_nb_s"
         _nb_all="$_nb_all $(_nut_started_by "$_nb_p")" _nb_left=""
         for _nb_c in $_nb_p $_nb_all; do kill -0 "$_nb_c" 2>/dev/null && _nb_left=1; done
         if [ -n "$_nb_left" ]; then
@@ -133,7 +142,7 @@ _nut_bounded() {
     ) >/dev/null 2>&1 </dev/null &
     _nb_w=$!
     _nut_wait_for "$_nb_p"; _nb_rc="$_nwf_rc"
-    kill "$_nb_w" 2>/dev/null
+    kill "$_nb_w" 2>/dev/null || :
     _nut_wait_for "$_nb_w"
     [ "$_nwf_rc" != 124 ] || return 124
     return "$_nb_rc"
@@ -141,14 +150,20 @@ _nut_bounded() {
 
 # Waits until a process of this shell is gone, and leaves its status in
 # `_nwf_rc`. A signal this shell has a trap for ends a `wait` early, with a
-# status over 128 and the process still there, so it is waited for again.
+# status over 128 that is the signal's, so it is waited for again: until it is
+# gone, and once more where it went while the trap ran, for the status it left.
 # Usage: _nut_wait_for <pid>
 #[pub(lib)]
 _nut_wait_for() {
     while :; do
         _nwf_rc=0; wait "$1" 2>/dev/null || _nwf_rc=$?
-        [ "$_nwf_rc" -gt 128 ] && kill -0 "$1" 2>/dev/null || return 0
+        [ "$_nwf_rc" -gt 128 ] || return 0
+        kill -0 "$1" 2>/dev/null || break
     done
+    # 127 where the shell keeps no status of one it has told of, which is then
+    # the one above.
+    _nwf_own=0; wait "$1" 2>/dev/null || _nwf_own=$?
+    [ "$_nwf_own" = 127 ] || _nwf_rc="$_nwf_own"
 }
 
 # Every process a process started that is still there, and what those started,

@@ -389,10 +389,11 @@ http_download() {
     local url="${1:-}"
     local output="${2:-}"
 
-    [[ -z "$url" ]] && return 1
-    [[ -z "$output" ]] && return 1
+    _HTTP_LAST_STATUS="" _HTTP_LAST_HEADERS="" _HTTP_LAST_BODY=""
+    [[ -z "$url" ]] && { _HTTP_LAST_BODY="URL required"; return 1; }
+    [[ -z "$output" ]] && { _HTTP_LAST_BODY="Output path required"; return 1; }
     _deps_follow
-    [[ "$_HTTP_READY" != "1" ]] && return 1
+    [[ "$_HTTP_READY" != "1" ]] && { _HTTP_LAST_BODY="$_HTTP_ERROR"; return 1; }
     shift 2
 
     _http_prepare "" "$@" || return $?
@@ -424,18 +425,12 @@ http_upload() {
     _http_prepare "" "$@" || return $?
     _http_no_rest http_upload || return 2
     if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then
-        local output
-        output=$(_http_curl_run -sS -w '\n%{http_code}' \
-            -X POST \
+        _http_curl_answer -X POST \
             -F "${field}=@${file}" \
             --max-time "$HTTP_TIMEOUT" \
             -A "$HTTP_USER_AGENT" \
             "${_HTTP_X_ARGS[@]}" \
-            "$url" 2>&1)
-
-        _HTTP_LAST_STATUS="${output##*$'\n'}"
-        _HTTP_LAST_BODY="${output%$'\n'*}"
-        _HTTP_LAST_HEADERS=""
+            "$url"
     else
         # wget doesn't support multipart form easily
         _HTTP_LAST_BODY="File upload not supported with wget"

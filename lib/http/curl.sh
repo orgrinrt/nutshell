@@ -30,6 +30,33 @@ _http_headers_last() {
     done <<< "$1"
 }
 
+# One run of curl, and what it answered. The headers and what curl itself says go
+# to files, apart from the body and from each other.
+# Usage: _http_curl_answer <curl args...> -> _HTTP_LAST_STATUS, _HTTP_LAST_HEADERS and _HTTP_LAST_BODY, the reason in the last where it returns 1
+#[pub(super)]
+_http_curl_answer() {
+    local apart output heads="" said rc=0
+    _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""
+    apart="$(mktemp -d "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || {
+        _HTTP_LAST_BODY="curl error: no temporary file"
+        return 1
+    }
+    # -s with -S: no progress, and the errors all the same. The status code comes
+    # after the body, on a line of its own.
+    output=$(_http_curl_run -sS -w '\n%{http_code}' -D "$apart/headers" "$@" 2>"$apart/said") || rc=$?
+    [[ ! -e "$apart/headers" ]] || heads="$(cat "$apart/headers")"
+    said="$(cat "$apart/said")"
+    rm -rf "$apart"
+    _HTTP_TRY_RC=$rc
+    if [[ "$rc" -ne 0 ]]; then
+        _HTTP_LAST_BODY="curl error: $said"
+        return 1
+    fi
+    _HTTP_LAST_STATUS="${output##*$'\n'}"
+    _HTTP_LAST_BODY="${output%$'\n'*}"
+    _http_headers_last "$heads"
+}
+
 # One attempt. The options are in _HTTP_O_REST and _HTTP_X_ARGS, taken by
 # `_http_prepare`, and the tool is _HTTP_CALL_BIN.
 # Usage: _http_request_curl <method> <url> <data> -> _HTTP_LAST_STATUS, _HTTP_LAST_HEADERS and _HTTP_LAST_BODY
@@ -39,19 +66,7 @@ _http_request_curl() {
     local url="${2:-}"
     local data="${3:-}"
 
-    # What curl says goes apart as well, so that nothing of it is in the body.
-    local apart
-    apart="$(mktemp -d "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || {
-        _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""
-        _HTTP_LAST_BODY="curl error: no temporary file"
-        return 1
-    }
-
     local -a curl_args=(
-        -s                              # Silent
-        -S                              # Show errors
-        -w '\n%{http_code}'             # Append status code
-        -D "$apart/headers"             # Headers, apart from the body
         -X "$method"                    # HTTP method
         --max-time "$HTTP_TIMEOUT"      # Timeout
         -A "$HTTP_USER_AGENT"           # User agent
@@ -70,28 +85,8 @@ _http_request_curl() {
     # The options, then what the caller handed on, then the URL
     curl_args+=("${_HTTP_X_ARGS[@]}" "${_HTTP_O_REST[@]}" "$url")
 
-    # Execute and capture output
-    local output heads="" said exit_code=0
-    output=$(_http_curl_run "${curl_args[@]}" 2>"$apart/said") || exit_code=$?
-    [[ ! -e "$apart/headers" ]] || heads="$(cat "$apart/headers")"
-    said="$(cat "$apart/said")"
-    rm -rf "$apart"
-    _HTTP_TRY_RC=$exit_code
-    _HTTP_LAST_STATUS=""
-
-    if [[ $exit_code -ne 0 ]]; then
-        _HTTP_LAST_HEADERS=""
-        _HTTP_LAST_BODY="curl error: $said"
-        return 1
-    fi
-
-    # The body, then the status code on a line of its own
-    _HTTP_LAST_STATUS="${output##*$'\n'}"
-    output="${output%$'\n'*}"
-
-    _http_headers_last "$heads"
+    _http_curl_answer "${curl_args[@]}" || return 1
     # A HEAD has no body, and curl prints the headers in its place.
-    [[ "$method" == HEAD ]] && output=""
-    _HTTP_LAST_BODY="$output"
+    [[ "$method" != HEAD ]] || _HTTP_LAST_BODY=""
     return 0
 }

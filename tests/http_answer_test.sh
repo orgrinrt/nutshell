@@ -193,3 +193,30 @@ it_keeps_what_curl_says_out_of_the_body() {
     http_get "http://127.0.0.1:1/"
     assert_contains "$(http_body)" "curl error: curl: (7)"
 }
+
+_ha_refused() {
+    _ha_begin 200:before
+    http_get "http://127.0.0.1:$PORT/x"
+    assert_fails http_download "" "$DIR/out"
+    assert_eq "$(http_status)|$(http_body)" "|URL required" "$1, no url"
+    assert_fails http_download "http://127.0.0.1:$PORT/x"
+    assert_eq "$(http_status)|$(http_body)" "|Output path required" "$1, nowhere to put it"
+    _ha_end
+}
+
+#[test]
+it_says_why_a_download_was_not_made() { _ha_each _ha_refused; }
+
+#[test]
+it_keeps_an_uploads_answer_and_fails_where_there_is_none() {
+    _ha_want_curl || return 0
+    _ha_begin "$_HA_LAST"
+    printf 'sent\n' > "$DIR/f"
+    assert_ok http_upload "http://127.0.0.1:$PORT/x" "$DIR/f"
+    assert_eq "$(http_status) $(http_header X-Which) $(http_body)" $'200 last one\n\ntwo'
+    assert_contains "$(srv_request "$DIR" 1)" "sent"
+    assert_fails http_upload "http://127.0.0.1:1/x" "$DIR/f"
+    assert_eq "$(http_status)" ""
+    assert_contains "$(http_body)" "curl error: curl: (7)"
+    _ha_end
+}

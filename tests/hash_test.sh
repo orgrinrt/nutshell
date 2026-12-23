@@ -511,3 +511,22 @@ it_hashes_under_a_shell_that_is_not_bash() {
         "$want"$'\n'"$want f"$'\n'"$want a\\b"$'\n'"$want f"$'\n'"rc1"
     _h_end
 }
+
+_h_pipes() {
+    # A pipe gives what it holds once, and a tool started by another process has
+    # another standard input.
+    local want
+    _h_setup
+    want="$("hash_$1" "$HROOT/f")"
+    assert_eq "$(printf 'hello\n' | "hash_$1_files" "$HROOT/f" /dev/stdin "$HROOT/no" 2>/dev/null)" \
+        "$want $HROOT/f"$'\n'"$want /dev/stdin" "$2, standard input"
+    assert_eq "$("hash_$1_files" /dev/stdin < "$HROOT/f")" "$want /dev/stdin" "$2, standard input from a file"
+    mkfifo "$HROOT/pipe"
+    printf 'hello\n' > "$HROOT/pipe" &
+    assert_eq "$("hash_$1_files" "$HROOT/pipe" "$HROOT/f")" "$want $HROOT/pipe"$'\n'"$want $HROOT/f" "$2, a pipe"
+    wait "$!"
+    _h_end
+}
+
+#[test]
+it_hashes_what_can_be_read_once_among_many() { _h_each _h_pipes; }

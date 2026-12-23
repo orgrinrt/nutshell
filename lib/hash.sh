@@ -183,11 +183,14 @@ _hash_files() {
         i=$((i + 1))
         case "$path" in
             *"$nl"*) log_error "hash: a path with a line end in it is left out: ${path}"; left=1; continue ;;
-            # Standard input to the tools, and a file to the one that hashes one.
-            -) alone=1 ;;
+            # Standard input to the tools, and a file to the one that hashes one. What
+            # is a descriptor of the caller's is another behind `xargs`.
+            -|/dev/*|/proc/*) alone=1 ;;
         esac
         if [ -r "$path" ] && [ ! -d "$path" ]; then
             kept="$kept \"\${$i}\""
+            # A pipe can be read once, and not again after a tool refused another.
+            [ -f "$path" ] || alone=1
         else
             log_error "hash: nothing readable at ${path}"; left=1
         fi

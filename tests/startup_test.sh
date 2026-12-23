@@ -292,6 +292,7 @@ it_lists_loaded_modules_by_the_names_a_use_takes() {
     assert_contains $'\n'"$out"$'\n' $'\nsuper::outer\n'
     assert_not_contains "$out" "/"
     assert_eq "$out" "$(printf '%s\n' "$out" | sort -u)"
+    assert_eq "$(bash -c 'set -euo pipefail; . "$1/init"; use os; nutshell_modules; echo reached' _ "$NUTSHELL_ROOT")" $'os\nreached'
     rm -rf "$d"
 }
 

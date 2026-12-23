@@ -37,7 +37,7 @@ _http_headers_last() {
 # Usage: _http_curl_answer <curl args...> -> _HTTP_LAST_STATUS, _HTTP_LAST_HEADERS and _HTTP_LAST_BODY, the reason in the last where it returns 1
 #[pub(super)]
 _http_curl_answer() {
-    local apart output body="" heads="" said rc=0
+    local apart output _http_text body heads said rc=0
     _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""
     apart="$(mktemp -d "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || {
         _HTTP_LAST_BODY="curl error: no temporary file"
@@ -47,8 +47,8 @@ _http_curl_answer() {
     # is left for the output, after the body where a `-o -` handed on sends it there.
     # The file for the body comes last, so a `-o` handed on is the one curl takes.
     output=$(_http_curl_run -sS -w '\n%{http_code}' -D "$apart/headers" "$@" -o "$apart/body" 2>"$apart/said") || rc=$?
-    [[ ! -e "$apart/body" ]] || body="$(cat "$apart/body")"
-    [[ ! -e "$apart/headers" ]] || heads="$(cat "$apart/headers")"
+    _http_text_of "$apart/body"; body="$_http_text"
+    _http_text_of "$apart/headers"; heads="$_http_text"
     said="$(cat "$apart/said")"
     rm -rf "$apart"
     _HTTP_TRY_RC=$rc

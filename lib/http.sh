@@ -15,8 +15,9 @@
 # `tests/http_failures_test.sh` has it: an answer that came is one whatever its
 # status, and a call returns 1 with no status, no headers and the tool's reason as
 # the body where there was none, one cut short, one with a redirect too many and
-# one that is no HTTP among them. Two things are wget's own: it reads no body of
-# a 401, and it asks once more where what came is no HTTP.
+# one that is no HTTP among them. Three things are wget's own: it reads no body of
+# a 401, nor of a redirect it was told not to follow, and it asks once more where
+# what came is no HTTP.
 #
 # Features:
 #   - GET, POST, PUT, DELETE, PATCH requests
@@ -358,7 +359,8 @@ http_get_json() {
 # Usage: http_download "https://example.com/file.zip" "/tmp/file.zip"
 # Usage: http_download "https://example.com/file.zip" "/tmp/file.zip" --header "Accept: application/zip"
 # Returns: 0 on success, 1 on failure, an error status included, so a 404 page is
-# never saved as though it were the file, and what was at the path stays there.
+# never saved as though it were the file, and what was at the path stays there. A
+# 304, to a header that asks for a newer one only, is 0 and leaves the path too.
 # 2 for an option refused. A 429, 502, 503 or 504 and a connection that failed are
 # tried again.
 # Only the module's own options are taken after the output path: anything else

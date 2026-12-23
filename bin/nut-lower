@@ -220,8 +220,8 @@ _nl_emit() {
     # underneath could be perfectly POSIX and none of it was reachable. With
     # it gone the closure decides: one unconverted module in the set and a
     # POSIX shell is still shut out, only now it fails inside a module rather
-    # than on line 40 of the preamble. Thirteen of the twenty-eight
-    # single-module closures parse under `dash` today, eleven without the
+    # than on line 40 of the preamble. Nineteen of the thirty-four
+    # single-module closures parse under `dash` today, sixteen without the
     # shaking,
     # and that gap is what dropping unreached functions buys. The rest are
     # the modules nobody has converted, not anything in here.
@@ -373,7 +373,8 @@ _nl_retained() {
 
     bash -c '
         set -uo pipefail
-        . "$1" >/dev/null 2>&1 || exit 1
+        # Its status is that of its last command, and no word on whether it loaded.
+        . "$1" >/dev/null 2>&1
         declare -A BODY=()
         while IFS= read -r fn; do
             BODY["$fn"]="$(declare -f "$fn" 2>/dev/null)"
@@ -473,8 +474,14 @@ main() {
 
     local final="$tmp/lowered.sh"
     if [[ "$shake" -eq 1 ]]; then
-        _nl_retained "$tmp/lowered.sh" "$entry" "$tmp/roots.txt" > "$tmp/keep.txt"
-        _nl_shake "$tmp/lowered.sh" "$tmp/keep.txt" > "$tmp/shaken.sh"
+        # An awk that stopped leaves half a file, and a function ended in the wrong
+        # place one that does not parse. Neither is written.
+        _nl_retained "$tmp/lowered.sh" "$entry" "$tmp/roots.txt" > "$tmp/keep.txt" \
+            && _nl_shake "$tmp/lowered.sh" "$tmp/keep.txt" > "$tmp/shaken.sh" \
+            && "$BASH" -n "$tmp/shaken.sh" || {
+            printf 'nut-lower: could not drop what %s does not call; --no-shake keeps it all\n' "$entry" >&2
+            return 1
+        }
         final="$tmp/shaken.sh"
     fi
 

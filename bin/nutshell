@@ -567,7 +567,9 @@ export NUTSHELL_SCRIPT NUTSHELL_SCRIPT_DIR
 # loaded `extern` and `log` before every script on dev. So has one written first
 # in any later command of the capture, after a `|`, a `;`, a `&` or a line's end
 # and the words a command may follow. A call in a file the script sources is
-# still lazy, and pays the load in each subshell.
+# still lazy, and pays the load in each subshell. Quotes are not read, so a `(` in
+# one inside a capture, which nothing closes, has the rest of the text taken for
+# that capture: a module may then be loaded for nothing, and none is missed.
 #
 # And the functions of the table the text defines, `name()`, `name ()` or
 # `function name`, go in `_NUT_PRELUDE_OWN` for `_nut_prelude_keep`. A text that
@@ -595,11 +597,14 @@ _nut_prelude_owner() {
     [[ -n "$_npo" ]]
 }
 _nut_prelude_scan() {
-    local text="" mods="" own=" " f prev="" p IFS noglob="" _npo depth=0 i j
+    local text="" mods="" own=" " f prev="" p IFS noglob="" _npo depth=0 j
+    # Bytes, since a substring of characters is counted from the start each time, and
+    # every name looked for is ASCII. The module loads below are not under it.
+    local LC_ALL=C
     local word_end='(^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*$'
     local word_start='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)'
-    local before='^[[:space:]]*(([!{]|if|then|elif|else|while|until|do)[[:space:]]+)+'
-    local -a parts defs segs cmds
+    local -a parts defs cmds
+    local rest seg first
     IFS= read -r -d '' text < "$1"
     if [[ "$text" == *[[:space:]\;\&\|\{\(]'. '* || "$text" == '. '* || "$text" == *'source '* \
         || "$text" == *'eval '* || "$text" == *'use '*'::'* ]]; then
@@ -617,20 +622,38 @@ _nut_prelude_scan() {
         if (( depth > 0 )) || [[ "${prev: -1}" == '$' ]]; then
             # In a capture: the first word of each command there. What follows
             # a `)` goes on with the command before it, up to the next one.
-            depth=$(( depth + 1 ))
-            IFS=')'; segs=( $p" " ); IFS=$' \t\n'
-            for (( i = 0; i < ${#segs[@]} && depth > 0; i++ )); do
-                IFS=';|&'; cmds=( ${segs[i]//$'\n'/;} ); IFS=$' \t\n'
-                for (( j = (i > 0); j < ${#cmds[@]}; j++ )); do
-                    f="${cmds[j]:0:80}"
-                    [[ "$f" =~ $before ]] && f="${f:${#BASH_REMATCH[0]}}"
-                    [[ "$f" =~ $word_start ]] || continue
-                    _nut_prelude_owner "${BASH_REMATCH[1]}" && [[ " $mods " != *" $_npo "* ]] && mods+=" $_npo"
-                done
-                (( i == ${#segs[@]} - 1 )) || depth=$(( depth - 1 ))
+            # Every name of the table has a `_` in it, and most of a text has none.
+            depth=$(( depth + 1 )) rest="$p" first=0
+            while (( depth > 0 )); do
+                seg="${rest%%)*}"
+                if [[ "$seg" == *_* ]]; then
+                    if [[ "$seg" == *[\;\|\&$'\n']* ]]; then
+                        IFS=';|&'; cmds=( ${seg//$'\n'/;} ); IFS=$' \t\n'
+                    else
+                        cmds=( "$seg" )
+                    fi
+                    for (( j = first; j < ${#cmds[@]}; j++ )); do
+                        f="${cmds[j]:0:80}"
+                        [[ "$f" == *_* ]] || continue
+                        # Patterns and no regex, which bash compiles at each use.
+                        f="${f#"${f%%[![:space:]]*}"}"
+                        while :; do
+                            case "$f" in
+                                '! '*|'{ '*|'if '*|'then '*|'elif '*|'else '*|'while '*|'until '*|'do '*)
+                                    f="${f#* }"; f="${f#"${f%%[![:space:]]*}"}" ;;
+                                *) break ;;
+                            esac
+                        done
+                        f="${f%%[!A-Za-z0-9_]*}"
+                        [[ "$f" == *_* ]] || continue
+                        _nut_prelude_owner "$f" && [[ " $mods " != *" $_npo "* ]] && mods+=" $_npo"
+                    done
+                fi
+                [[ "$rest" == *')'* ]] || break
+                rest="${rest#*)}" first=1 depth=$(( depth - 1 ))
             done
         fi
-        if [[ "$p" =~ ^[[:space:]]*\) ]]; then
+        if [[ "$p" == [[:space:]\)]* && "$p" =~ ^[[:space:]]*\) ]]; then
             # `name (` then `)`: a definition.
             f="$prev"; (( ${#f} > 80 )) && f="${f: -80}"
             [[ "$f" =~ $word_end ]] || { prev="$p"; continue; }
@@ -646,10 +669,12 @@ _nut_prelude_scan() {
     done
     [[ -n "$noglob" ]] || set +f
     [[ "$own" == " " || -n "$_NUT_PRELUDE_OWN" ]] || _NUT_PRELUDE_OWN="$own"
-    # shellcheck disable=SC2086
-    [[ -z "$mods" ]] || use $mods
+    _NUT_PRELUDE_MODS="$mods"
 }
+_NUT_PRELUDE_MODS=""
 [[ "${_IS_COMMAND:-0}" -eq 1 ]] || _nut_prelude_scan "$NUTSHELL_SCRIPT"
+# shellcheck disable=SC2086
+[[ -z "$_NUT_PRELUDE_MODS" ]] || use $_NUT_PRELUDE_MODS
 
 # Sourced, not executed, so the script runs in this environment with `use`
 # already defined.

@@ -16,9 +16,14 @@
 # What it ends with is taken for the answer curl gives: an answer that came is
 # one whatever its status, its body with it, and an answer that broke off, one
 # redirect too many and one that is no HTTP are none.
+#
+# Its messages are read, so it is run to give them untranslated: `LANGUAGE=C` says
+# that and leaves the characters of the locale alone, which it spells a url by.
 
 [ -n "${_NUTSHELL_HTTP_WGET_SH:-}" ] && return 0
 _NUTSHELL_HTTP_WGET_SH=1
+
+use super::http::opts
 
 # Usage: _http_wget_parse_err <stderr text> -> _HTTP_LAST_STATUS, _HTTP_LAST_HEADERS and _HTTP_TRY_NOSEND
 # wget indents the block by two. The headers of the answer that was the last, one a
@@ -103,19 +108,21 @@ _http_request_wget() {
     # The body goes to one file and stderr, the headers and wget's own messages,
     # to another, so a body is never read as either, and one wget fetched again by
     # an option handed on is one body and not two.
-    local apart body="" said _hw_said exit_code=0
+    local apart body _http_text _hw_said exit_code=0
     apart="$(mktemp -d "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || {
         _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""
         _HTTP_LAST_BODY="wget error: no temporary file"
         return 1
     }
-    "$_HTTP_CALL_BIN" -O "$apart/body" "${wget_args[@]}" >/dev/null 2>"$apart/said" || exit_code=$?
+    # What an `-O -` handed on sends to the output is the body as well.
+    LANGUAGE=C "$_HTTP_CALL_BIN" -O "$apart/body" "${wget_args[@]}" >"$apart/out" 2>"$apart/said" || exit_code=$?
     _HTTP_TRY_RC=$exit_code
-    [[ ! -e "$apart/body" ]] || body="$(cat "$apart/body")"
-    said="$(cat "$apart/said")"
+    _http_text_of "$apart/out"; body="$_http_text"
+    _http_text_of "$apart/body"; body+="$_http_text"
+    _http_text_of "$apart/said"
     rm -rf "$apart"
 
-    _http_wget_parse_err "$said"
+    _http_wget_parse_err "$_http_text"
     _HTTP_LAST_BODY="$body"
     _http_wget_answered "$method" "$exit_code" "$hops" && return 0
 

@@ -648,6 +648,21 @@ an ansi quote|    a=$'\\'}{'
 back quotes|    a=`echo '}' "}"`
 a hash inside a word|    a=${b#x} c=$# ; echo a#{
 a block in the block|    { :; }\n    {\n    :\n    }
+a strip of a quote written as an ansi one|    x="${1//$'\\''/x}"; y=${1//$'}'/{}
+a shift in a subscript|    a[1<<2]=x; b[c[1]]=y
+a shift in a loop of arithmetic|    for (( i = 1 << 2; i; i-- )); do :; done
+a function in the function|    function inner {\n        :\n    }\n    function other { :; }
+a coprocess|    coproc {\n        :\n    }\n    coproc NAME {\n        :\n    }
+a timed block|    time {\n        :\n    }\n    time -p {\n        :\n    }
+a hash in a pattern|    [[ $1 =~ (^|[[:space:]])#(.*)$ ]] && {\n        :\n    }
+a brace in a pattern|    [[ $1 =~ (^|{) || $1 == *[{]* ]] && {\n        :\n    }
+a test over lines|    [[ a == b &&\n        c < {d \n    ]] || {\n        :\n    }
+a brace after a quote over lines|    echo "a\nb" }
+a brace after an ansi quote over lines|    echo $'a\nb' {
+a brace that is a pattern|    case $1 in\n        {) : ;;\n        a|{b) : ;;\n        (x) { :; } ;;\n        in) :\n    esac
+a here document with an ansi word|    cat <<$'E'\n}'\nE
+a here document in a capture|    a="$(cat <<E\n}"' (\nE\n)"
+a word that begins as a comment does|    echo a;#}\n    echo $#}
 CASES
 }
 
@@ -690,5 +705,18 @@ it_ends_well_when_the_interpreter_runs_it() {
     assert_eq "$rc:$out" "0:"
     assert_ok test -s "$d/low.sh"
     assert_eq "$(ls -A "$d/tmp")" "" "a scratch directory was left"
+    rm -rf "$d"
+}
+
+#[test]
+it_writes_nothing_where_the_dropping_failed() {
+    # An awk that stops half way left an empty file and status 0.
+    local d out rc=0; d="$(mktemp -d)"
+    printf '#!/usr/bin/env nutshell\nuse os\n' > "$d/prog.sh"
+    mkdir "$d/bin"; printf '#!/bin/sh\nexit 2\n' > "$d/bin/awk"; chmod +x "$d/bin/awk"
+    out="$(PATH="$d/bin:$PATH" "$_LOWER" "$d/prog.sh" -o "$d/low.sh" 2>&1)" || rc=$?
+    assert_eq "$rc" "1"
+    assert_contains "$out" "$d/prog.sh"
+    assert_fails test -e "$d/low.sh"
     rm -rf "$d"
 }

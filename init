@@ -1156,7 +1156,8 @@ nutshell_modules() {
         [[ -n "${names[$file]:-}" && "${names[$file]}" != super::* ]] || names[$file]="$name"
     done <<< "$_NUT_LOADED_AS_KEYS"
     while IFS= read -r file; do
-        _nut_loaded_get LOADED "$file" && printf '%s\n' "${names[$file]:-$file}"
+        # The list ends in a line end, and the text it is read from in one more.
+        if _nut_loaded_get LOADED "$file"; then printf '%s\n' "${names[$file]:-$file}"; fi
     done <<< "$_NUT_LOADED_KEYS" | sort
 }
 

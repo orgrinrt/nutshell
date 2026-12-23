@@ -138,6 +138,57 @@ it_reads_a_large_toml_file_with_the_reader_of_the_unit_it_moved_to() {
     _dm_end
 }
 
+#[test]
+it_says_once_that_the_manifest_of_the_next_unit_is_not_toml() {
+    _dm_begin
+    mkdir -p "$_DMT/broken"
+    printf '[deps.paths\nsed = "%s"\n' "$_DMT/not/there" > "$_DMT/broken/nut.toml"
+    local out
+    # sed is found before the move, so nothing asks for it again.
+    out="$(_dm_run deps 'cd "$1/plain"; deps_has sed; deps_has cat; cd "$1/broken"; deps_has sed && echo on; deps_has cat; deps_has sed; echo done')"
+    assert_eq "$(printf '%s\n' "$out" | grep -cxF "[ERROR] deps: no [deps.paths] pin in $_DMT/broken/nut.toml is read")" "1" "$out"
+    assert_contains "$out" $'on\ndone'
+    # And once where a tool is asked for first after the move.
+    out="$(_dm_run deps 'cd "$1/plain"; deps_has sed; cd "$1/broken"; deps_has sed; deps_forget sed; deps_has sed; echo done')"
+    assert_eq "$(printf '%s\n' "$out" | grep -c '^\[ERROR\] deps:')" "1" "$out"
+    # A move away and back finds the same fault, and it has been said.
+    out="$(_dm_run deps 'cd "$1/plain"; deps_has sed; cd "$1/broken"; deps_has sed; cd "$1/plain"; deps_has sed; cd "$1/broken"; deps_has sed; echo done')"
+    assert_eq "$(printf '%s\n' "$out" | grep -c '^\[ERROR\] deps:')" "1" "$out"
+    _dm_end
+}
+
+#[test]
+it_runs_on_past_a_broken_manifest_it_has_nowhere_to_say() {
+    _dm_begin
+    mkdir -p "$_DMT/broken"
+    printf '[deps.paths\nsed = "%s"\n' "$_DMT/not/there" > "$_DMT/broken/nut.toml"
+    assert_eq "$(_dm_run deps 'set -e; cd "$1/plain"; deps_has sed; exec 2>&-; cd "$1/broken"; deps_has sed; echo done')" "done"
+    _dm_end
+}
+
+#[test]
+it_says_a_manifest_that_broke_after_it_was_read() {
+    _dm_begin
+    mkdir -p "$_DMT/ok"
+    printf '#!/bin/sh\necho "sed (GNU sed) 4"\n' > "$_DMT/bin/sed"; chmod +x "$_DMT/bin/sed"
+    _dm_unit ok sed "$_DMT/bin/sed"
+    local out
+    out="$(_dm_run deps 'cd "$1/ok"; deps_has sed; cd "$1/plain"; deps_has sed; printf "[deps.paths\nsed = 1\n" > "$1/ok/nut.toml"
+        for u in ok plain ok; do cd "$1/$u"; deps_has sed; done; echo done')"
+    assert_eq "$(printf '%s\n' "$out" | grep -c '^\[ERROR\] deps:')" "1" "$out"
+    assert_contains "$out" "done"
+    _dm_end
+}
+
+#[test]
+it_loads_no_toml_reader_for_a_broken_manifest_that_can_pin_nothing() {
+    _dm_begin
+    mkdir -p "$_DMT/broken"
+    printf '[package\nname = "x"\n' > "$_DMT/broken/nut.toml"
+    assert_eq "$(_dm_run deps 'cd "$1/plain"; deps_has sed; cd "$1/broken"; deps_has sed; nutshell_loaded toml || echo none')" "none"
+    _dm_end
+}
+
 # --- a move that changes nothing ----------------------------------------------
 
 #[test]

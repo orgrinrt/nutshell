@@ -147,3 +147,17 @@ it_gives_a_file_and_a_dir_that_agree() {
     assert_eq "$dir" "$(cd "$d/lib" && pwd)"
     rm -rf "$d"
 }
+
+# What the readme says a script is run with: where bash would hand it its own
+# path in `$0` it has the interpreter's, so `nut_dir` is what finds a neighbour.
+#[test]
+it_hands_a_script_the_interpreter_in_zero_and_its_own_directory_in_nut_dir() {
+    local d out
+    d="$(cd "$(mktemp -d)" && pwd)"
+    printf 'neighbour() { printf found; }\n' > "$d/helper.sh"
+    printf '#!/usr/bin/env nutshell\nprintf "%%s " "${0##*/}"\nsource "$(nut_dir)/helper.sh"\nneighbour\nprintf " %%s %%s" "$NUTSHELL_SCRIPT" "$NUTSHELL_SCRIPT_DIR"\n[[ -o pipefail && -o nounset ]] && printf " strict"\n' > "$d/s"
+    chmod +x "$d/s"
+    out="$(cd / && PATH="$NUTSHELL_ROOT/bin:$PATH" "$d/s" 2>&1)"
+    assert_eq "$out" "nutshell found $d/s $d strict"
+    rm -rf "$d"
+}

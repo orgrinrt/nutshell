@@ -54,7 +54,8 @@ it_keeps_the_directory_past_a_test_that_carries_the_exit_trap_along() {
 #[test]
 it_removes_the_directory_when_the_run_is_ended() {
     local pid i
-    _probe ': > "$TMPDIR/left-by-a-test"' 'for i in {1..400}; do sleep 0.05; done' 'assert_ok true'
+    # The test inside outlives its runner, so it ends itself once that has gone.
+    _probe ': > "$TMPDIR/left-by-a-test"' 'for i in {1..400}; do [[ -d "$TMPDIR" ]] || break; sleep 0.05; done' 'assert_ok true'
     env -u _TEST_MARK_DIR -u _TEST_MARK -u TEST_FILTER TMPDIR="$D/tmp" \
         "${NUTSHELL_ROOT}/test" "$D/probe_test.sh" >/dev/null 2>&1 &
     pid=$!

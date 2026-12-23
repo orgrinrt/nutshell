@@ -92,7 +92,9 @@ _proc_timeout() {
 #
 # The directory and the environment are the caller's. It does not heed an
 # interrupt or a quit from the keyboard, as nothing started in the background by a
-# script does; `kill` ends it.
+# script does, and neither does what it starts; `kill` ends it. A shell sets no trap
+# on a signal that was ignored when it started, so a script that is to clean up as it
+# ends sets its own on `TERM`.
 # It is a program and not a function, which no other process can run. One that is
 # there and cannot be run, a script without its interpreter say, has a pid and the
 # reason in the file.

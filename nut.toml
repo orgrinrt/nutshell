@@ -330,3 +330,8 @@ ref = "main"
 enabled = true
 max_unreadable = -1
 exempt = []
+
+# A strip that does not match costs bash the square of the length of the value, so
+# one of a value as long as a file is a fault here and not a remark.
+[tests.large_strips]
+fail_on_error = true

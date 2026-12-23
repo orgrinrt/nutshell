@@ -149,6 +149,7 @@ Built-in checks:
   - file_size          File size limits
   - function_duplication  Detect copy-pasted functions
   - trivial_wrappers   Find unnecessary wrapper functions
+  - large_strips       Find \${v#x} and \${v%x} on a value as long as a file
   - no_cruft           Detect debug code, TODOs
   - public_api_docs    Validate API documentation
   - config_schema      Validate nut.toml against schema

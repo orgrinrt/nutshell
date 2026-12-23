@@ -354,15 +354,7 @@ main() {
     # 0.4.0, in the one path that does not go through its walk. What this can
     # do is not pretend: `./check` sets the root correctly and everything works
     # there, and anywhere else this says so instead of answering.
-    if [[ -f "${PWD}/nut.toml" && -n "${REPO_ROOT:-}" && "${REPO_ROOT}" != "${PWD}" ]]; then
-        log_fail "this would read ${REPO_ROOT}, not ${PWD}"
-        printf '  run it through `./check`, which resolves the root from the\n' >&2
-        printf '  project rather than from the interpreter on PATH.\n' >&2
-        TESTS_RUN=1; TESTS_FAILED=1
-        FAILED_TESTS=("would have checked the wrong repository")
-        print_summary "POSIX floor"
-        exit_with_status
-    fi
+    refuse_other_root "POSIX floor"
     load_config
     test_posix_floor
     print_summary "POSIX floor"

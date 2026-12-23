@@ -66,7 +66,8 @@ _u8_kind() {
     IFS="$1"
     # shellcheck disable=SC2086
     set -- $_u8_v
-    unset IFS
+    # Set and never unset, which under bash would take away a caller's own local.
+    IFS=" "
     shift
     _u8_need=$(( _u8_need + $# * _u8_n ))
     for _u8_f in "$@"; do

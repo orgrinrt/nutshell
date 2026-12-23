@@ -100,6 +100,7 @@ _toml_parse_text() {
     _TL[0]="${_TL[0]#$'\xef\xbb\xbf'}"
     _TL=("${_TL[@]%$'\r'}")
     _tp_ln=0
+    _tp_text "$2" || return 2
     _tp_cur=R
     local n=${#_TL[@]}
     while (( _tp_ln < n )); do
@@ -116,6 +117,33 @@ _toml_parse_text() {
         _tp_ln=$(( _tp_ln + 1 ))
     done
     return 0
+}
+
+# What no TOML text holds, a comment included: a control character that is not a
+# tab or part of a line end, and a byte that is not UTF-8. The whole text is
+# looked at once and line by line only where it has one, for the error's line.
+# Usage: _tp_text <text> -> returns 2 where it has one, `_TL` its lines
+_tp_text() {
+    local IFS="" ctl=$'*[\x01-\x08\x0a-\x1f\x7f]*' lines
+    lines="${_TL[*]}"
+    if [[ "$lines" == $ctl ]]; then
+        while [[ "${_TL[_tp_ln]}" != $ctl ]]; do _tp_ln=$(( _tp_ln + 1 )); done
+        _tp_err "a control character that TOML has no place for"
+        return 2
+    fi
+    if [[ "$1" == *$'\r' ]]; then
+        _tp_ln=$(( ${#_TL[@]} - 1 ))
+        _tp_err "a carriage return with no line feed after it"
+        return 2
+    fi
+    [[ "$1" == *[$'\x80'-$'\xff']* ]] || return 0
+    # Asked for here, since most files are ASCII.
+    if declare -F use >/dev/null 2>&1; then use super::validate::utf8
+    else source "${BASH_SOURCE[0]%/*}/../../validate/utf8.sh"
+    fi
+    is_utf8 "$1" && return 0
+    while is_utf8 "${_TL[_tp_ln]}"; do _tp_ln=$(( _tp_ln + 1 )); done
+    _tp_err "a byte that is not UTF-8"
 }
 
 # The segments of the bare, quoted or dotted key at the cursor.

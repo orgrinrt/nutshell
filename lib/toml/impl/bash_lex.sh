@@ -282,12 +282,34 @@ _tv_scalar() {
         # RFC 3339's spelling, the one `lib/toml.sh` names canonical: the
         # separator a `T`, and `t` and `z` upper case.
         tok="${tok/ /T}"
+        _tv_exists "$tok" || { _tp_err "no such date or time: ${tok}"; return 2; }
         _TOML_T[$p]=dt
         _TOML_V[$p]="${tok^^}"
     else
         _tp_err "invalid value: ${tok}"
         return 2
     fi
+}
+
+# _tv_exists <date, time or both> -> whether the calendar and the clock have it
+# A second of 60 is a leap second, which RFC 3339 has and only a table of them
+# could tell from none.
+_tv_exists() {
+    local t="$1" y m days=31
+    if [[ "$t" == ????-* ]]; then
+        y=$(( 10#${t:0:4} )) m=$(( 10#${t:5:2} ))
+        case "$m" in
+            4|6|9|11) days=30 ;;
+            2) days=$(( y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) ? 29 : 28 )) ;;
+        esac
+        (( m >= 1 && m <= 12 && 10#${t:8:2} >= 1 && 10#${t:8:2} <= days )) || return 1
+        t="${t:11}"
+        [[ -n "$t" ]] || return 0
+    fi
+    (( 10#${t:0:2} <= 23 && 10#${t:3:2} <= 59 && 10#${t:6:2} <= 60 )) || return 1
+    [[ "$t" == *[+-]* ]] || return 0
+    t="${t##*[+-]}"
+    (( 10#${t:0:2} <= 23 && 10#${t:3:2} <= 59 ))
 }
 
 # _tv_in_range <decimal> -> whether it fits a signed 64-bit integer

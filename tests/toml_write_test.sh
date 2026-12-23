@@ -8,9 +8,13 @@
 # eats the file around it looks correct in every test that only reads the
 # value back.
 
-use toml toml::write test
+use toml toml::write toml::rows test
 
 _tw_dir() { mktemp -d; }
+
+# _tw_bytes <file> -> `_tw_b`, every byte of it: `$(cat)` drops the line ends a
+# file ends with, and a writer that adds or loses one would pass
+_tw_bytes() { _tw_b=""; IFS= read -r -d '' _tw_b < "$1" || true; }
 
 _tw_sample() {
     cat > "$1" <<'EOF'
@@ -43,7 +47,7 @@ it_keeps_the_comment_above_the_key_it_changed() {
     # The reason this function exists rather than a regenerate-from-model one.
     local d; d="$(_tw_dir)"; _tw_sample "$d/t.toml"
     toml_set "$d/t.toml" "ui.width" 42
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
     assert_contains "$body" "# how wide the sidebar wants to be"
 }
@@ -58,7 +62,7 @@ it_keeps_the_leading_comment_and_the_blank_lines() {
     local before_lines; before_lines="$(wc -l < "$d/t.toml" | tr -d ' ')"
     toml_set "$d/t.toml" "ui.theme" "light"
     local after; after="$(grep -c '^$' "$d/t.toml")"
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     local lines; lines="$(wc -l < "$d/t.toml" | tr -d ' ')"
     rm -rf "$d"
     assert_contains "$body" "# The user's preferences."
@@ -337,7 +341,7 @@ it_removes_only_the_key_in_the_named_section() {
 it_keeps_the_comments_when_removing() {
     local d; d="$(_tw_dir)"; _tw_sample "$d/t.toml"
     toml_unset "$d/t.toml" "ui.theme"
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
     assert_contains "$body" "# how wide the sidebar wants to be"
     assert_contains "$body" "# a pause the writer must not close up"
@@ -414,7 +418,7 @@ it_appends_a_root_key_after_the_root_content_it_already_has() {
     got="$(toml_get "$d/t.toml" other)"
     line_new="$(grep -n '^other' "$d/t.toml" | cut -d: -f1)"
     line_a="$(grep -n '^\[a\]' "$d/t.toml" | cut -d: -f1)"
-    body="$(cat "$d/t.toml")"
+    _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
     assert_eq "$got" "v"
     assert_ok test "$line_new" -lt "$line_a"
@@ -611,9 +615,9 @@ it_keeps_a_trailing_comment_on_the_edited_line() {
     printf 'title = "Hello"   # trailing comment\nn = 1 # count\n' > "$d/t.toml"
     assert_ok toml_set "$d/t.toml" title New
     assert_ok toml_set "$d/t.toml" n 2
-    local got; got="$(cat "$d/t.toml")"
+    local got; _tw_bytes "$d/t.toml"; got="$_tw_b"
     rm -rf "$d"
-    assert_eq "$got" $'title = "New"   # trailing comment\nn = 2 # count'
+    assert_eq "$got" $'title = "New"   # trailing comment\nn = 2 # count\n'
 }
 
 #[test]
@@ -622,9 +626,9 @@ it_edits_a_key_under_a_padded_or_commented_header_in_place() {
     printf '[ sp ]\nk = 1\n\n[b] # the b table\nk = 1\n' > "$d/t.toml"
     assert_ok toml_set "$d/t.toml" sp.k 2
     assert_ok toml_set "$d/t.toml" b.k 3
-    local got; got="$(cat "$d/t.toml")"
+    local got; _tw_bytes "$d/t.toml"; got="$_tw_b"
     rm -rf "$d"
-    assert_eq "$got" $'[ sp ]\nk = 2\n\n[b] # the b table\nk = 3'
+    assert_eq "$got" $'[ sp ]\nk = 2\n\n[b] # the b table\nk = 3\n'
 }
 
 # --- the line comes from the reader's tree -----------------------------------
@@ -639,10 +643,10 @@ it_sets_a_quoted_key_holding_a_dot() {
     local d; d="$(_tw_dir)"
     printf '[a]\n"b.c" = 1\n' > "$d/t.toml"
     assert_ok toml_set "$d/t.toml" 'a."b.c"' 7
-    local got body; got="$(toml_get "$d/t.toml" 'a."b.c"')"; body="$(cat "$d/t.toml")"
+    local got body; got="$(toml_get "$d/t.toml" 'a."b.c"')"; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
     assert_eq "$got" "7"
-    assert_eq "$body" $'[a]\n"b.c" = 7'
+    assert_eq "$body" $'[a]\n"b.c" = 7\n'
 }
 
 #[test]
@@ -661,9 +665,9 @@ it_unsets_a_quoted_key_holding_a_dot() {
     local d; d="$(_tw_dir)"
     printf '[a]\n"b.c" = 1\nx = 2\n' > "$d/t.toml"
     assert_ok toml_unset "$d/t.toml" 'a."b.c"'
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
-    assert_eq "$body" $'[a]\nx = 2'
+    assert_eq "$body" $'[a]\nx = 2\n'
 }
 
 # The value of `s.doc` holds a header line and a key line. Setting `t.k` has
@@ -675,7 +679,7 @@ _tw_ml_case() {
     _TW_RC=0
     toml_set "$d/t.toml" t.k 6 2>/dev/null || _TW_RC=$?
     _TW_K="$(toml_get "$d/t.toml" t.k 2>&1)"
-    _TW_BODY="$(cat "$d/t.toml")"
+    _tw_bytes "$d/t.toml"; _TW_BODY="$_tw_b"
     rm -rf "$d"
 }
 
@@ -684,7 +688,7 @@ it_sets_past_a_multi_line_basic_string_holding_a_header() {
     _tw_ml_case '[s]\ndoc = """\n[t]\nk = 9\n"""\n\n[t]\nk = 5\n'
     assert_eq "$_TW_RC" "0"
     assert_eq "$_TW_K" "6"
-    assert_eq "$_TW_BODY" $'[s]\ndoc = """\n[t]\nk = 9\n"""\n\n[t]\nk = 6'
+    assert_eq "$_TW_BODY" $'[s]\ndoc = """\n[t]\nk = 9\n"""\n\n[t]\nk = 6\n'
 }
 
 #[test]
@@ -692,7 +696,7 @@ it_sets_past_a_multi_line_literal_string_holding_a_header() {
     _tw_ml_case "[s]\ndoc = '''\n[t]\nk = 9\n'''\n\n[t]\nk = 5\n"
     assert_eq "$_TW_RC" "0"
     assert_eq "$_TW_K" "6"
-    assert_eq "$_TW_BODY" $'[s]\ndoc = \'\'\'\n[t]\nk = 9\n\'\'\'\n\n[t]\nk = 6'
+    assert_eq "$_TW_BODY" $'[s]\ndoc = \'\'\'\n[t]\nk = 9\n\'\'\'\n\n[t]\nk = 6\n'
 }
 
 #[test]
@@ -700,7 +704,7 @@ it_sets_past_a_multi_line_array_holding_a_key_line() {
     _tw_ml_case '[t]\nlist = [\n  "k = 9",\n]\nk = 5\n'
     assert_eq "$_TW_RC" "0"
     assert_eq "$_TW_K" "6"
-    assert_eq "$_TW_BODY" $'[t]\nlist = [\n  "k = 9",\n]\nk = 6'
+    assert_eq "$_TW_BODY" $'[t]\nlist = [\n  "k = 9",\n]\nk = 6\n'
 }
 
 #[test]
@@ -708,9 +712,9 @@ it_replaces_a_multi_line_value_whole() {
     local d; d="$(_tw_dir)"
     printf '[t]\nk = """\nk = 1\n""" # note\nafter = 2\n' > "$d/t.toml"
     assert_ok toml_set "$d/t.toml" t.k v
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
-    assert_eq "$body" $'[t]\nk = "v" # note\nafter = 2'
+    assert_eq "$body" $'[t]\nk = "v" # note\nafter = 2\n'
 }
 
 #[test]
@@ -718,9 +722,9 @@ it_unsets_past_a_multi_line_string_holding_the_same_key() {
     local d; d="$(_tw_dir)"
     printf '[s]\ndoc = """\nk = 9\n"""\nk = 5\n' > "$d/t.toml"
     assert_ok toml_unset "$d/t.toml" s.k
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
-    assert_eq "$body" $'[s]\ndoc = """\nk = 9\n"""'
+    assert_eq "$body" $'[s]\ndoc = """\nk = 9\n"""\n'
 }
 
 #[test]
@@ -729,4 +733,162 @@ it_refuses_to_write_a_file_the_reader_refuses() {
     assert_eq "$_TW_RC" "2"
     assert_contains "$_TW_ERR" "defined twice"
     assert_eq "$_TW_SAME" "1"
+}
+
+# --- a value that is no TOML value is a string -------------------------------
+#
+# The writer took any text between brackets for an array and any run of digits
+# for a number, so a note that starts with `[x]` left a file no reader reads.
+
+#[test]
+it_reads_back_every_text_it_was_given() {
+    local d v; d="$(_tw_dir)"
+    for v in '[x] done, see [y]' '[' '[]]' '[1, 2' '["a", b]' $'[1]\nb = [2]' '[1] # c]' $'[1]\n[t]' \
+        01 -007 00.5 9223372036854775808 -9223372036854775809 1.2.3 $'a\x01b\x1f\x7f' $'[\x01]' $'["\x02"]' $'\x1e'; do
+        printf 'a = "x"\nb = 1\n' > "$d/t.toml"
+        assert_ok toml_set "$d/t.toml" a "$v"
+        assert_eq "$(toml_get "$d/t.toml" a; printf x)" "$v"$'\nx'
+        assert_eq "$(toml_get "$d/t.toml" b)" "1"
+    done
+    rm -rf "$d"
+}
+
+#[test]
+it_still_writes_numbers_bools_and_arrays_bare() {
+    local d v; d="$(_tw_dir)"
+    for v in 0 -0 7 -12 9223372036854775807 -9223372036854775808 0.0 1.50 -3.25 true false '[]' '[ 1, 2, ]' \
+        '["a]", [true], { k = "[" }]' $'[\n  1, # one ]\n  2\n]' "['é']"; do
+        : > "$d/t.toml"
+        assert_ok toml_set "$d/t.toml" a "$v"
+        _tw_bytes "$d/t.toml"
+        assert_eq "$_tw_b" "a = $v"$'\n'
+    done
+    rm -rf "$d"
+}
+
+#[test]
+it_escapes_a_control_character_no_reader_has_to_take_raw() {
+    local d; d="$(_tw_dir)"
+    toml_set "$d/t.toml" a $'\x01-\x0b-\x1b-\x7f'
+    _tw_bytes "$d/t.toml"
+    rm -rf "$d"
+    assert_eq "$_tw_b" 'a = "\u0001-\u000B-\u001B-\u007F"'$'\n'
+}
+
+#[test]
+it_spells_a_key_with_a_line_end_or_a_quote_in_it_as_toml_does() {
+    local d; d="$(_tw_dir)"
+    assert_ok toml_set "$d/t.toml" $'"l\ne"' 1
+    assert_ok toml_set "$d/t.toml" $'"h\t\\"q".k' 2
+    local p; p="$(toml_append_table "$d/t.toml" $'"r\nr"')"
+    _tw_bytes "$d/t.toml"
+    assert_eq "$_tw_b" $'"l\\ne" = 1\n\n["h\\t\\"q"]\nk = 2\n\n[["r\\nr"]]\n'
+    assert_eq "$p" $'"r\nr".0'
+    assert_ok toml_set "$d/t.toml" "$p.id" 3
+    assert_eq "$(toml_get "$d/t.toml" "$p.id")" "3"
+    rm -rf "$d"
+}
+
+#[test]
+it_refuses_a_key_the_reader_could_not_read_back() {
+    local call
+    for call in toml_set toml_append_table; do
+        _tw_refuse 'a = 1\n' "$call" $'"b\x1fc"' 1
+        assert_eq "$_TW_RC" "2"
+        assert_contains "$_TW_ERR" "separator"
+        assert_eq "$_TW_SAME" "1"
+    done
+    # There is none to take out, and the key of the path that spelling runs into
+    # is not the one asked for.
+    local key
+    for key in $'"a\x1fb"' $'a\x1fb' $'"a\x1eb"' $'a."b\x1fc"'; do
+        _tw_refuse '[a]\nb = 1\n[a.d]\nc = 2\n' toml_unset "$key"
+        assert_eq "$_TW_RC" "0"
+        assert_eq "$_TW_SAME" "1"
+    done
+}
+
+# --- line ends, and the mark at the head -------------------------------------
+
+# _tw_after <content> <fn> <args...> -> `_tw_b`, the bytes of the file after
+_tw_after() {
+    local d fn="$2"; d="$(_tw_dir)"
+    printf '%b' "$1" > "$d/t.toml"
+    shift 2
+    "$fn" "$d/t.toml" "$@"
+    _tw_bytes "$d/t.toml"
+    rm -rf "$d"
+}
+
+#[test]
+it_ends_every_line_it_adds_as_the_files_lines_end() {
+    _tw_after 'a = 1\r\nb = 2\r\n' toml_set t.n 9
+    assert_eq "$_tw_b" $'a = 1\r\nb = 2\r\n\r\n[t]\r\nn = 9\r\n'
+    _tw_after 'a = 1\r\nb = 2' toml_set t.n 9
+    assert_eq "$_tw_b" $'a = 1\r\nb = 2\r\n\r\n[t]\r\nn = 9'
+    _tw_after '\r\n' toml_set a 1
+    assert_eq "$_tw_b" $'a = 1\r\n\r\n'
+    _tw_after '[t]\r\nn = 1\r\n' toml_set a 1
+    assert_eq "$_tw_b" $'a = 1\r\n[t]\r\nn = 1\r\n'
+    _tw_after 'a = 1\r\nb = 2\r\n' toml_set a $'[\n1,\r\n2]'
+    assert_eq "$_tw_b" $'a = [\r\n1,\r\n2]\r\nb = 2\r\n'
+    # And no return where the file has none.
+    _tw_after 'a = 1\nb = 2\n' toml_set a $'[\r\n1,\n2]'
+    assert_eq "$_tw_b" $'a = [\n1,\n2]\nb = 2\n'
+}
+
+#[test]
+it_leaves_the_line_ends_inside_a_string_of_an_array_as_they_were_given() {
+    # They are the string's own, and a reader may give them as they stand.
+    local v
+    for v in $'["""x\ny"""]' $'["""x\r\ny"""]' $'[\n\'\'\'x\ny\'\'\']'; do
+        _tw_after 'a = 1\r\nb = 2\r\n' toml_set a "$v"
+        assert_eq "$_tw_b" "a = $v"$'\r\nb = 2\r\n'
+        _tw_after 'a = 1\nb = 2\n' toml_set a "$v"
+        assert_eq "$_tw_b" "a = $v"$'\nb = 2\n'
+    done
+}
+
+#[test]
+it_keeps_the_mark_of_a_file_whose_only_key_goes() {
+    _tw_after '\xef\xbb\xbfa = 1\r\n' toml_unset a
+    assert_eq "$_tw_b" $'\xef\xbb\xbf'
+    _tw_after '\xef\xbb\xbf' toml_set a 1
+    assert_eq "$_tw_b" $'\xef\xbb\xbfa = 1\n'
+}
+
+# --- a link stays a link -----------------------------------------------------
+
+#[test]
+it_writes_the_file_a_link_leads_to_and_leaves_the_link() {
+    local d; d="$(_tw_dir)"
+    mkdir "$d/real" "$d/links"
+    printf '[[r]]\nid = "a"\n' > "$d/real/x.toml"
+    ln -s ../real/x.toml "$d/links/one.toml"
+    ln -s "$d/links/one.toml" "$d/two.toml"
+    assert_ok toml_set "$d/two.toml" k 1
+    assert_ok toml_row_set "$d/two.toml" r id a n 2
+    assert_ok toml_append_table "$d/links/one.toml" r
+    assert_ok toml_unset "$d/links/one.toml" k
+    ( cd "$d/links" && toml_set one.toml k 3 )
+    _tw_bytes "$d/real/x.toml"
+    assert_eq "$_tw_b" $'k = 3\n[[r]]\nid = "a"\nn = 2\n\n[[r]]\n'
+    assert_ok test -L "$d/two.toml"
+    assert_ok test -L "$d/links/one.toml"
+    assert_eq "$(ls "$d/real" "$d/links" | tr '\n' ' ')" "$d/links: one.toml  $d/real: x.toml "
+    rm -rf "$d"
+}
+
+#[test]
+it_makes_the_file_a_link_names_and_does_not_have() {
+    local d; d="$(_tw_dir)"
+    ln -s new.toml "$d/l.toml"
+    assert_ok toml_set "$d/l.toml" a 1
+    assert_ok test -L "$d/l.toml"
+    _tw_bytes "$d/new.toml"
+    assert_eq "$_tw_b" $'a = 1\n'
+    ln -s round.toml "$d/round.toml"
+    assert_fails toml_set "$d/round.toml" a 1
+    assert_ok test -L "$d/round.toml"
+    rm -rf "$d"
 }

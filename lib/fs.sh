@@ -203,7 +203,30 @@ fs_operand() {
 }
 
 #[pub]
-# Get absolute path (resolves symlinks)
+# The file a path leads to, into `_fsl`: the path itself, spelt as `fs_operand`
+# spells it, or where a link there ends, link after link. For a write that puts a
+# new file in place of an old one, which over a link's own path leaves a plain
+# file where the link was and the file it led to as it was.
+# Usage: fs_follow "$path" && mv "$new" "$_fsl" -> returns 1 for a link that leads round in a circle
+fs_follow() {
+    local _fso to left=40
+    fs_operand "${1:-}"; _fsl="$_fso"
+    while [ -L "$_fsl" ]; do
+        [ "$left" -gt 0 ] || return 1
+        left=$(( left - 1 ))
+        # Ended by a mark, since a name may end in a line end and `$(...)` cuts it.
+        to="$(readlink "$_fsl" && printf .)" || return 1
+        to="${to%??}"
+        case "$to" in
+            /*) _fsl="$to" ;;
+            *) _fsl="${_fsl%/*}/$to" ;;
+        esac
+    done
+}
+
+#[pub]
+# Get absolute path, every link among its directories resolved. A file that is a
+# link itself keeps its name; `fs_follow` goes to the file it leads to.
 # Usage: fs_realpath "relative/path" -> "/absolute/path"
 fs_realpath() {
     local path="${1:-}"

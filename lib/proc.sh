@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# nutshell/lib/proc.sh - A command run for at most so long
+# nutshell/lib/proc.sh - A command run for at most so long, or apart from its caller
 # =============================================================================
 # Part of nutshell - Everything you need, in a nutshell.
 # https://github.com/orgrinrt/nutshell
@@ -19,6 +19,9 @@
 #     process the command started that `ps` still shows under it, and without a
 #     `ps` the command alone. A caller that must not wait on such a one reads
 #     from a file and not through a pipe.
+#
+# And for a command the caller does not wait for at all: a refresh, a server, a
+# job that outlives the script that started it.
 #   - a command that opens the terminal itself is stopped there under `timeout`,
 #     until the limit, so one that asks a person something is not for this.
 #
@@ -26,6 +29,7 @@
 #   use proc
 #
 #   proc_bounded 20 git ls-remote -- "$url" || rc=$?   # 124 where it was stopped
+#   pid="$(proc_apart "$log" ./refresh --all)"         # goes on when the script ends
 # =============================================================================
 
 [ -n "${_NUTSHELL_PROC_SH:-}" ] && return 0
@@ -75,4 +79,55 @@ _proc_timeout() {
         [ "$(( to - from ))" -le "$secs" ] || rc=124
     fi
     return "$rc"
+}
+
+#[pub]
+# Start a program apart from its caller, and go on at once: it is still there when
+# the caller ends, or the terminal does. It has a session of its own where the
+# machine has `setsid` or `perl` to give it one, and where it has neither it is one
+# that does not heed a hang-up, in the caller's session. Nothing it holds keeps the
+# caller's reader waiting: its standard input is empty, what it says is added to the
+# file, and of the other descriptors the caller has open it gets none, so a lock
+# held by one is not held on by it.
+#
+# The directory and the environment are the caller's. It does not heed an
+# interrupt, as nothing started in the background by a script does; `kill` ends it.
+# It is a program, not a function or a builtin, which no other process can run.
+# Usage: proc_apart "$log" ./refresh --all -> its pid; 1 where the file cannot be written or nothing started, 2 for no command or one that is no program, 127 where there is none of the name
+proc_apart() {
+    [ "$#" -gt 1 ] && [ -n "$1" ] && [ -n "$2" ] || { echo "[ERROR] proc_apart: a file for its output and a command are needed" >&2; return 2; }
+    local log="$1" at pid way=nohup; shift
+    at="$(command -v -- "$1")" || { echo "[ERROR] proc_apart: no '$1' here" >&2; return 127; }
+    case "$at" in
+        */*) ;;
+        *) echo "[ERROR] proc_apart: '$1' is no program, so no other process can run it" >&2; return 2 ;;
+    esac
+    ( : >> "$log" ) 2>/dev/null || { echo "[ERROR] proc_apart: ${log} cannot be written" >&2; return 1; }
+    if deps_has setsid; then way=setsid
+    elif deps_has perl; then way=perl; fi
+    # The pid comes from the process itself, down a descriptor it closes before it
+    # turns into the command: `$!` is the wrong one where `setsid` had to fork.
+    pid="$(_proc_apart "$way" "$log" "$@" &)"
+    [ -n "$pid" ] || { echo "[ERROR] proc_apart: '$1' did not start" >&2; return 1; }
+    printf '%s\n' "$pid"
+}
+
+# _proc_apart <setsid|perl|nohup> <file> <command> [args...] -> turns into the
+# command, its pid on stdout before it does
+_proc_apart() {
+    local way="$1" log="$2" fd; shift 2
+    exec 3>&1 >> "$log" 2>&1 </dev/null
+    for fd in /dev/fd/*; do
+        fd="${fd##*/}"
+        # A POSIX shell names one digit alone, and what it holds over that it closes
+        # by itself; 255 is bash's own, closed so as well.
+        case "$fd" in [0-3]|255|*[!0-9]*) continue ;; ??*) [ -n "${BASH_VERSION:-}" ] || continue ;; esac
+        eval "exec $fd>&-"
+    done
+    set -- -c 'echo "$$" >&3; exec 3>&-; exec "$@"' sh "$@"
+    case "$way" in
+        setsid) exec "$(deps_path setsid)" sh "$@" ;;
+        perl)   exec "$(deps_path perl)" -MPOSIX -e 'POSIX::setsid(); exec { $ARGV[0] } @ARGV' sh "$@" ;;
+        *)      exec nohup sh "$@" ;;
+    esac
 }

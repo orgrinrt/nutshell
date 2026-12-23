@@ -37,6 +37,28 @@ _NUTSHELL_GIT_SH=1
 use log
 
 # -----------------------------------------------------------------------------
+# Words handed to git
+# -----------------------------------------------------------------------------
+
+#[pub]
+# Whether a word a caller or a manifest gave can go to git as a url, a remote, a
+# ref or a range. One that begins with `-` is an option to git, and some of its
+# options run a command or write a file, so it is refused and named before git
+# is started. Every call here ends git's options before such a word as well.
+# Usage: git_word_ok "the url of shebang" "$url" -> returns 0, or says which word it refuses and returns 1
+git_word_ok() {
+    case "${2:-}" in
+        -*) log_error "$1 begins with '-', which git reads as an option: $2"; return 1 ;;
+    esac
+}
+
+# _git_ends_ok <base> -> both ends of a range are words git can be given: the
+# caller's, and the head it is measured from
+_git_ends_ok() {
+    git_word_ok "the base" "$1" && git_word_ok "NUT_GIT_HEAD" "${NUT_GIT_HEAD:-}"
+}
+
+# -----------------------------------------------------------------------------
 # Where are we
 # -----------------------------------------------------------------------------
 
@@ -130,12 +152,14 @@ git_trunk() {
         esac
     done
     if [ -n "$remote" ]; then
+        git_word_ok "the remote" "$remote" || return 1
         [ $# -gt 0 ] || set -- dev main
         _git_trunk_remote "$dir" "$remote" "$live" "$or_head" "$@"
         return
     fi
     for candidate in "$@"; do
-        if git -C "$dir" rev-parse --verify "$candidate" >/dev/null 2>&1; then
+        git_word_ok "the branch" "$candidate" || return 1
+        if git -C "$dir" rev-parse --verify --end-of-options "$candidate" >/dev/null 2>&1; then
             printf '%s' "$candidate"
             return 0
         fi
@@ -171,7 +195,8 @@ git_trunk() {
 # Usage: git_changed_files dev [pathspec...] -> one path per line
 git_changed_files() {
     local base="$1"; shift
-    git diff --name-only "${base}...${NUT_GIT_HEAD:-HEAD}" -- "$@" 2>/dev/null
+    _git_ends_ok "$base" || return 1
+    git diff --name-only --end-of-options "${base}...${NUT_GIT_HEAD:-HEAD}" -- "$@" 2>/dev/null
 }
 
 # git_changed <base> <pathspec...>
@@ -194,7 +219,8 @@ git_changed() {
 # Usage: git_added_lines dev src -> the added side of the diff
 git_added_lines() {
     local base="$1" path="$2"
-    git diff "${base}...${NUT_GIT_HEAD:-HEAD}" -- "$path" 2>/dev/null | grep '^+' | grep -v '^+++'
+    _git_ends_ok "$base" || return 1
+    git diff --end-of-options "${base}...${NUT_GIT_HEAD:-HEAD}" -- "$path" 2>/dev/null | grep '^+' | grep -v '^+++'
 }
 
 # -----------------------------------------------------------------------------
@@ -211,8 +237,9 @@ git_added_lines() {
 git_file_age_days() {
     local path="$1"
     local file_at head_at
-    file_at=$(git log -1 --format=%ct "${NUT_GIT_HEAD:-HEAD}" -- "$path" 2>/dev/null)
-    head_at=$(git log -1 --format=%ct "${NUT_GIT_HEAD:-HEAD}" 2>/dev/null)
+    git_word_ok "NUT_GIT_HEAD" "${NUT_GIT_HEAD:-}" || return 1
+    file_at=$(git log -1 --format=%ct --end-of-options "${NUT_GIT_HEAD:-HEAD}" -- "$path" 2>/dev/null)
+    head_at=$(git log -1 --format=%ct --end-of-options "${NUT_GIT_HEAD:-HEAD}" -- 2>/dev/null)
     { [ -z "$file_at" ] || [ -z "$head_at" ]; } && { printf '0'; return 1; }
     printf '%d' $(( (head_at - file_at) / 86400 ))
 }
@@ -220,6 +247,17 @@ git_file_age_days() {
 # -----------------------------------------------------------------------------
 # Messages and identities
 # -----------------------------------------------------------------------------
+
+# _git_log_range <range or --all> <format> -> the log of it, one entry a commit
+# `--all` is what the two below read where no range is given, and the one option
+# a caller may give for one.
+_git_log_range() {
+    case "$1" in
+        --all) git log --all --format="$2" 2>/dev/null ;;
+        *)  git_word_ok "the range" "$1" || return 1
+            git log --format="$2" --end-of-options "$1" -- 2>/dev/null ;;
+    esac
+}
 
 # git_trailers [rev-range]
 #
@@ -231,8 +269,7 @@ git_file_age_days() {
 #[pub]
 # Usage: git_trailers [range] -> "<hash>\t<trailers>", one commit per line
 git_trailers() {
-    local range="${1:---all}"
-    git log "$range" --format='%H%x09%(trailers:only=true,unfold=true)' 2>/dev/null
+    _git_log_range "${1:---all}" '%H%x09%(trailers:only=true,unfold=true)'
 }
 
 # git_identities [rev-range]
@@ -242,8 +279,9 @@ git_trailers() {
 #[pub]
 # Usage: git_identities [range] -> every distinct author and committer
 git_identities() {
-    local range="${1:---all}"
-    git log "$range" --format='%an <%ae>%n%cn <%ce>' 2>/dev/null | sort -u
+    local out
+    out="$(_git_log_range "${1:---all}" '%an <%ae>%n%cn <%ce>')" || return 1
+    [ -z "$out" ] || printf '%s\n' "$out" | sort -u
 }
 
 # git_subjects <base>
@@ -254,7 +292,8 @@ git_identities() {
 # Usage: git_subjects dev -> "<short-hash>\t<subject>" per commit added
 git_subjects() {
     local base="$1"
-    git log "${base}..${NUT_GIT_HEAD:-HEAD}" --format='%h%x09%s' 2>/dev/null
+    _git_ends_ok "$base" || return 1
+    git log --format='%h%x09%s' --end-of-options "${base}..${NUT_GIT_HEAD:-HEAD}" -- 2>/dev/null
 }
 
 # git_tracked [pattern...]
@@ -266,11 +305,12 @@ git_subjects() {
 # Usage: git_tracked ['*.sh'] -> one tracked path per line
 git_tracked() {
     if [ -z "${NUT_GIT_HEAD:-}" ]; then
-        git ls-files "$@" 2>/dev/null
+        git ls-files -- "$@" 2>/dev/null
         return
     fi
+    git_word_ok "NUT_GIT_HEAD" "$NUT_GIT_HEAD" || return 1
     local f p
-    git ls-tree -r --name-only "$NUT_GIT_HEAD" 2>/dev/null | while IFS= read -r f; do
+    git ls-tree -r --name-only --end-of-options "$NUT_GIT_HEAD" 2>/dev/null | while IFS= read -r f; do
         if [ $# -eq 0 ]; then
             printf '%s\n' "$f"
             continue
@@ -319,14 +359,14 @@ _git_ls_remote() {
 _git_remote_branches() {
     local dir=$1 remote=$2 live=$3 out line ref
     if [ "$live" = 1 ]; then
-        out="$(_git_ls_remote "$dir" --heads "$remote")" || return 1
+        out="$(_git_ls_remote "$dir" --heads -- "$remote")" || return 1
         printf '%s\n' "$out" | while IFS= read -r line; do
             ref="${line#*[[:space:]]}"
             case "$ref" in refs/heads/*) printf '%s\n' "${ref#refs/heads/}" ;; esac
         done
         return 0
     fi
-    git -C "$dir" remote get-url "$remote" >/dev/null 2>&1 || return 1
+    git -C "$dir" remote get-url -- "$remote" >/dev/null 2>&1 || return 1
     git -C "$dir" for-each-ref --format='%(refname)' "refs/remotes/${remote}/" 2>/dev/null |
         while IFS= read -r ref; do
             ref="${ref#"refs/remotes/${remote}/"}"
@@ -341,7 +381,7 @@ _git_remote_branches() {
 _git_remote_head() {
     local dir=$1 remote=$2 live=$3 out line
     if [ "$live" = 1 ]; then
-        out="$(_git_ls_remote "$dir" --symref "$remote" HEAD)" || return 0
+        out="$(_git_ls_remote "$dir" --symref -- "$remote" HEAD)" || return 0
         printf '%s\n' "$out" | while IFS= read -r line; do
             case "$line" in
                 "ref: refs/heads/"*)

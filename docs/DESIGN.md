@@ -85,6 +85,7 @@ Core: may use the two above
                 the file (uses toml/find.sh, toml/write.sh), toml/comment.sh
                 gives a key's comments. A key a tool's reading lacks and the
                 file has is said on stderr and read by bash;
+                toml/impl/strict.sh keeps a tool from what TOML refuses;
                 toml/reader.sh names who read a file
   xdg.sh      - XDG directories (uses os, validate)
 ```
@@ -96,6 +97,7 @@ nutshell/
   init                     # Defines `use`; every script sources it
   nutshell.sh              # Loads every module at once
   lib.nut                  # Module name to file, with gates
+  package.nut              # The version and features of nut.toml, read ahead
   lib/
     deps.sh                # Tool detection
     deps/                  # config, pins, probe, state, variants

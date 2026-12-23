@@ -151,3 +151,23 @@ it_reads_an_integer_out_of_a_hundred_kilobytes_under_python_and_perl_inside_the_
     done
     [ "$ran" = 1 ] || skip "no python or perl on this machine"
 }
+
+#[test]
+it_writes_a_value_of_many_numbers_on_every_backend() {
+    # Under what one argument may hold as it is, and over it with each number
+    # marked, which a document with an exponent has jq do.
+    local value out b ran=0
+    value="[$(printf '1,%.0s' {1..30000})\"é\"]"
+    for b in jq python perl; do
+        case "$b" in
+            python) { deps_has python3 || deps_has python; } || continue ;;
+            *) deps_has "$b" || continue ;;
+        esac
+        ran=1
+        out="$(json_detect; _JSON_IMPL="$b"; json_set '{"p":1e3}' k "$value")"
+        assert_eq "$([[ "$out" == "{\"k\":$value,\"p\":1e3}" ]]; echo "$?")" "0" "a set under $b"
+        out="$(json_detect; _JSON_IMPL="$b"; json_merge '{"p":1e3}' "{\"k\":$value}")"
+        assert_eq "$([[ "$out" == "{\"k\":$value,\"p\":1e3}" ]]; echo "$?")" "0" "a merge under $b"
+    done
+    [ "$ran" = 1 ] || skip "no jq, python or perl on this machine"
+}

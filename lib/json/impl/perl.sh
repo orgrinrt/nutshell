@@ -50,8 +50,9 @@ _json_pl() {
         use B;
 
         # UTF-8 out. Without it a character string is written byte by byte and
-        # anything outside ASCII arrives mangled.
-        binmode(STDOUT, ":encoding(UTF-8)");
+        # anything outside ASCII arrives mangled. Not `:encoding(UTF-8)`, which
+        # writes U+FFFF and its like as the text `\x{FFFF}`.
+        binmode(STDOUT, ":utf8");
 
         # Two coders, because the two directions see different things. What
         # arrives on argv is UTF-8 bytes, so the decoder is told so and hands

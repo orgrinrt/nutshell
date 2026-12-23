@@ -20,37 +20,34 @@ use string
 # through `eval` so a POSIX shell never parses it: each capture is a fork, and
 # this file loads with `json`, before a script's first line.
 if [ -n "${BASH_VERSION:-}" ]; then  # any bash: $'...' quoting
-    eval "_JSON_NL=\$'\\n' _JSON_TAB=\$'\\t'"
+    eval "_JSON_NL=\$'\\n' _JSON_TAB=\$'\\t' _JSON_CTL=\$'\\001\\002\\003\\004\\005\\006\\007\\010\\013\\014\\015\\016\\017\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\\177'"
 else
     _JSON_NL="$(printf '\n.')"; _JSON_NL="${_JSON_NL%.}"
     _JSON_TAB="$(printf '\t.')"; _JSON_TAB="${_JSON_TAB%.}"
+    _JSON_CTL="$(printf '\001\002\003\004\005\006\007\010\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177')"
 fi
 
 # -----------------------------------------------------------------------------
 
 # _json_quote <text> -> `_json_q`, the text as a JSON string with its quotes: the
 # spelling every reader and writer here gives it. Backslash first, since any other
-# order escapes the backslashes it adds. The other control characters are looked
-# for one by one, and only in a text that has one.
+# order escapes the backslashes it adds. The other control characters, `_JSON_CTL`,
+# are looked for one by one with the escape of each, and only in a text that has one.
 _json_quote() {
-    local n ch
+    local ctl ch esc
     _json_q="$1"
     str_replace "$_json_q" '\' '\\' _json_q
     str_replace "$_json_q" '"' '\"' _json_q
     str_replace "$_json_q" "$_JSON_NL" '\n' _json_q
     str_replace "$_json_q" "$_JSON_TAB" '\t' _json_q
     case "$_json_q" in *[[:cntrl:]]*)
-        for n in 001 002 003 004 005 006 007 010 013 014 015 016 017 020 021 022 \
-            023 024 025 026 027 030 031 032 033 034 035 036 037 177; do
-            ch="$(printf "\\$n")"
-            case "$_json_q" in *"$ch"*) ;; *) continue ;; esac
-            case "$n" in
-                010) n='\b' ;;
-                014) n='\f' ;;
-                015) n='\r' ;;
-                *)   n="$(printf '\\u%04x' "0$n")" ;;
-            esac
-            str_replace "$_json_q" "$ch" "$n" _json_q
+        ctl="$_JSON_CTL"
+        for esc in '\u0001' '\u0002' '\u0003' '\u0004' '\u0005' '\u0006' '\u0007' '\b' \
+            '\u000b' '\f' '\r' '\u000e' '\u000f' '\u0010' '\u0011' '\u0012' '\u0013' '\u0014' \
+            '\u0015' '\u0016' '\u0017' '\u0018' '\u0019' '\u001a' '\u001b' '\u001c' '\u001d' \
+            '\u001e' '\u001f' '\u007f'; do
+            ch="${ctl%"${ctl#?}"}"; ctl="${ctl#?}"
+            case "$_json_q" in *"$ch"*) str_replace "$_json_q" "$ch" "$esc" _json_q ;; esac
         done ;;
     esac
     _json_q="\"$_json_q\""

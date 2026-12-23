@@ -4,8 +4,8 @@
 #
 # A tool that takes a file TOML 1.0 refuses gave it a value where it was
 # installed and a refusal where it was not. yq took a key and a table defined
-# twice and some twenty other forms, and taplo a table whose header stands twice
-# after one of a table under it. Every row is the status of the file and, where
+# twice and some twenty other forms and lost a table with no key of its own, and
+# taplo a table that was made twice in one of several ways. Every row is the status of the file and, where
 # it is TOML, its JSON, written here and taken from no tool: 0 read, 2 refused.
 
 use deps test
@@ -138,6 +138,21 @@ _TS_ROWS=$(cat <<'CASES'
 0~1 = 1\n-- = 2\n~{"1":1,"--":2}
 2~a = "\\u12"\n~
 2~a = 'x\n'\n~
+0~[[a]]\n[b.c]\nx = 1\n~{"a":[{}],"b":{"c":{"x":1}}}
+0~x = 1\n[a]\n[c]\ny = 1\n~{"x":1,"a":{},"c":{"y":1}}
+2~[[a]]\nx.y = 1\n[a.x]\nz = 1\n~
+2~[[a]]\nc = {a=1}\n[a.c]\nb = 2\n~
+2~[[a]]\n[a.b.c]\n[[a.b]]\nx = 1\n~
+2~[[a]]\na = [1]\n[[a.a]]\n~
+2~[[a]]\nb = {a.b = 1, a.b.c = 2}\n~
+2~[[a]]\nb = [{c = 1}, {c = 1, c = 2}]\n~
+0~[[a]]\nb = {c = 1, d = {c = 1}}\n~{"a":[{"b":{"c":1,"d":{"c":1}}}]}
+2~[p.q.r]\nx=1\n[p.q]\nd="""\n[[p]]\n"""\n[p.q]\nz=3\n~
+2~[p.q.r]\nx=1\n[p.q]\nd=[\n[["p"]]\n]\n[p.q]\nz=3\n~
+2~["a,b".c]\nx=1\n["a,b"]\ny=1\n["a,b"]\nz=1\n~
+2~[a.b.c.d]\nx=1\n[a.b.c]\ny=2\n[["a.b"]]\n[a.b.c]\nz=3\n~
+2~[a.b.c]\nx=1\n[a.b]\ny=1\n[["a]x"]]\n[a.b]\nz=3\n~
+0~[a]\nb = """x"""" # """\n[c]\nd = '''\n[c]\n'''\n~{"a":{"b":"x\""},"c":{"d":"[c]\n"}}
 CASES
     )
 
@@ -148,8 +163,8 @@ a = 1 # c\n
 a = ["x", 1, true]\n
 a = 1.5\nb = 1e3\nc = -0.0\nd = 1_0.5\n
 [a.b]\nx = 1\n[a]\ny = 2\n[a.c]\nz = 3\n
-[r]\n[[r.s]]\nx = 1\n[[r.s]]\nx = 2\n
-a = "[t]"\nb = "]"\n[t] # [t]\n
+[r]\nq = 0\n[[r.s]]\nx = 1\n[[r.s]]\nx = 2\n
+a = "[t]"\nb = "]"\n[t] # [t]\nk = 1\n
 CASES
     )
 
@@ -168,8 +183,8 @@ _ts_run() {
             printf "%s~%s~%s\n" "$rc" "$text" "$json"
         done <<< "$3"
         while IFS= read -r text; do
-            printf "$text" > "$2/f.toml"
-            toml_get "$2/f.toml" no-such-key >/dev/null 2>&1
+            printf "$text" > "$2/served.toml"
+            toml_get "$2/served.toml" no-such-key >/dev/null 2>&1
             printf "from~%s~%s\n" "$_TOML_FROM" "$text"
         done <<< "$4"
         printf "%s\n" "$_TOML_BACKEND"' _ "$NUTSHELL_ROOT" "$d" "$_TS_ROWS" "$_TS_SERVED"
@@ -220,4 +235,63 @@ it_refuses_a_large_file_taplo_takes_and_toml_does_not() {
 it_refuses_a_row_a_reader_gets_wrong() {
     local _TS_ROWS='0~a = 1\n~{"a":2}'
     assert_refused _ts_check bash "taplo yq"
+}
+
+# --- files nobody thought of ----------------------------------------------------
+
+# _ts_generate <directory> <count> -> that many files of headers and keys put
+# together at random, most of them making something twice
+_ts_generate() {
+    local i l k lines
+    local -a names=(a b c a.b b.c a.b.c '"a"' "'b'" '"a.b"' 'a . b' '"a,b"' '"a]x"' '"a b".c')
+    local -a vals=(1 '"x"' true '[1, 2]' '[]' '{}' '{a = 1}' '{b.c = 1}' '{a = {b = 1}}' '[{a = 1}]' 1.5
+        '"[a]"' "'#'" '"a\"b"' '{a = 1, a = 2}' '{a.b = 1, a.b.c = 2}' '"""x""""' '1_0'
+        $'"""\n[a]\n[[a]]\n"""' $'\'\'\'\n[a.b]\n\'\'\'' $'[\n  [1],\n  ["[a]"], # [a]\n]')
+    for (( i = 0; i < $2; i++ )); do
+        # A third of them plain, which is what yq is asked for.
+        local n=${#names[@]} v=${#vals[@]}
+        (( i % 3 )) || { n=6 v=5; }
+        lines=$(( RANDOM % 7 + 1 ))
+        for (( l = 0; l < lines; l++ )); do
+            k="${names[RANDOM % n]}"
+            case $(( RANDOM % 5 )) in
+                0) printf '[%s]\n' "$k" ;;
+                1) printf '[[%s]]\n' "$k" ;;
+                2) printf '[%s]\n%s = %s\n' "$k" "${names[RANDOM % 4]}" "${vals[RANDOM % v]}" ;;
+                *) printf '%s = %s\n' "$k" "${vals[RANDOM % v]}" ;;
+            esac
+        done > "$1/$i.toml"
+    done
+}
+
+# _ts_answers <directory> <count> <tools to hide> -> what each file is read to
+_ts_answers() {
+    NUT_DEPS_HIDE="$3" XDG_CACHE_HOME="$1/cache.${3// /}" bash -c '. "$1/init" || exit 1
+        use toml toml::json
+        for (( i = 0; i < $3; i++ )); do
+            rc=0; json="$(toml_to_json "$2/$i.toml" 2>/dev/null)" || rc=$?
+            printf "%s %s %s\n" "$i" "$rc" "$json"
+        done' _ "$NUTSHELL_ROOT" "$1" "$2"
+}
+
+#[test]
+it_answers_generated_files_alike_with_every_reader() {
+    local d tool hide i ran=0 seed="${NUT_TEST_SEED:-$RANDOM}"
+    d="$(mktemp -d)"
+    RANDOM="$seed"
+    _ts_generate "$d" 120
+    _ts_answers "$d" 120 "taplo yq" > "$d/bash"
+    for tool in taplo yq; do
+        case "$tool" in
+            taplo) hide=yq; deps_can toml_json_taplo || continue ;;
+            yq) hide=taplo; [[ "$(deps_variant yq)" == mikefarah ]] && deps_can toml_read || continue ;;
+        esac
+        ran=1
+        _ts_answers "$d" 120 "$hide" > "$d/$tool"
+        i="$(diff "$d/bash" "$d/$tool" | sed -n 's/^< \([0-9]*\) .*/\1/p' | head -n 1)"
+        [[ -z "$i" ]] || fail "$tool reads this another way than bash, seed $seed:"$'\n'"$(cat "$d/$i.toml")"$'\n'"$(diff "$d/bash" "$d/$tool" | head -n 4)"
+    done
+    assert_ne "$(grep -c '^[0-9]* 0 ' "$d/bash")" "0" "some of them are TOML"
+    rm -rf "$d"
+    [[ "$ran" == 1 ]] || skip "neither taplo nor yq is here to compare"
 }

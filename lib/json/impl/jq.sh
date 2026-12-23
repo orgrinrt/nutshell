@@ -92,12 +92,12 @@ _jq_path() {
 # A number comes out as the document wrote it, which jq does not do for every
 # one: 1.7 spells `1e3` as `1E+3` and `0.00000001` as `1E-8`, and 1.6 prints the
 # double it made. A run whose answer holds a number and whose text holds one of
-# those ends with 7, and `_jq_doc` runs again over the document with each number
+# those ends with 7 or 9, and `_jq_doc` runs again over the document with each number
 # in a string behind a mark no string in it begins with (`_jq_marked`). A number
 # is then text like any other, and `put` writes it without its quotes.
 _JQ_READ_DEFS='
 def strict:
-    test("\\A(?:\"(?:[^\"\\\\\\x00-\\x1f]|\\\\.)*+\"|[\\s\\[\\]{},:]++|-?(?:0|[1-9][0-9]*+)(?:\\.[0-9]++)?(?:[eE][+-]?[0-9]++)?(?![0-9.eE+\\-])|true|false|null)*+\\z");
+    test("\\A(?:\"(?:[^\"\\\\\\x00-\\x1f]|\\\\.)*+\"|[ \\t\\r\\n\\[\\]{},:]++|-?(?:0|[1-9][0-9]*+)(?:\\.[0-9]++)?(?:[eE][+-]?[0-9]++)?(?![0-9.eE+\\-])|true|false|null)*+\\z");
 def step($s):
     if type == "object" then (if has($s) then .[$s] else empty end)
     elif type == "array" then
@@ -122,8 +122,13 @@ def doc:
         | if ($all | length) != 1 then nope else $all[0] end
         | if ($sure | not) and ($raw | contains("\ufffd")) then "" | halt_error(8) else . end
     end;
-# A value given to a write: the JSON it is, and a string where it is none.
-def value: . as $t | if strict and (blank | not) then (try ((if $m == "" then . else $vm end) | fromjson) catch $t) else $t end;
+# A value given to a write: the JSON it is, and a string where it is none. Of a
+# marked document it is what follows on stdin, so it is asked for after `doc`, and
+# is not there where it was none, which ends the run before with 9 and not 7.
+def value: . as $t
+    | if $m != "" then (if $json then input else $t end)
+      elif strict and (blank | not) then (try fromjson catch $t)
+      else $t end;
 # The text of a marked value, `$ind` a level of its indentation, or none.
 def text($pad; $ind):
     ($pad + $ind) as $in
@@ -134,8 +139,9 @@ def text($pad; $ind):
         "[" + (map($open + text($in; $ind)) | join(",")) + $close + "]"
       elif type == "string" and startswith($m) then ltrimstr($m)
       else tojson end;
-# What a run prints of a value, or 7 where jq would respell a number of it.
-def put($ind): if odd then "" | halt_error(7) elif $m == "" then . else text(""; $ind) end;
+# What a run prints of a value, or 7 where jq would respell a number of it, 9 where
+# the value it was given is no JSON besides.
+def put($ind): if odd then "" | halt_error(if ($v | value | type) == "string" then 9 else 7 end) elif $m == "" then . else text(""; $ind) end;
 def put: put("");
 def segs: $segs | split("\u001f") | map(select(. != ""));
 # The document without what the path leads to, and as it was where it leads
@@ -183,24 +189,24 @@ _jq_mark_for() {
 # or the program ends the run or fails, 2 where jq could not be given it. jq's own
 # statuses never get out.
 _jq_doc() {
-    local json="$1" segs="${2:-}" value="$3" program="$4" sure=false rc=0 _jq_m="" vm=""
+    local json="$1" segs="${2:-}" value="$3" program="$4" sure=false parses=true rc=0 _jq_m=""
     shift 4
     while :; do
         # The text on fd 3 and the document on stdin, each from a pipe: a
         # here-document is a file in a temporary directory, which may not be there
         # and is no place for what a caller holds. jq reads the text whole first.
         { printf '%s\n' "$json" | {
-            if [ -n "$_jq_m" ]; then _jq_marked "$json"; else printf '%s\n' "$json"; fi \
+            if [ -n "$_jq_m" ]; then _jq_marked "$json"; [ "$parses" = false ] || _jq_marked "$value"; else printf '%s\n' "$json"; fi \
                 | deps_run jq -n -S --rawfile raw /dev/fd/3 \
-                --arg segs "$segs" --argjson sure "$sure" --arg v "$value" --arg m "$_jq_m" --arg vm "$vm" \
+                --arg segs "$segs" --argjson sure "$sure" --argjson json "$parses" --arg v "$value" --arg m "$_jq_m" \
                 "$@" ${_jq_m:+-r} "${_JQ_READ_DEFS} $program" 3<&4 4<&-
         } 4<&0; } 2>/dev/null || rc=$?
         if [ "$rc" -eq 8 ] && [ "$sure" = false ]; then
             _json_utf8 "$json" || return 1
             sure=true rc=0
-        elif [ "$rc" -eq 7 ] && [ -z "$_jq_m" ]; then
+        elif { [ "$rc" -eq 7 ] || [ "$rc" -eq 9 ]; } && [ -z "$_jq_m" ]; then
+            [ "$rc" -eq 7 ] || parses=false
             _jq_mark_for "$json$value$*"
-            [ -z "$value" ] || vm="$(_jq_marked "$value")"
             rc=0
         else break
         fi
@@ -233,7 +239,7 @@ _json_set_jq() {
     local expr
     expr="$(_jq_path "${2:-}")"
     if [ "$4" = json ]; then
-        _jq_doc "${1:-}" "" "$3" "(\$v | value) as \$new | doc | $expr = \$new | put" -c
+        _jq_doc "${1:-}" "" "$3" "doc as \$d | (\$v | value) as \$new | \$d | $expr = \$new | put" -c
     else
         _jq_doc "${1:-}" "" "" "doc | $expr = \$t | put" -c --arg t "$3"
     fi

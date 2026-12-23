@@ -14,7 +14,7 @@
 # =============================================================================
 
 # Declared: the file operand is spelt by `fs_operand`.
-use fs
+use deps fs
 
 # Implementation function (internal)
 _text_replace_awk_impl() {
@@ -26,16 +26,13 @@ _text_replace_awk_impl() {
     [ ! -f "$file" ] && return 1
     local _fso; fs_operand "$file"; file="$_fso"
     
-    local awk_path="${_TOOL_PATH_awk:-awk}"
-    local mktemp_path="${_TOOL_PATH_mktemp:-mktemp}"
-    
     # awk doesn't have in-place editing; use temp file
     local temp
-    temp="$("$mktemp_path" 2>/dev/null)" || temp="/tmp/awk_replace.$$"
+    temp="$(deps_run mktemp 2>/dev/null)" || temp="/tmp/awk_replace.$$"
     
     # gsub performs global substitution in awk
     # We need to escape special characters in the replacement for awk
-    "$awk_path" -v pat="$pattern" -v rep="$replacement" '
+    deps_run awk -v pat="$pattern" -v rep="$replacement" '
     {
         gsub(pat, rep)
         print

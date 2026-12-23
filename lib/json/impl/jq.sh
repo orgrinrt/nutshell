@@ -27,7 +27,7 @@
 [ -n "${_NUTSHELL_JSON_IMPL_JQ_SH:-}" ] && return 0
 _NUTSHELL_JSON_IMPL_JQ_SH=1
 
-use string super::json::utf8
+use deps string super::json::utf8
 
 # _jq_lit <segment> -> `_jq_e`, the segment as a jq string literal
 # Backslash first, or the quote's backslash is escaped again.
@@ -147,7 +147,7 @@ _jq_doc() {
         # here-document is a file in a temporary directory, which may not be there
         # and is no place for what a caller holds. jq reads the text whole first.
         { printf '%s\n' "$json" | {
-            printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -n -S --rawfile raw /dev/fd/3 \
+            printf '%s\n' "$json" | deps_run jq -n -S --rawfile raw /dev/fd/3 \
                 --arg segs "$segs" --argjson sure "$sure" "$@" "${_JQ_READ_DEFS} $program" 3<&4 4<&-
         } 4<&0; } 2>/dev/null || rc=$?
         [ "$rc" -eq 8 ] && [ "$sure" = false ] || break
@@ -159,7 +159,7 @@ _jq_doc() {
         # jq could not read a file it was given or could not write its answer. The
         # first is no word on the document, and is told by trying it with none.
         2)
-            if "${_TOOL_PATH_jq}" -n --rawfile raw /dev/fd/3 '""' 3</dev/null >/dev/null 2>&1; then rc=1
+            if deps_run jq -n --rawfile raw /dev/fd/3 '""' 3</dev/null >/dev/null 2>&1; then rc=1
             else echo "json: jq cannot read what it is given here, which takes /dev/fd and jq 1.6" >&2
             fi ;;
         *) rc=1 ;;

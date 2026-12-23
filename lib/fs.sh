@@ -332,7 +332,7 @@ fs_size() {
     local impl=""
     
     if deps_has "stat"; then
-        local variant="${_TOOL_VARIANT_stat:-unknown}"
+        local variant; variant="$(deps_variant stat)"
         case "$variant" in
             gnu)     impl="stat_gnu" ;;
             bsd)     impl="stat_bsd" ;;
@@ -395,7 +395,7 @@ fs_mtime() {
     local impl=""
     
     if deps_has "stat"; then
-        local variant="${_TOOL_VARIANT_stat:-unknown}"
+        local variant; variant="$(deps_variant stat)"
         case "$variant" in
             gnu)     impl="stat_gnu" ;;
             bsd)     impl="stat_bsd" ;;
@@ -457,7 +457,7 @@ fs_temp_file() {
     local prefix="${1:-tmp}"
     
     if deps_has "mktemp"; then
-        "${_TOOL_PATH_mktemp}" "${TMPDIR:-/tmp}/${prefix}.XXXXXX"
+        deps_run mktemp "${TMPDIR:-/tmp}/${prefix}.XXXXXX"
     else
         # Fallback using $$ and RANDOM
         local path="${TMPDIR:-/tmp}/${prefix}.${$}.${RANDOM}"
@@ -472,7 +472,7 @@ fs_temp_dir() {
     local prefix="${1:-tmp}"
     
     if deps_has "mktemp"; then
-        "${_TOOL_PATH_mktemp}" -d "${TMPDIR:-/tmp}/${prefix}.XXXXXX"
+        deps_run mktemp -d "${TMPDIR:-/tmp}/${prefix}.XXXXXX"
     else
         # Fallback using $$ and RANDOM
         local path="${TMPDIR:-/tmp}/${prefix}.${$}.${RANDOM}"

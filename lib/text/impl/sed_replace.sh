@@ -11,7 +11,7 @@
 # =============================================================================
 
 # Declared: the file operand is spelt by `fs_operand`.
-use fs
+use deps fs
 
 # Implementation function (internal)
 _text_replace_sed_impl() {
@@ -23,15 +23,7 @@ _text_replace_sed_impl() {
     [ ! -f "$file" ] && return 1
     local _fso; fs_operand "$file"; file="$_fso"
     
-    local sed_path="${_TOOL_PATH_sed:-sed}"
-    local variant="${_TOOL_VARIANT_sed:-unknown}"
-    
-    if [ "$variant" = "gnu" ]; then
-        "$sed_path" -i "s/${pattern}/${replacement}/g" "$file"
-    else
-        # BSD sed requires '' after -i for no backup
-        "$sed_path" -i '' "s/${pattern}/${replacement}/g" "$file"
-    fi
+    deps_sed_inplace "s/${pattern}/${replacement}/g" "$file"
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it

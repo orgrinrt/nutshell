@@ -169,15 +169,14 @@ _http_opts_pick() {
     if [[ "$_HTTP_O_HAS_SECRET" == "1" && "$_HTTP_CALL_IMPL" != "curl" ]] && deps_has curl; then
         _HTTP_CALL_IMPL="curl"
     fi
-    if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then
-        _HTTP_CALL_BIN="${_TOOL_PATH_curl}"
-    else
-        if [[ "$_HTTP_O_HAS_SECRET" == "1" ]]; then
-            _http_opts_fail "a header read with --headers-from cannot go to wget without being on its command line, and curl is not on this machine"
-            return 2
-        fi
-        _HTTP_CALL_BIN="${_TOOL_PATH_wget}"
+    if [[ "$_HTTP_CALL_IMPL" != "curl" && "$_HTTP_O_HAS_SECRET" == "1" ]]; then
+        _http_opts_fail "a header read with --headers-from cannot go to wget without being on its command line, and curl is not on this machine"
+        return 2
     fi
+    _HTTP_CALL_BIN="$(deps_path "$_HTTP_CALL_IMPL")" || {
+        _http_opts_fail "$_HTTP_CALL_IMPL is no longer on this machine"
+        return 2
+    }
 }
 
 # _http_opts_args -> _HTTP_X_ARGS, the options written the way _HTTP_CALL_IMPL reads them

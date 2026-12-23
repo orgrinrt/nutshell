@@ -148,57 +148,46 @@ deps.sh finds tools using this order:
 # Available tools (space-separated list)
 _TOOLS_AVAILABLE="sed perl awk grep stat find mktemp sort wc tr head tail cut tee xargs"
 
-# Tool paths (associative array)
-declare -A _TOOL_PATH=(
-    [sed]="/usr/bin/sed"
-    [perl]="/usr/bin/perl"
-    [awk]="/usr/bin/awk"
-    [grep]="/usr/bin/grep"
-    [stat]="/usr/bin/stat"
-    [find]="/usr/bin/find"
-    # ... and more
-)
+# Tool paths, one variable a tool
+_TOOL_PATH_sed="/usr/bin/sed"
+_TOOL_PATH_perl="/usr/bin/perl"
+_TOOL_PATH_awk="/usr/bin/awk"
+_TOOL_PATH_grep="/usr/bin/grep"
+_TOOL_PATH_stat="/usr/bin/stat"
+_TOOL_PATH_find="/usr/bin/find"
+# ... and more
 
-# Tool variants (associative array)
-declare -A _TOOL_VARIANT=(
-    [sed]="bsd"       # "gnu" or "bsd"
-    [awk]="bsd"       # "gawk", "mawk", "nawk", or "bsd"
-    [grep]="gnu"      # "gnu" or "bsd"
-    [stat]="bsd"      # "gnu" or "bsd"
-    [find]="bsd"      # "gnu" or "bsd"
-)
+# Tool variants, the same
+_TOOL_VARIANT_sed="bsd"       # "gnu" or "bsd"
+_TOOL_VARIANT_awk="bsd"       # "gawk", "mawk", "nawk", or "bsd"
+_TOOL_VARIANT_grep="gnu"      # "gnu" or "bsd"
+_TOOL_VARIANT_stat="bsd"      # "gnu" or "bsd"
+_TOOL_VARIANT_find="bsd"      # "gnu" or "bsd"
 
 # Capability flags (1 = available, 0 = not available)
-declare -A _TOOL_CAN=(
-    # sed capabilities
-    [sed_inplace]=1       # Can do in-place editing
-    [sed_extended]=1      # Supports -E for extended regex
-    [sed_regex_r]=0       # Supports -r (GNU only, same as -E)
-    
-    # grep capabilities
-    [grep_pcre]=0         # Supports -P for PCRE (GNU only)
-    [grep_extended]=1     # Supports -E
-    [grep_include]=0      # Supports --include/--exclude
-    [grep_only_matching]=1 # Supports -o
-    
-    # awk capabilities
-    [awk_regex]=1         # Basic regex (all awks)
-    [awk_nextfile]=0      # nextfile statement (gawk)
-    [awk_strftime]=0      # strftime function (gawk)
-    [awk_gensub]=0        # gensub function (gawk)
-    
-    # perl capabilities
-    [perl_regex]=1        # Perl regex
-    [perl_inplace]=1      # In-place editing with -i
-    [perl_json]=1         # JSON module available
-    
-    # stat capabilities
-    [stat_format]=1       # Format string support
-    
-    # find capabilities
-    [find_maxdepth]=1     # -maxdepth option
-    [find_printf]=0       # -printf option (GNU only)
-)
+# sed capabilities
+_TOOL_CAN_sed_inplace=1       # Can do in-place editing
+_TOOL_CAN_sed_extended=1      # Supports -E for extended regex
+_TOOL_CAN_sed_regex_r=0       # Supports -r (GNU only, same as -E)
+# grep capabilities
+_TOOL_CAN_grep_pcre=0         # Supports -P for PCRE (GNU only)
+_TOOL_CAN_grep_extended=1     # Supports -E
+_TOOL_CAN_grep_include=0      # Supports --include/--exclude
+_TOOL_CAN_grep_only_matching=1 # Supports -o
+# awk capabilities
+_TOOL_CAN_awk_regex=1         # Basic regex (all awks)
+_TOOL_CAN_awk_nextfile=0      # nextfile statement (gawk)
+_TOOL_CAN_awk_strftime=0      # strftime function (gawk)
+_TOOL_CAN_awk_gensub=0        # gensub function (gawk)
+# perl capabilities
+_TOOL_CAN_perl_regex=1        # Perl regex
+_TOOL_CAN_perl_inplace=1      # In-place editing with -i
+_TOOL_CAN_perl_json=1         # JSON module available
+# stat capabilities
+_TOOL_CAN_stat_format=1       # Format string support
+# find capabilities
+_TOOL_CAN_find_maxdepth=1     # -maxdepth option
+_TOOL_CAN_find_printf=0       # -printf option (GNU only)
 ```
 
 ### Public API for Querying
@@ -212,6 +201,7 @@ deps_available                  # -> "sed awk grep..."
 
 # Get info
 deps_path "sed"                 # -> "/usr/bin/sed"
+deps_run "sed" -n 1p file       # runs it from there
 deps_variant "sed"              # -> "gnu" or "bsd"
 deps_is_gnu "grep"              # -> 0/1
 deps_is_bsd "stat"              # -> 0/1
@@ -277,17 +267,17 @@ text_replace() {
     local tool
     
     # Module-specific decision logic
-    if [[ " $_TOOLS_AVAILABLE " == *" sed "* ]]; then
-        if [[ "${_TOOL_VARIANT[sed]}" == "gnu" ]]; then
+    if deps_has sed; then
+        if deps_is_gnu sed; then
             tool="sed"
-        elif [[ " $_TOOLS_AVAILABLE " == *" perl "* ]]; then
+        elif deps_has perl; then
             tool="perl"  # Prefer perl over BSD sed
         else
             tool="sed"   # BSD sed; impl handles quirks
         fi
-    elif [[ " $_TOOLS_AVAILABLE " == *" perl "* ]]; then
+    elif deps_has perl; then
         tool="perl"
-    elif [[ " $_TOOLS_AVAILABLE " == *" awk "* ]]; then
+    elif deps_has awk; then
         tool="awk"
     else
         log_error "No tool available for text_replace"
@@ -314,11 +304,11 @@ text_replace() {
     local file="$3"
     
     # Use environment info to handle variants
-    if [[ "${_TOOL_VARIANT[sed]}" == "gnu" ]]; then
-        "${_TOOL_PATH[sed]}" -i "s/${pattern}/${replacement}/g" "$file"
+    if deps_is_gnu sed; then
+        deps_run sed -i "s/${pattern}/${replacement}/g" "$file"
     else
         # BSD sed requires '' after -i
-        "${_TOOL_PATH[sed]}" -i '' "s/${pattern}/${replacement}/g" "$file"
+        deps_run sed -i '' "s/${pattern}/${replacement}/g" "$file"
     fi
 }
 ```
@@ -361,10 +351,10 @@ _sed_replace_impl() {
     local replacement="$2"
     local file="$3"
     
-    if [[ "${_TOOL_VARIANT[sed]:-gnu}" == "gnu" ]]; then
-        "${_TOOL_PATH[sed]:-sed}" -i "s/${pattern}/${replacement}/g" "$file"
+    if deps_is_gnu sed; then
+        deps_run sed -i "s/${pattern}/${replacement}/g" "$file"
     else
-        "${_TOOL_PATH[sed]:-sed}" -i '' "s/${pattern}/${replacement}/g" "$file"
+        deps_run sed -i '' "s/${pattern}/${replacement}/g" "$file"
     fi
 }
 
@@ -453,7 +443,7 @@ Every impl file in `*/impl/` directories must follow this contract:
 # 1. Internal implementation function (prefixed with _)
 _operation_tool_impl() {
     local arg1="${1:-}"
-    # ... implementation using _TOOL_PATH and _TOOL_VARIANT
+    # ... implementation using deps_run and deps_variant
 }
 
 # 2. When sourced: redefine the public function
@@ -465,14 +455,6 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
 
 # 3. When executed directly: standalone mode
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    # Minimal setup if env vars not set
-    if [[ -z "${_TOOL_PATH[tool]:-}" ]]; then
-        declare -A _TOOL_PATH=()
-        declare -A _TOOL_VARIANT=()
-        _TOOL_PATH[tool]="$(command -v tool 2>/dev/null || echo "tool")"
-        # Detect variant...
-    fi
-    
     _operation_tool_impl "$@"
 fi
 ```
@@ -482,10 +464,8 @@ fi
 1. **Naming**: File named `tool_operation.sh` (e.g., `sed_replace.sh`, `grep_match.sh`)
 2. **Internal function**: Named `_operation_tool_impl` (e.g., `_text_replace_sed_impl`)
 3. **Public function**: Must match the stub function name exactly
-4. **Environment access**: Read `_TOOL_PATH` and `_TOOL_VARIANT` directly
-5. **No deps.sh calls**: Impl files don't call `deps_*` functions; they use the cached arrays
-6. **Standalone fallback**: When run directly, set up minimal environment
-7. **Default values**: Use `${_TOOL_PATH[tool]:-tool}` for graceful fallback
+4. **Tools through `deps`**: Run a tool with `deps_run`, and ask `deps_variant` or `deps_is_gnu` where the spelling differs. No table of `deps` is read from outside it: a path read there may be of a tool since forgotten, hidden or pinned elsewhere, and what `deps` has found it answers without looking again
+5. **Declared**: The impl file says `use deps`, as any module that calls it does
 
 ### Example: Multiple Functions in One Impl
 
@@ -548,12 +528,12 @@ _text_replace_grep_sed_impl() {
     local file="${3:-}"
     
     # Quick check: does the pattern even exist?
-    if ! "${_TOOL_PATH[grep]}" -qE "$pattern" "$file" 2>/dev/null; then
+    if ! deps_run grep -qE "$pattern" "$file" 2>/dev/null; then
         return 0  # Pattern not found, nothing to replace
     fi
     
     # Pattern exists, do the replacement
-    "${_TOOL_PATH[sed]}" -i "s/${pattern}/${replacement}/g" "$file"
+    deps_sed_inplace "s/${pattern}/${replacement}/g" "$file"
 }
 
 # When sourced: replace the stub
@@ -624,7 +604,7 @@ Each annotation is a comment placed either on its own line directly above the fu
 # Usage: deps_has "sed" -> returns 0 (true) or 1 (false)
 deps_has() {
     local tool="${1:-}"
-    [[ -n "${_TOOL_PATH[$tool]:-}" ]]
+    # ... 0 where it was found, now or before
 }
 
 #[pub]

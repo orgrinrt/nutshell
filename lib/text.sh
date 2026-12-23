@@ -123,9 +123,9 @@ text_line() {
     
     # Use sed if available, otherwise awk
     if deps_has "sed"; then
-        "${_TOOL_PATH_sed}" -n "${num}p" "$file"
+        deps_run sed -n "${num}p" "$file"
     elif deps_has "awk"; then
-        "${_TOOL_PATH_awk}" "NR==${num}" "$file"
+        deps_run awk "NR==${num}" "$file"
     else
         # Pure bash fallback (slow for large files)
         local i=0
@@ -152,15 +152,15 @@ text_lines() {
     
     if deps_has "sed"; then
         if [ -n "$end" ]; then
-            "${_TOOL_PATH_sed}" -n "${start},${end}p" "$file"
+            deps_run sed -n "${start},${end}p" "$file"
         else
-            "${_TOOL_PATH_sed}" -n "${start}p" "$file"
+            deps_run sed -n "${start}p" "$file"
         fi
     elif deps_has "awk"; then
         if [ -n "$end" ]; then
-            "${_TOOL_PATH_awk}" "NR>=${start} && NR<=${end}" "$file"
+            deps_run awk "NR>=${start} && NR<=${end}" "$file"
         else
-            "${_TOOL_PATH_awk}" "NR==${start}" "$file"
+            deps_run awk "NR==${start}" "$file"
         fi
     else
         return 1
@@ -346,11 +346,11 @@ text_extract_transform() {
             local _fso; fs_operand "$file"; file="$_fso"
             
             if deps_has "grep" && deps_has "sed"; then
-                "${_TOOL_PATH_grep}" -E -e "$pattern" "$file" 2>/dev/null | \
-                    "${_TOOL_PATH_sed}" "s/${search}/${replace}/g"
+                deps_run grep -E -e "$pattern" "$file" 2>/dev/null | \
+                    deps_run sed "s/${search}/${replace}/g"
             elif deps_has "perl"; then
-                "${_TOOL_PATH_perl}" -ne "print if /${pattern}/" "$file" | \
-                    "${_TOOL_PATH_perl}" -pe "s/${search}/${replace}/g"
+                deps_run perl -ne "print if /${pattern}/" "$file" | \
+                    deps_run perl -pe "s/${search}/${replace}/g"
             else
                 return 1
             fi
@@ -381,8 +381,8 @@ text_count_in_matches() {
             local _fso; fs_operand "$file"; file="$_fso"
             
             if deps_has "grep"; then
-                "${_TOOL_PATH_grep}" -E -e "$filter" "$file" 2>/dev/null | \
-                    "${_TOOL_PATH_grep}" -c -e "$count_pattern" 2>/dev/null || echo "0"
+                deps_run grep -E -e "$filter" "$file" 2>/dev/null | \
+                    deps_run grep -c -e "$count_pattern" 2>/dev/null || echo "0"
             else
                 echo "0"
                 return 1
@@ -418,7 +418,7 @@ text_prepend() {
     
     local temp
     if deps_has "mktemp"; then
-        temp="$("${_TOOL_PATH_mktemp}")"
+        temp="$(deps_run mktemp)"
     else
         temp="/tmp/text_prepend.$$"
     fi
@@ -439,11 +439,11 @@ text_between() {
     local _fso; fs_operand "$file"; file="$_fso"
     
     if deps_has "sed"; then
-        "${_TOOL_PATH_sed}" -n "/${start}/,/${end}/p" "$file" | "${_TOOL_PATH_sed}" '1d;$d'
+        deps_run sed -n "/${start}/,/${end}/p" "$file" | deps_run sed '1d;$d'
     elif deps_has "awk"; then
-        "${_TOOL_PATH_awk}" "/${start}/,/${end}/" "$file" | "${_TOOL_PATH_awk}" 'NR>2 { print prev } { prev=$0 }'
+        deps_run awk "/${start}/,/${end}/" "$file" | deps_run awk 'NR>2 { print prev } { prev=$0 }'
     elif deps_has "perl"; then
-        "${_TOOL_PATH_perl}" -ne "print if /${start}/../${end}/" "$file" | "${_TOOL_PATH_perl}" -ne 'print unless $. == 1 || eof'
+        deps_run perl -ne "print if /${start}/../${end}/" "$file" | deps_run perl -ne 'print unless $. == 1 || eof'
     else
         return 1
     fi
@@ -458,11 +458,11 @@ text_remove_blank() {
     local _fso; fs_operand "$file"; file="$_fso"
     
     if deps_has "grep"; then
-        "${_TOOL_PATH_grep}" -v '^[[:space:]]*$' "$file" || true
+        deps_run grep -v '^[[:space:]]*$' "$file" || true
     elif deps_has "sed"; then
-        "${_TOOL_PATH_sed}" '/^[[:space:]]*$/d' "$file"
+        deps_run sed '/^[[:space:]]*$/d' "$file"
     elif deps_has "awk"; then
-        "${_TOOL_PATH_awk}" 'NF' "$file"
+        deps_run awk 'NF' "$file"
     else
         # Pure bash fallback
         while IFS= read -r line; do
@@ -482,11 +482,11 @@ text_remove_comments() {
     local _fso; fs_operand "$file"; file="$_fso"
     
     if deps_has "grep"; then
-        "${_TOOL_PATH_grep}" -v '^[[:space:]]*#' "$file" | "${_TOOL_PATH_grep}" -v '^[[:space:]]*$' || true
+        deps_run grep -v '^[[:space:]]*#' "$file" | deps_run grep -v '^[[:space:]]*$' || true
     elif deps_has "sed"; then
-        "${_TOOL_PATH_sed}" -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$file"
+        deps_run sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$file"
     elif deps_has "awk"; then
-        "${_TOOL_PATH_awk}" '!/^[[:space:]]*#/ && NF' "$file"
+        deps_run awk '!/^[[:space:]]*#/ && NF' "$file"
     else
         return 1
     fi

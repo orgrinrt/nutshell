@@ -14,7 +14,7 @@
 # =============================================================================
 
 # Declared: the file operand is spelt by `fs_operand`.
-use fs
+use deps fs
 
 # Implementation function (internal)
 _text_replace_perl_impl() {
@@ -26,11 +26,9 @@ _text_replace_perl_impl() {
     [ ! -f "$file" ] && return 1
     local _fso; fs_operand "$file"; file="$_fso"
     
-    local perl_path="${_TOOL_PATH_perl:-perl}"
-    
     # perl -i does in-place editing consistently across platforms
     # -p reads input line by line and prints after each line
-    "$perl_path" -i -pe "s/${pattern}/${replacement}/g" "$file"
+    deps_run perl -i -pe "s/${pattern}/${replacement}/g" "$file"
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it

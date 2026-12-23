@@ -14,7 +14,7 @@
 # =============================================================================
 
 # Declared: the file operand is spelt by `fs_operand`.
-use fs
+use deps fs
 
 # Implementation function for text_grep (internal)
 _text_grep_perl_impl() {
@@ -25,10 +25,8 @@ _text_grep_perl_impl() {
     [ ! -f "$file" ] && return 1
     local _fso; fs_operand "$file"; file="$_fso"
     
-    local perl_path="${_TOOL_PATH_perl:-perl}"
-    
     # -n reads line by line; print only lines matching pattern
-    "$perl_path" -ne "print if /${pattern}/" "$file" 2>/dev/null || true
+    deps_run perl -ne "print if /${pattern}/" "$file" 2>/dev/null || true
 }
 
 # Implementation function for text_contains (internal)
@@ -40,11 +38,9 @@ _text_contains_perl_impl() {
     [ ! -f "$file" ] && return 1
     local _fso; fs_operand "$file"; file="$_fso"
     
-    local perl_path="${_TOOL_PATH_perl:-perl}"
-    
     # 0 on the first match, 1 with none. An `exit` runs the `END` blocks, so an
     # `END { exit 1 }` beside an `exit 0` answered 1 for every file.
-    "$perl_path" -ne "if (/${pattern}/) { \$f = 1; last } END { exit(\$f ? 0 : 1) }" "$file" 2>/dev/null
+    deps_run perl -ne "if (/${pattern}/) { \$f = 1; last } END { exit(\$f ? 0 : 1) }" "$file" 2>/dev/null
 }
 
 # Implementation function for text_count_matches (internal)
@@ -56,10 +52,8 @@ _text_count_matches_perl_impl() {
     [ ! -f "$file" ] && { echo "0"; return 1; }
     local _fso; fs_operand "$file"; file="$_fso"
     
-    local perl_path="${_TOOL_PATH_perl:-perl}"
-    
     # Count lines matching pattern
-    "$perl_path" -ne '$c++ if /'"${pattern}"'/; END { print $c // 0 }' "$file" 2>/dev/null || echo "0"
+    deps_run perl -ne '$c++ if /'"${pattern}"'/; END { print $c // 0 }' "$file" 2>/dev/null || echo "0"
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it

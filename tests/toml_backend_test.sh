@@ -74,20 +74,21 @@ types	do	1979-05-27T00:32:00.999-07:00'
 
 # Fixtures the bash floor answers for a tool: mikefarah yq 4.44.3 panics on
 # `array_of_tables.toml` and refuses a local date, a local time and a
-# date-time joined by a space or a lower case `t`; taplo 0.10.0 rewrites every
+# date-time joined by a space or a lower case `t`, and is asked only for a file of
+# bare keys with a scalar or a one-line array each; taplo 0.10.0 rewrites every
 # float and date-time, so `toml_to_json` takes a file holding one from the floor.
-_TB_TOOL_FAILS='yq array_of_tables yq datetimes taplo datetimes taplo floats taplo types'
+_TB_TOOL_FAILS='yq array_of_tables yq datetimes yq dotted_keys yq inline_table yq ml_array yq ml_fold
+yq ml_string yq quoted_dot_key yq quoted_headers yq quoted_keys yq padded_header
+taplo datetimes taplo floats taplo types'
 
 # Files that are not TOML 1.0, each refused with rc 2 whoever reads: a key and a
 # table defined twice, and integers one past the 64-bit range, which taplo
-# 0.10.0 reads as 0 or as the wrapped value unless the floor is asked. yq
-# 4.44.3 reads the first two, ticket 1d1168da9656, so they are not asserted
-# for it.
+# 0.10.0 reads as 0 or as the wrapped value unless the floor is asked. The
+# forms a tool takes and TOML refuses are in `toml_strict_test.sh`.
 _TB_BAD='dup_key	a = 1\na = 2\n
 table_twice	[t]\nx = 1\n[t]\ny = 2\n
 wide_neg	b = -9223372036854775809\n
 wide_hex	c = 0x8000000000000000\n'
-_TB_LAX='yq dup_key yq table_twice'
 
 # A tool that answers `--version` with a line, logs every other call, and fails
 # it, so it can serve no file.
@@ -140,14 +141,13 @@ _tb_check() {
     while IFS=$'\t' read -r n j; do
         assert_contains "$out" "json	${n}	${j}"
         want_from=json
-        [[ "$be" == bash || " ${_TB_TOOL_FAILS} " == *" ${be} ${n} "* ]] && want_from=bash
+        [[ "$be" == bash || " ${_TB_TOOL_FAILS//$'\n'/ } " == *" ${be} ${n} "* ]] && want_from=bash
         assert_contains "$out" "from	${n}	${want_from}"
     done <<< "$_TB_JSON"
     while IFS=$'\t' read -r n p v; do
         assert_contains "$out" "get	${n}	${p}	${v}"
     done <<< "$_TB_GET"
     while IFS=$'\t' read -r n _; do
-        [[ " ${_TB_LAX} " == *" ${be} ${n} "* ]] && continue
         assert_contains "$out" "bad	${n}	2"
     done <<< "$_TB_BAD"
 }
@@ -270,7 +270,6 @@ _tb_check_kept() {
         assert_contains "$out" "get	${n}	${p}	${v}"
     done <<< "$_TB_GET"
     while IFS=$'\t' read -r n _; do
-        [[ " ${_TB_LAX} " == *" yq ${n} "* ]] && continue
         assert_contains "$out" "bad	${n}	2"
     done <<< "$_TB_BAD"
 }

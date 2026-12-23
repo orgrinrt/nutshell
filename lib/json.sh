@@ -64,18 +64,14 @@
 #   - a key holding a unit separator cannot be named in a path, and a path that
 #     holds one is status 2 with the reason
 #   - outside it: a string holding a NUL or a lone surrogate, which jq and perl
-#     repair or refuse and python and the reader in bash keep; and a number
-#     jq or perl would respell (jq 1.7 only an exponent, perl a fraction too),
-#     where neither the reader in bash, up to `_JSON_FLOOR_MAX` bytes and 400
-#     levels deep, nor python, at any size, is there to print it as written:
-#     it comes back in the tool's spelling, `1e3` as `1E+3` under jq and
-#     `1000` under perl, and not as nothing
+#     repair or refuse and python and the reader in bash keep
 #
 # The writers read a document by the same rule and refuse with 1 what is not one
 # JSON value, and a tool's own status never gets out of them either. A path
-# or a value that is not UTF-8 is refused, since no document can hold it. What a
-# number looks like in a written document is still the tool's: `1e3` comes out
-# `1E+3`, `1000.0` or `1000`, and so does the layout of `json_pretty`.
+# or a value that is not UTF-8 is refused, since no document can hold it. They
+# write one text as well, held by `tests/json_write_contract_test.sh`: a number as
+# it was written, a control character as an escape, U+007F among them, and every
+# other character as itself. `json_pretty` indents by two spaces.
 # =============================================================================
 
 # Prevent multiple inclusion
@@ -246,27 +242,7 @@ _json_read() {
         [ "$rc" -le 1 ] && return "$rc"
     fi
     _json_ready_for "$name" || return 1
-    rc=0
-    "_json_${op}_${_JSON_NOW}" "$json" "$_js_out" || rc=$?
-    [ "$rc" -eq 7 ] || return "$rc"
-    # A backend ends a get with 7 where it would print a number, or a container
-    # holding one, in a spelling of its own, `1e3` as `1E+3` or `1000`, and the
-    # document's is the answer. The reader in bash has it to the byte and runs no
-    # process, but costs a parse in bash, so it answers up to the size where jq
-    # is the faster. Past that python does, which keeps the text of every number
-    # it parses and is exact at any size. Where neither can, a shell without bash
-    # or one with no python and a document nested deeper than the reader holds
-    # or bigger than it may be asked about, the backend's spelling is the answer,
-    # and a status of 0 beats none.
-    if [ "${#json}" -le "$_JSON_FLOOR_MAX" ] && type _json_get_bash >/dev/null 2>&1 \
-        && _json_get_bash "$json" "$_js_out"; then
-        return 0
-    fi
-    if [ "$_JSON_NOW" != python ] && { deps_has python3 || deps_has python; } \
-        && use super::json::impl::python && _json_get_python "$json" "$_js_out"; then
-        return 0
-    fi
-    "_json_getn_${_JSON_NOW}" "$json" "$_js_out"
+    "_json_${op}_${_JSON_NOW}" "$json" "$_js_out"
 }
 
 # -----------------------------------------------------------------------------
@@ -366,18 +342,36 @@ json_get_or() {
 # Public API - Writing, which needs jq, python or perl
 # -----------------------------------------------------------------------------
 
+# _json_is_literal <text> -> status 0 where a write takes the text for JSON: a
+# keyword, a plain decimal, or what opens as an array or an object, which the
+# backend then parses, and takes for a string where it is none
+_json_is_literal() {
+    local n="$1"
+    case "$n" in true | false | null | '['* | '{'*) return 0 ;; esac
+    n="${n#-}"
+    case "$n" in
+        0 | 0.* | [1-9]*) ;;
+        *) return 1 ;;
+    esac
+    case "$n" in *[!0-9.]* | *. | *.*.*) return 1 ;; esac
+}
+
 #[pub]
 # Set a value in JSON by path
 # Usage: json_set '{"foo":"bar"}' "foo" "baz" -> '{"foo":"baz"}'
+# The value is JSON where it is `true`, `false`, `null`, a plain decimal such as
+# `7` or `-1.50`, or an array or an object, and a string otherwise: `1e3`, `007`,
+# ` 7` and `"q"` are the characters they are written with.
 # Usage: json_set '{}' "new.key" "value" -> '{"new":{"key":"value"}}'
 # Returns: The modified JSON; status 2 with none of jq, python or perl
 json_set() {
-    local json="${1:-}" value="${3:-}"
+    local json="${1:-}" value="${3:-}" kind
     _json_needs_tool json_set || return 2
     [ -z "$json" ] && return 1
     use super::json::utf8 && _json_utf8 "${2:-}${_JSON_US}${value}" || return 1
     _json_segs "${2:-}" || return 2
-    "_json_set_${_JSON_NOW}" "$json" "$_js_out" "$value"
+    if _json_is_literal "$value"; then kind=json; else kind=text; fi
+    "_json_set_${_JSON_NOW}" "$json" "$_js_out" "$value" "$kind"
 }
 
 #[pub]

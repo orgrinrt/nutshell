@@ -41,7 +41,7 @@ _js_doc() {
 _js_timed() { _js_timed_hiding "" "$@"; }
 
 # _js_timed_hiding <tools to hide> <backend> <document> <path> -> the same with
-# those tools hidden from deps in the child
+# those tools hidden from deps in the child; the call is `_JS_CALL`, or a json_get
 _js_timed_hiding() {
     local hide="$1" backend="$2" doc="$3" path="$4" out rc=0 t0 t1 f
     t0="$EPOCHREALTIME"
@@ -51,7 +51,7 @@ _js_timed_hiding() {
         . "$1/init" || exit 1
         use json
         json_detect; _JSON_IMPL="$2"
-        json_get "$(cat "$3")" "$4"' _ "$NUTSHELL_ROOT" "$backend" "$f" "$path" 2>/dev/null)" || rc=$?
+        "$5" "$(cat "$3")" "$4"' _ "$NUTSHELL_ROOT" "$backend" "$f" "$path" "${_JS_CALL:-json_get}" 2>/dev/null)" || rc=$?
     rm -f "$f"
     t1="$EPOCHREALTIME"
     printf '%s|%s|%s' "$out" "$rc" "$(( (${t1/./} - ${t0/./}) / 1000000 ))"
@@ -89,25 +89,31 @@ it_reads_a_fraction_out_of_a_megabyte_under_jq_inside_the_budget() {
 
 #[test]
 it_reads_an_exponent_out_of_a_megabyte_under_jq_inside_the_budget() {
-    # jq spells an exponent its own way, so something else has to give the
-    # document's: python, which keeps the text of every number it parses.
+    # jq spells an exponent its own way, so it runs twice for one, the second time
+    # over the document with its numbers in strings, and asks nothing else.
     deps_has jq || { skip "no jq on this machine"; return 0; }
-    { deps_has python3 || deps_has python; } || { skip "no python on this machine"; return 0; }
     local doc got; doc="$(_js_doc tokens 900000 1e3)"
-    got="$(_js_timed jq "$doc" 5.n)"
-    assert_eq "${got%|*|*}" "1e3" "jq with python behind it, an exponent out of small tokens"
+    got="$(_js_timed_hiding "python python3 perl" jq "$doc" 5.n)"
+    assert_eq "${got%|*|*}" "1e3" "jq alone, an exponent out of small tokens"
     assert_eq "$(( ${got##*|} < _JS_BUDGET ))" "1" "jq took ${got##*|} s of $_JS_BUDGET"
 }
 
 #[test]
-it_gives_jqs_own_spelling_of_an_exponent_in_a_big_document_where_nothing_can_do_better() {
-    # No python, and a document past what the reader in bash may be asked to
-    # parse: the tool's text, quickly, and not an unbounded parse in bash.
-    deps_has jq || { skip "no jq on this machine"; return 0; }
-    local doc got; doc="$(_js_doc tokens 900000 1e3)"
-    got="$(_js_timed_hiding "python python3" jq "$doc" 5.n)"
-    assert_eq "${got%|*|*}" "1E+3" "jq alone, an exponent out of small tokens"
-    assert_eq "$(( ${got##*|} < _JS_BUDGET ))" "1" "jq took ${got##*|} s of $_JS_BUDGET"
+it_writes_a_megabyte_with_exponents_in_it_inside_the_budget() {
+    local doc got want b ran=0
+    doc="$(_js_doc tokens 900000 1e3)"
+    want="[$(printf "{\"f\":null,\"n\":1e3,\"s\":\"ab\\\\\"c\"},%.0s" $(seq 2 $(( 900000 / 29 )))){\"n\":2}]"
+    for b in jq python perl; do
+        case "$b" in
+            python) { deps_has python3 || deps_has python; } || continue ;;
+            *) deps_has "$b" || continue ;;
+        esac
+        ran=1
+        got="$(_JS_CALL=json_delete _js_timed "$b" "$doc" 0)"
+        assert_eq "$([[ "${got%|*|*}" == "$want" ]]; echo "$?")" "0" "$b"
+        assert_eq "$(( ${got##*|} < _JS_BUDGET ))" "1" "$b took ${got##*|} s of $_JS_BUDGET"
+    done
+    [ "$ran" = 1 ] || skip "no jq, python or perl on this machine"
 }
 
 #[test]
@@ -144,4 +150,24 @@ it_reads_an_integer_out_of_a_hundred_kilobytes_under_python_and_perl_inside_the_
         assert_eq "$(( ${got##*|} < _JS_BUDGET ))" "1" "$b took ${got##*|} s of $_JS_BUDGET"
     done
     [ "$ran" = 1 ] || skip "no python or perl on this machine"
+}
+
+#[test]
+it_writes_a_value_of_many_numbers_on_every_backend() {
+    # Under what one argument may hold as it is, and over it with each number
+    # marked, which a document with an exponent has jq do.
+    local value out b ran=0
+    value="[$(printf '1,%.0s' {1..30000})\"é\"]"
+    for b in jq python perl; do
+        case "$b" in
+            python) { deps_has python3 || deps_has python; } || continue ;;
+            *) deps_has "$b" || continue ;;
+        esac
+        ran=1
+        out="$(json_detect; _JSON_IMPL="$b"; json_set '{"p":1e3}' k "$value")"
+        assert_eq "$([[ "$out" == "{\"k\":$value,\"p\":1e3}" ]]; echo "$?")" "0" "a set under $b"
+        out="$(json_detect; _JSON_IMPL="$b"; json_merge '{"p":1e3}' "{\"k\":$value}")"
+        assert_eq "$([[ "$out" == "{\"k\":$value,\"p\":1e3}" ]]; echo "$?")" "0" "a merge under $b"
+    done
+    [ "$ran" = 1 ] || skip "no jq, python or perl on this machine"
 }

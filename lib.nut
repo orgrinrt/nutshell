@@ -93,6 +93,7 @@ toml::impl::bash_lex     lib/toml/impl/bash_lex.sh    internal
 toml::impl::bash_path    lib/toml/impl/bash_path.sh   internal
 toml::impl::from_json    lib/toml/impl/from_json.sh   internal
 toml::impl::left_out     lib/toml/impl/left_out.sh    internal
+toml::impl::strict       lib/toml/impl/strict.sh      internal
 toml::impl::taplo        lib/toml/impl/taplo.sh       internal
 toml::impl::yq           lib/toml/impl/yq.sh          internal
 toml::cache              lib/toml/cache.sh            internal

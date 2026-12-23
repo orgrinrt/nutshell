@@ -580,14 +580,12 @@ OFF
 OFF"
 }
 
-# A manifest of our own to parse, beside a copy of `init`, so a case can be
-# written without editing the repository's own `nut.toml`.
+# A manifest of our own to parse, beside a copy of `init` and the modules, so a
+# case can be written without editing the repository's own `nut.toml`.
 _ln_features() {
     local d; d="$(mktemp -d)"
     cp "${BASH_SOURCE[0]%/*}/../init" "$d/init"
-    #  sources the key encoder by path, so a copy of it needs one too.
-    mkdir -p "$d/lib"
-    cp "${BASH_SOURCE[0]%/*}/../lib/key.sh" "$d/lib/key.sh"
+    ln -s "$ROOT_DIR/lib" "$d/lib"; cp "$ROOT_DIR/lib.nut" "$d/lib.nut"
     printf '%s' "$1" > "$d/nut.toml"
     printf '%s' "$d"
 }
@@ -669,4 +667,64 @@ b = []
     local out; out="$(_ln_set "$d")"
     rm -rf "$d"
     assert_not_contains "$out" "unknown feature"
+}
+
+# --- what is read ahead of nut.toml ------------------------------------------
+
+# _ln_ahead <dir> <shell> -> what the text prints in a process that loaded that tree
+_ln_ahead() { env -u NUT_FEATURES XDG_CACHE_HOME="$1/cache" bash -c '. "$1/init" || exit 1; eval "$2"' _ "$1" "$2" 2>&1; }
+
+#[test]
+it_takes_the_version_and_the_features_read_ahead_and_loads_no_toml() {
+    local out
+    out="$(_ln_ahead "$ROOT_DIR" 'printf "%s " "$NUTSHELL_VERSION"; use list; nutshell_loaded toml || printf none')"
+    assert_eq "$out" "$(toml_get "$ROOT_DIR/nut.toml" package.version) none"
+}
+
+#[test]
+it_reads_an_edited_manifest_and_not_what_was_read_ahead_of_it() {
+    # In spellings TOML has and a scan of the lines did not know.
+    local d; d="$(_ln_features 'package.version = "9.8.7"
+features = { default = ["one"], one = [ "two" ], two = [] }
+')"
+    cp "$ROOT_DIR/package.nut" "$d/package.nut"
+    assert_eq "$(_ln_ahead "$d" 'printf "%s " "$NUTSHELL_VERSION"; nutshell_features | tr "\n" " "')" "9.8.7 default one two "
+    rm -rf "$d"
+}
+
+#[test]
+it_generates_what_init_then_takes() {
+    local d; d="$(_ln_features '[package]
+version = "1.2.3"
+[features]
+default = [
+  "a", # one
+  "b",
+]
+a = []
+b = ["c"]
+c = []
+')"
+    mkdir "$d/bin"; cp "$ROOT_DIR/bin/nut-gen-package" "$d/bin/"
+    "$d/bin/nut-gen-package" > "$d/package.nut"
+    assert_eq "$(_ln_ahead "$d" 'printf "%s " "$NUTSHELL_VERSION"; nutshell_features | tr "\n" " "; nutshell_loaded toml || printf none')" "1.2.3 default a b c none"
+    # One byte more and it is read again.
+    printf '#\n' >> "$d/nut.toml"
+    assert_eq "$(_ln_ahead "$d" 'printf "%s " "$NUTSHELL_VERSION"; nutshell_loaded toml && printf toml')" "1.2.3 toml"
+    rm -rf "$d"
+}
+
+#[test]
+it_refuses_a_generated_file_that_is_not_its_source() {
+    # The control for the check: it passes on this tree, and says which file is
+    # behind where one is.
+    local d out; d="$(mktemp -d)"
+    mkdir "$d/tree"
+    ( cd "$ROOT_DIR" && cp -r init lib lib.nut nut.toml package.nut resolver prelude.nut bin examples "$d/tree/" )
+    printf '# more\n' >> "$d/tree/nut.toml"
+    out="$(NUTSHELL_CHECK_QUIET=0 "$d/tree/bin/nutshell" "$d/tree/examples/checks/check_resolver_current.sh" 2>&1)"
+    assert_ne "$?" "0"
+    assert_contains "$out" "package.nut is stale against nut.toml"
+    assert_not_contains "$out" "resolver is stale"
+    rm -rf "$d"
 }

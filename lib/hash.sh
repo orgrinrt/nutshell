@@ -317,7 +317,7 @@ _hash_tree_list() {
 ' at odd files links sums path to list=""
     # A `-` by itself is the directory before this one to `cd`.
     case "$1" in /*) at="$1" ;; *) at="./$1" ;; esac
-    CDPATH="" cd "$at" || { log_error "hash: ${1} cannot be entered"; return 1; }
+    CDPATH= cd -- "$at" || { log_error "hash: ${1} cannot be entered"; return 1; }
     odd="$(find . \( -name "*${nl}*" -o ! -type f ! -type d ! -type l \) -print)" \
         || { log_error "hash: not all of ${1} can be read"; return 1; }
     [ -z "$odd" ] || { log_error "hash: no line can be given to ${odd%%"$nl"*} in ${1}"; return 1; }

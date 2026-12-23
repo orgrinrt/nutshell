@@ -99,13 +99,14 @@ _proc_timeout() {
 proc_apart() {
     [ "$#" -gt 1 ] && [ -n "$1" ] && [ -n "$2" ] || { echo "[ERROR] proc_apart: a file for its output and a command are needed" >&2; return 2; }
     local log="$1" at pid way=nohup; shift
-    at="$(command -v -- "$1")" || { echo "[ERROR] proc_apart: no '$1' here" >&2; return 127; }
-    case "$at" in
-        */*) ;;
-        # A builtin or a function, with a program of the name beside it or none.
-        *) at="$(deps_path "$1")" || { echo "[ERROR] proc_apart: '$1' is no program, so no other process can run it" >&2; return 2; }
-           shift; set -- "$at" "$@" ;;
-    esac
+    at="$1"
+    # The program of the name, whatever builtin or function the caller has of it.
+    case "$1" in */*) ;; *) at="$(deps_path "$1")" || at="" ;; esac
+    if [ -d "$at" ] || [ ! -x "$at" ]; then
+        type "$1" >/dev/null 2>&1 || { echo "[ERROR] proc_apart: no '$1' here" >&2; return 127; }
+        echo "[ERROR] proc_apart: '$1' is no program, so no other process can run it" >&2; return 2
+    fi
+    shift; set -- "$at" "$@"
     ( : >> "$log" ) 2>/dev/null || { echo "[ERROR] proc_apart: ${log} cannot be written" >&2; return 1; }
     if deps_has setsid; then way=setsid
     elif deps_has perl; then way=perl; fi

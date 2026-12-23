@@ -495,7 +495,7 @@ git_export() {
     git rev-parse --verify --quiet "${ref}^{commit}" >/dev/null || { log_error "git_export: no commit $ref here"; return 1; }
     # A `-` by itself is the directory before this one to `cd`.
     case "$dir" in /*) ;; *) dir="./$dir" ;; esac
-    mkdir -p "$dir" && dir="$(CDPATH= cd "$dir" && pwd)" || return 1
+    mkdir -p "$dir" && dir="$(CDPATH= cd -- "$dir" && pwd)" || return 1
     # An index of its own, beside nothing of the repository's, and gone after.
     index="$(mktemp -d "${TMPDIR:-/tmp}/nut-git.XXXXXX")" || return 1
     case "$index" in /*) ;; *) index="$PWD/$index" ;; esac
@@ -503,7 +503,7 @@ git_export() {
         GIT_INDEX_FILE="$index/index" GIT_WORK_TREE="$dir" GIT_LFS_SKIP_SMUDGE=1
         export GIT_INDEX_FILE GIT_WORK_TREE GIT_LFS_SKIP_SMUDGE
         GIT_DIR="$(git rev-parse --absolute-git-dir)" && export GIT_DIR || exit 1
-        cd -- "$dir" && git read-tree "${ref}^{commit}" || exit 1
+        CDPATH= cd -- "$dir" && git read-tree "${ref}^{commit}" || exit 1
         # A path that names nothing is an error and no empty answer, and one is as it
         # is written: no `*` of a caller's is a pattern.
         [ "$#" -eq 0 ] || git --literal-pathspecs ls-files --error-unmatch -- "$@" >/dev/null || exit 1

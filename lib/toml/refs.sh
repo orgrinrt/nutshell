@@ -30,7 +30,7 @@ _toml_at() (
     case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
     trap 'rm -rf "$dir"' EXIT
     git_export "$ref" "$dir/f" "$@" || exit "$?"
-    cd -- "$dir/f" || exit 1
+    CDPATH= cd -- "$dir/f" || exit 1
     while IFS= read -r -d '' f; do files+=("${f#./}"); done < <(find . -name '*.toml' -type f -print0 | LC_ALL=C sort -z)
     # No tree of a file that is gone in a moment is worth keeping, and these two are
     # what says where one would be.

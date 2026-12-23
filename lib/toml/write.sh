@@ -169,19 +169,27 @@ _tw_read() {
 }
 
 # `_tw_lines` written to the file, through a rename.
-# Usage: _tw_out <file> -> returns 1 where it could not be written, the file as it was
+# Usage: _tw_out <file> [name of a variable] -> returns 1 where it could not be written, 3 where the file is no longer the text in that variable, the file as it was
 #
 # Through a draft of the file, so a reader never sees a half-written one, a crash
 # partway leaves the original intact, and its mode and a link to it stay. Its last
 # line ends as it did.
+#
+# What an edit was worked out from is named where another's write since is not to be
+# lost, and is looked at last, with the draft written: what is left of the time
+# another could write in is that between one read and the rename.
 #[pub(lib)]
 _tw_out() {
-    local _fsl _fsd _fsw n=${#_tw_lines[@]}
+    local _fsl _fsd _fsw _two_now="" n=${#_tw_lines[@]}
     fs_draft "$1" || return 1
     {
         (( n < 2 )) || printf '%s\n' "${_tw_lines[@]:0:n-1}"
         (( n < 1 )) || printf '%s%s' "${_tw_lines[n-1]}" "$_tw_end"
     } >| "$_fsd" || { rm -f "$_fsd"; return 1; }
+    if [[ -n "${2:-}" ]]; then
+        IFS= read -r -d '' _two_now < "$1" || true
+        [[ "$_two_now" == "${!2}" ]] || { rm -f "$_fsd"; return 3; }
+    fi
     fs_draft_put
 }
 

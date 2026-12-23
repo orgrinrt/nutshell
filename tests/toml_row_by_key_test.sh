@@ -511,18 +511,79 @@ it_appends_to_many_rows_without_reading_each() {
     rm -rf "$d"
 }
 
+# _rk_meanwhile <function> <file> <text> -> the function made to leave that text in the
+# file once, after it has done its own work: another's write in the middle of an edit
+_rk_meanwhile() {
+    eval "$(declare -f "$1" | sed '1s/.*/_rk_own()/')"
+    _RK_THEIRS="$3" _RK_FILE="$2" _RK_ROUNDS=0
+    eval "$1() { _rk_own \"\$@\" || return \$?; (( _RK_ROUNDS++ )) || printf '%b' \"\$_RK_THEIRS\" > \"\$_RK_FILE\"; }"
+}
+
 #[test]
-it_puts_a_row_in_the_text_it_found_its_place_in() {
-    # The file was read again for the lines, and with another's write in between the
-    # row went where its place had been, inside a string of theirs.
-    local d; d="$(mktemp -d)"
-    printf '[[t]]\nid = 1\n[b]\nc = 1\n' > "$d/f.toml"
+it_puts_a_row_in_what_another_wrote_while_its_place_was_looked_for() {
+    # Put where its place had been it was inside a string of theirs, and put in the
+    # file as it was read first it took their write away.
+    local d name theirs want at; d="$(mktemp -d)"
+    while IFS='|' read -r name theirs at want; do
+        [[ -n "$name" ]] || continue
+        printf '[[t]]\nid = 1\n[b]\nc = 1\n' > "$d/f.toml"
+        (
+            _rk_meanwhile _trw_scan "$d/f.toml" "$theirs"
+            toml_row_append "$d/f.toml" t id 2 > "$d/at" || fail "$name, the append"
+            assert_eq "$(cat "$d/at") after $_RK_ROUNDS" "$at after 2" "$name"
+        ) || return 1
+        assert_eq "$(cat "$d/f.toml"; printf .)" "$(printf '%b' "$want"; printf .)" "$name"
+        assert_eq "$(ls "$d")" $'at\nf.toml' "$name, and no draft is left"
+    done <<'CASES'
+a string above|s = """\none\ntwo\nthree"""\n[[t]]\nid = 1\n|t.1|s = """\none\ntwo\nthree"""\n[[t]]\nid = 1\n\n[[t]]\nid = 2\n
+a row of theirs|[[t]]\nid = 1\n\n[[t]]\nid = 8\n[b]\nc = 1\n|t.2|[[t]]\nid = 1\n\n[[t]]\nid = 8\n\n[[t]]\nid = 2\n[b]\nc = 1\n
+the row taken away|[b]\nc = 1\n|t.0|[b]\nc = 1\n\n[[t]]\nid = 2\n
+CASES
+    rm -rf "$d"
+}
+
+#[test]
+it_sets_a_field_in_what_another_wrote_while_the_row_was_looked_for() {
+    local d name array theirs want rc; d="$(mktemp -d)"
+    while IFS='|' read -r name array theirs rc want; do
+        [[ -n "$name" ]] || continue
+        printf "[[$array]]\nid = 1\nn = 1\n" > "$d/f.toml"
+        (
+            _rk_meanwhile _trw_rows "$d/f.toml" "$theirs"
+            toml_row_set "$d/f.toml" "$array" id 1 n 5
+            assert_eq "$?" "$rc" "$name"
+        ) || return 1
+        assert_eq "$(cat "$d/f.toml"; printf .)" "$(printf '%b' "$want"; printf .)" "$name"
+    done <<'CASES'
+a row above|t|[[t]]\nid = 0\n[[t]]\nid = 1\nn = 2\nk = 3\n|0|[[t]]\nid = 0\n[[t]]\nid = 1\nn = 5\nk = 3\n
+the row taken away|t|[[t]]\nid = 0\n|1|[[t]]\nid = 0\n
+one named by a path|a.t|[[a.t]]\nid = 0\n[[a.t]]\nid = 1\nn = 2\n|0|[[a.t]]\nid = 0\n[[a.t]]\nid = 1\nn = 5\n
+CASES
+    rm -rf "$d"
+}
+
+#[test]
+it_keeps_the_rows_of_calls_made_at_once() {
+    local d i; d="$(mktemp -d)"
+    { for i in {1..300}; do printf '[[t]]\nid = "r%s"\nnote = "some words"\n\n' "$i"; done; } > "$d/f.toml"
+    # Each is held after its walk until the other has walked as well, so the two have
+    # read the one file, and the second to write is the one that has to look again.
     (
-        eval "$(declare -f _trw_scan | sed '1s/.*/_tra_scan()/')"
-        _trw_scan() { _tra_scan "$@" || return 1; printf 's = """\none\ntwo\nthree"""\n[[t]]\n' > "$d/f.toml"; }
-        assert_eq "$(toml_row_append "$d/f.toml" t id 2)" "t.1"
-    ) || fail "the append"
-    assert_eq "$(cat "$d/f.toml")" $'[[t]]\nid = 1\n\n[[t]]\nid = 2\n[b]\nc = 1'
+        eval "$(declare -f _trw_scan | sed '1s/.*/_rk_own()/')"
+        _trw_scan() {
+            local n; _rk_own "$@" || return $?
+            : > "$d/walked.$_RK_ME"
+            for (( n = 0; n < 500; n++ )); do
+                [[ -e "$d/walked.a" && -e "$d/walked.b" && ( "$_RK_ME" == a || -e "$d/wrote.a" ) ]] && return 0
+                sleep 0.02
+            done
+        }
+        ( _RK_ME=a; toml_row_append "$d/f.toml" t id a > "$d/at.a"; : > "$d/wrote.a" ) &
+        ( _RK_ME=b; toml_row_append "$d/f.toml" t id b > "$d/at.b" ) &
+        wait
+    )
+    assert_eq "$(cat "$d/at.a" "$d/at.b")" $'t.300\nt.301'
+    assert_eq "$(toml_row_get "$d/f.toml" t id a id) $(toml_row_get "$d/f.toml" t id b id) $(grep -c '^\[\[t\]\]$' "$d/f.toml")" "a b 302"
     rm -rf "$d"
 }
 

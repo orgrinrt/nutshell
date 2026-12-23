@@ -11,6 +11,11 @@
 # are parsed, by the reader every other answer comes from, and an edit goes
 # through the writer's own steps over that row's lines alone.
 #
+# An edit puts back the file it read with one row changed, so the file is looked at
+# again before it is replaced. Where another wrote to it since, nothing is written
+# and the edit is made anew from what they left: each time round is a write of
+# somebody's that is kept.
+#
 # `grep` names the lines the walk has to see, the headers, the lines of the key
 # and any that is not a plain value on one line, an eighth of a large file;
 # without it the walk sees them all, and answers the same.
@@ -286,13 +291,27 @@ toml_row_get() {
 # goes onto thousands in the time of one read and one write. What is not parsed is not
 # checked, as in `toml_row_set`: a file that is no TOML somewhere else gets its row all
 # the same, where `toml_append_table` refuses it, and so does this for a path.
+#
+# A row another call adds meanwhile is kept, and the path is the one this row has
+# after it. That is not a lock: a write in the moment between the last look at the
+# file and the rename is lost, where two calls begun together may meet, so a caller
+# with several writers at once has a lock of its own. An array named by a path is
+# written as `toml_append_table` writes, which does not look again.
 # Usage: toml_row_append "tasks.toml" task id T-5 status open -> prints task.17; returns 2 for a path one header cannot add to or fields that make no table
 toml_row_append() {
-    local file="${1:-}" array="${2:-}" key="${2:-}" verb="append a row to" e i n IFS=$' \t\n'
-    local _twf_out=() _twk_out _ts_out
+    local file="${1:-}" array="${2:-}" key="${2:-}" verb="append a row to" rc=3 IFS=$' \t\n'
+    local _twf_out=()
     [[ -n "$file" && -n "$array" ]] || return 1
     shift 2
     _tw_fields "$@" || return 2
+    while (( rc == 3 )); do rc=0; _trw_append || rc=$?; done
+    return "$rc"
+}
+
+# _trw_append -> one time through `toml_row_append`, its `file`, `array` and
+# `_twf_out`; rc 3 where another wrote to the file meanwhile
+_trw_append() {
+    local e i n _twk_out _ts_out
     if [[ -f "$file" && -r "$file" ]] && _toml_path_split "$array" && (( ${#_tp_pseg[@]} == 1 )) \
         && ! IFS= read -r -d '' _trw_text < "$file"; then
         mapfile -t _trw_lines <<< "$_trw_text"
@@ -304,14 +323,13 @@ toml_row_append() {
                 e="${_trw_to[i]}"
                 while (( e > _trw_low )) && [[ "${_TL[e]}" =~ $_TOML_RE_BLANK ]]; do e=$(( e - 1 )); done
             fi
-            # The lines the place was found in, and not the file again, which another
-            # may have written to since.
+            # The lines the place was found in, and not the file again.
             _tw_lines=("${_trw_lines[@]}") _tw_end="" n=$(( ${#_trw_lines[@]} - 1 ))
             [[ -n "${_tw_lines[n]}" ]] || { unset "_tw_lines[n]"; _tw_end=$'\n'; }
             _tw_key "${_tp_pseg[0]}" || return 2
             _tw_row_in "$e" "[[$_twk_out]]" ${_twf_out[@]+"${_twf_out[@]}"}
             _toml_seg_show "${_tp_pseg[0]}"
-            _tw_out "$file" || return 1
+            _tw_out "$file" _trw_text || return $?
             printf '%s.%s\n' "$_ts_out" "$(( i + 1 ))"
             return 0
         fi
@@ -327,11 +345,20 @@ toml_row_append() {
 # `toml_set` takes them: a field that is there keeps its place, its spelling and
 # its comment, and one that is not goes after the row's last key. The row is read
 # again before the file is written, and an edit that would leave it no TOML is
-# refused with the file as it was.
+# refused with the file as it was. Another's write meanwhile is kept, as in
+# `toml_row_append`, and the row is looked for again in what they left.
 # Usage: toml_row_set "tasks.toml" task id T-4 status done -> returns 1 when no row matches, 2 when two do or one line cannot change it
 toml_row_set() {
-    local file="${1:-}" key verb=set from rest text _tw_rows_before=0 IFS=$' \t\n'
+    local file="${1:-}" rc=3 IFS=$' \t\n'
     [[ -n "$file" && -n "${2:-}" && -n "${3:-}" && -n "${5:-}" ]] || return 1
+    while (( rc == 3 )); do rc=0; _trw_set "$@" || rc=$?; done
+    return "$rc"
+}
+
+# _trw_set <file> <array> <key> <value> <field> <new value> -> one time through
+# `toml_row_set`; rc 3 where another wrote to the file meanwhile
+_trw_set() {
+    local file="$1" key verb=set from rest text _tw_rows_before=0
     _trw_one "$file" "$2" "$3" "$4" || return $?
     key="$2.$_trw_at.$5"
     # The row's lines, or every line where the whole file was read for it.
@@ -352,5 +379,5 @@ toml_row_set() {
     _tw_lines=("${_trw_lines[@]:0:from}" "${_tw_lines[@]}" "${_trw_lines[@]:rest}")
     # The empty line after the last line end is that line end.
     _tw_end=""
-    _tw_out "$file"
+    _tw_out "$file" _trw_text
 }

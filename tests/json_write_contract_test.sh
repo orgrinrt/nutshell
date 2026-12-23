@@ -143,6 +143,9 @@ get~{"a":"<f4><90><80><80>"}~a~~1~
 get~{"a":"<ef><bf><bd><ff>"}~a~~1~
 get~{"<ff>":1,"a":2}~a~~1~
 get~{"a":1}<ff>~a~~1~
+get~{"a":"<ff>","a":"ok"}~a~~1~
+get~{"a":{"<ff>":1},"a":2}~a~~1~
+valid~{"a":"<ff>","a":"ok"}~~~1~
 get~{"a":1}~<ff>~~1~
 length~{"a":"x<ff>y"}~a~~1~
 type~{"a":"x<ff>y"}~a~~1~
@@ -278,6 +281,38 @@ it_gives_a_long_text_back_whole_on_every_backend() {
         done
     done
     json_detect
+}
+
+#[test]
+it_hands_jq_a_document_through_no_file_and_says_nothing_of_a_pipe() {
+    # A here-document is a file under the temporary directory, which may not be
+    # there, and a caller that ignores SIGPIPE was told of a pipe jq closed early.
+    deps_has jq || { skip "no jq on this machine"; return 0; }
+    json_detect
+    _JSON_IMPL=jq
+    local pad out here
+    printf -v pad '%*s' 200000 ''
+    here="$(sed -n '/<<[^<]/p' "${NUTSHELL_ROOT}/lib/json/impl/jq.sh")"
+    assert_empty "$here" "no here-document"
+    out="$(trap '' PIPE; json_get "{\"a\":\"x\",\"b\":\"$pad\"}" a 2>&1; json_get "nope $pad" a 2>&1; echo "$?")"
+    assert_eq "$out" $'x\n1'
+    json_detect
+}
+
+#[test]
+it_says_that_jq_cannot_be_asked_and_not_that_a_document_is_not_json() {
+    deps_has jq || { skip "no jq on this machine"; return 0; }
+    local d out rc=0
+    d="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-jw.XXXXXX")"
+    printf '#!/bin/sh\nexit 2\n' > "$d/jq"; chmod +x "$d/jq"
+    json_detect
+    _JSON_IMPL=jq
+    _json_now
+    out="$(_TOOL_PATH_jq="$d/jq"; json_get '{"a":1}' a 2>&1)" || rc=$?
+    json_detect
+    rm -rf "$d"
+    assert_eq "$rc" "2"
+    assert_contains "$out" "/dev/fd"
 }
 
 #[test]

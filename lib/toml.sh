@@ -175,9 +175,11 @@ _toml_tool_pick() {
         _toml_tool_json() { return 3; }
         _TOML_BACKEND=bash
     fi
-    # What tells one build of the tool from the next at the same path, for what is
-    # kept of its answers: the time on a binary is often the one it was built at.
-    [[ "$_TOML_BACKEND" == bash ]] || _TOML_TOOL_SAYS="$("$_TOML_TOOL" --version </dev/null 2>/dev/null)"
+    if [[ "$_TOML_BACKEND" != bash ]]; then
+        local _tts=""
+        _toml_tool_says "$_TOML_TOOL"
+        _TOML_TOOL_SAYS="$_tts"
+    fi
     [[ "${1-}" == --choose ]] || _toml_tool_json "$@"
 }
 

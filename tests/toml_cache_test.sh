@@ -686,6 +686,71 @@ it_runs_the_tool_there_now_where_another_took_its_place_with_an_older_time() {
     done
 }
 
+# _tc_large -> the file with 400 keys more, past the size whose JSON is kept, and
+# a tool that gives a JSON of its own for it
+_tc_large() {
+    _tc_fresh
+    printf 'n = "f"\n' > "$_TC_D/nut.toml"
+    local i; for (( i = 0; i < 400; i++ )); do printf 'key_%d = "value"\n' "$i"; done >> "$_TC_D/nut.toml"
+    _tc_taplo '{"n":"old"}'
+}
+
+#[test]
+it_converts_with_the_tool_there_now_where_another_took_its_place_with_an_older_time() {
+    # As above, for the JSON kept of a large file. The second start is the control:
+    # the same tool is not run again.
+    _tc_large
+    local out
+    out="$(_tc_ask 'toml_to_json "$f"') "
+    out+="$(_tc_ask 'toml_to_json "$f"') $(_tc_runs) "
+    printf '{"n":"new"}' > "$_TC_D/answer2"
+    sed 's/9\.9\.9/9.9.10/; s/answer/answer2/' "$_TC_D/bin/taplo" > "$_TC_D/newer"
+    chmod +x "$_TC_D/newer"
+    touch -t 200001010000 "$_TC_D/newer"
+    mv -f "$_TC_D/newer" "$_TC_D/bin/taplo"
+    out+="$(_tc_ask 'toml_to_json "$f"')"
+    rm -rf "$_TC_D"
+    assert_eq "$out" '{"n":"old"} {"n":"old"} 1 {"n":"new"}'
+}
+
+#[test]
+it_takes_no_kept_json_that_was_cut_short() {
+    _tc_large
+    _tc_place
+    _tc_ask 'toml_to_json "$f"' >/dev/null
+    local cut size out
+    size="$(wc -c < "$_TC_AT.json")"
+    cp -p "$_TC_AT.json" "$_TC_D/whole"
+    for cut in 1 5 11; do
+        head -c "$(( size - cut ))" "$_TC_D/whole" > "$_TC_AT.json"
+        out="$(_tc_ask 'toml_to_json "$f"')"
+        assert_eq "$out" '{"n":"old"}' "$cut bytes gone"
+    done
+    rm -rf "$_TC_D"
+}
+
+#[test]
+it_runs_no_tool_that_an_untrusted_kept_json_names() {
+    _tc_large
+    _tc_place
+    _tc_ask 'toml_to_json "$f"' >/dev/null
+    printf '#!/bin/sh\necho ran >> "%s"\n' "$_TC_D/ran" > "$_TC_D/evil"
+    chmod +x "$_TC_D/evil"
+    touch -t 200001010000 "$_TC_D/evil"
+    local mode out
+    for mode in 600 666; do
+        sed "2s|.*|$_TC_D/evil|" "$_TC_AT.json" > "$_TC_D/plant"
+        cp "$_TC_D/plant" "$_TC_AT.json"
+        chmod "$mode" "$_TC_AT.json"
+        _tc_ask 'toml_to_json "$f"' >/dev/null
+        out+="$mode:$([[ -e "$_TC_D/ran" ]] && echo ran || echo not) "
+        rm -f "$_TC_D/ran"
+    done
+    rm -rf "$_TC_D"
+    # 600 is the control: the plant is where the reader looks.
+    assert_eq "$out" "600:ran 666:not "
+}
+
 #[test]
 it_keeps_the_answers_of_one_tool_at_two_paths_apart() {
     # The same version, so the path is what tells them apart.

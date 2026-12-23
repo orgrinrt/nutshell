@@ -77,9 +77,10 @@ _jq_path() {
 # small tokens took minutes.
 #
 # jq reads a byte that is not UTF-8 as U+FFFD and says nothing, and a document
-# with one is not JSON. A document that comes to hold U+FFFD may have had one of
-# those or the character itself, which only the bytes tell, so the run ends with
-# 8 and `_jq_doc` looks at them, then runs again with `$sure`.
+# with one is not JSON. A text that comes to hold U+FFFD may have had one of those
+# or the character itself, which only the bytes tell, so the run ends with 8 and
+# `_jq_doc` looks at them, then runs again with `$sure`. It is the text that is
+# asked and not the value, which has lost what stood under a key given twice.
 #
 # A path is walked here, in jq, by what each node is: a segment of digits
 # indexes an array and is just a key on an object, `"0"` included, and any other
@@ -116,8 +117,7 @@ def doc:
     if $raw | (strict | not) or blank then nope
     else ([try limit(2; inputs) catch nope]) as $all
         | if ($all | length) != 1 then nope else $all[0] end
-        | if ($sure | not) and ($raw | contains("\ufffd")) and (tojson | contains("\ufffd"))
-          then "" | halt_error(8) else . end
+        | if ($sure | not) and ($raw | contains("\ufffd")) then "" | halt_error(8) else . end
     end;
 # A value given to a write: the JSON it is, and a string where it is none.
 def value: . as $t | if strict and (blank | not) then (try fromjson catch $t) else $t end;
@@ -137,21 +137,29 @@ def read(f):
 
 # _jq_doc <json> <segments> <program> [<jq option>...] -> what the program prints;
 # status 1 where the document is not one JSON value or the program ends the run
-# or fails, 7 where it ended it so for a number. jq's own statuses never get out.
+# or fails, 7 where it ended it so for a number, 2 where jq could not be given it.
+# jq's own statuses never get out.
 _jq_doc() {
     local json="$1" segs="${2:-}" program="$3" sure=false rc=0
     shift 3
     while :; do
-        printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -n -S --rawfile raw /dev/fd/3 \
-            --arg segs "$segs" --argjson sure "$sure" "$@" "${_JQ_READ_DEFS} $program" \
-            3<<NUTSHELL_JSON_DOCUMENT 2>/dev/null || rc=$?
-${json}
-NUTSHELL_JSON_DOCUMENT
+        # The text on fd 3 and the document on stdin, each from a pipe: a
+        # here-document is a file in a temporary directory, which may not be there
+        # and is no place for what a caller holds. jq reads the text whole first.
+        { printf '%s\n' "$json" | {
+            printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -n -S --rawfile raw /dev/fd/3 \
+                --arg segs "$segs" --argjson sure "$sure" "$@" "${_JQ_READ_DEFS} $program" 3<&4 4<&-
+        } 4<&0; } 2>/dev/null || rc=$?
         [ "$rc" -eq 8 ] && [ "$sure" = false ] || break
         _json_utf8 "$json" || return 1
         sure=true rc=0
     done
-    [ "$rc" -eq 0 ] || [ "$rc" -eq 7 ] || rc=1
+    case "$rc" in
+        0|7) ;;
+        # jq could not start on this at all, which is no word on the document.
+        2) echo "json: jq cannot read what it is given here, which takes /dev/fd and jq 1.6" >&2 ;;
+        *) rc=1 ;;
+    esac
     return "$rc"
 }
 

@@ -61,6 +61,15 @@ _toml_cache_by() {
     [[ -z "${1-}" ]] || _tcb+="|${_TOML_BACKEND}|${_TOML_TOOL}|${_TOML_TOOL_SAYS-}"
 }
 
+# Usage: _toml_tool_says <tool> -> `_tts`, the first line of the version it says, which
+# tells one build from the next at the same path where the time on the binary is
+# the one it was built at
+#[pub(super)]
+_toml_tool_says() {
+    _tts="$("$1" --version </dev/null 2>/dev/null)" || _tts=""
+    _tts="${_tts%%$'\n'*}"
+}
+
 # What this process has already read and trusted, by the kept file's path: the
 # text it was kept for and what was kept. Asked again for the same text, the
 # process answers from here, so nothing is opened, checked or forked for it a
@@ -205,13 +214,14 @@ _toml_cache_store() {
 # on the end, for `toml_to_json`. The same rules: kept for the file's text and
 # not its mtime, taken only where the file and every directory to the cache root
 # are the reader's own and nobody else can write, and not taken where the files
-# that write it are newer, `lib/toml.sh` among them. The file is one line of the
-# floor's version, bash's, the byte length of the text and the taplo that wrote
-# the JSON, if one did, then the text, then the JSON. A kept JSON names its taplo
-# by path and is not taken once that binary is newer than it, which is how an
-# upgrade shows, so a taplo that read a file differently never answers for it.
+# that write it are newer, `lib/toml.sh` among them. The file is a line of the
+# floor's version, bash's and the byte lengths of the text and the JSON, a line of
+# the path of the taplo that wrote the JSON and one of the version it said, both
+# empty where none did, then the text, then the JSON. A kept JSON is not taken
+# once that binary is newer than it or says another version, so a taplo that read
+# a file differently never answers for it, nor where the JSON is not its length.
 #
-# The three parts are read as three reads of the one descriptor, the text by its
+# The text and the JSON are read each from the one descriptor, the text by its
 # length, rather than read whole and cut apart: taking a 4 MB text and a 4 MB
 # JSON out of one 8 MB string copies megabytes four times over and cost more
 # than reading the file did.
@@ -219,7 +229,7 @@ _toml_cache_store() {
 # Usage: _toml_jcache_load <file> <text> -> `_tj_json`, the JSON kept for that text; rc 1 where none is
 #[pub(super)]
 _toml_jcache_load() {
-    local f="$1" src="$2" _tcb _tca _tcr _tcm hdr kept json g fd tool ok=1 LC_ALL=C
+    local f="$1" src="$2" _tcb _tca _tcr _tcm _tts hdr kept json="" g fd tool="" says="" ok=1 LC_ALL=C
     _toml_cache_at "$f" || return 1
     _tca="${_tca}.json"
     ! _toml_cache_recall "$_tca" "$src" || { _tj_json="$_tcm"; return 0; }
@@ -234,7 +244,8 @@ _toml_jcache_load() {
     { exec {fd}< "$_tca"; } 2>/dev/null || return 1
     IFS= read -r hdr <&"$fd"
     if [[ "$hdr" == "${_tcb}|${#src}|"* ]]; then
-        tool="${hdr#"${_tcb}|${#src}|"}"
+        IFS= read -r tool <&"$fd"
+        IFS= read -r says <&"$fd"
         [[ -z "$tool" || "$_tca" -nt "$tool" ]] || ok=0
         IFS= read -r -N "${#src}" kept <&"$fd"
         IFS= read -r -d '' json <&"$fd"
@@ -244,7 +255,9 @@ _toml_jcache_load() {
     _toml_cache_trusted "$_tca" "$fd" "$_tcr" || ok=0
     exec {fd}<&-
     (( ok )) || return 1
-    [[ "$kept" == "$src" ]] || return 1
+    [[ "$kept" == "$src" && "$hdr" == "${_tcb}|${#src}|${#json}" ]] || return 1
+    # Asked last, since it runs what the file names, and the file is trusted now.
+    [[ -z "$tool" ]] || { _toml_tool_says "$tool"; [[ "$_tts" == "$says" ]] || return 1; }
     _toml_cache_remember "$_tca" "$src" "$json"
     _tj_json="$json"
 }
@@ -252,15 +265,16 @@ _toml_jcache_load() {
 # Usage: _toml_jcache_store <file> <text> <json> [<taplo path>] -> 0 always; the cache is never needed for an answer
 #[pub(super)]
 _toml_jcache_store() {
-    local f="$1" src="$2" json="$3" by="${4-}" _tcb _tca tmp LC_ALL=C
+    local f="$1" src="$2" json="$3" by="${4-}" _tcb _tca _tts="" tmp LC_ALL=C
     _toml_cache_at "$f" || return 0
     _tca="${_tca}.json"
     _toml_cache_by
+    [[ -z "$by" ]] || _toml_tool_says "$by"
     tmp="${_tca}.${BASHPID:-$$}"
     (
         umask 077
         [[ -d "${_tca%/*}" ]] || mkdir -p "${_tca%/*}" || exit 0
-        printf '%s|%d|%s\n%s%s' "$_tcb" "${#src}" "$by" "$src" "$json" > "$tmp" || { rm -f "$tmp"; exit 0; }
+        printf '%s|%d|%d\n%s\n%s\n%s%s' "$_tcb" "${#src}" "${#json}" "$by" "$_tts" "$src" "$json" > "$tmp" || { rm -f "$tmp"; exit 0; }
         mv -f "$tmp" "$_tca" || rm -f "$tmp"
     ) 2>/dev/null
     return 0

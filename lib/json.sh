@@ -437,7 +437,7 @@ json_write() {
     [ -z "$file" ] && return 1
 
     local text
-    text="$(json_pretty "$json")" || return 1
+    text="$(json_pretty "$json")" || return $?
     printf '%s\n' "$text" > "$file"
 }
 

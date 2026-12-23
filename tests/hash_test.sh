@@ -530,3 +530,84 @@ _h_pipes() {
 
 #[test]
 it_hashes_what_can_be_read_once_among_many() { _h_each _h_pipes; }
+
+# _h_tree <dir> -> a small tree: files, one of them under a name with a space, a
+# directory of its own and one with nothing in it
+_h_tree() {
+    mkdir -p "$1/sub dir" "$1/none"
+    printf 'one\n' > "$1/B"; printf 'two\n' > "$1/a"; printf 'three\n' > "$1/sub dir/-c d"
+}
+
+#[test]
+it_gives_a_directory_the_digest_the_tools_give_its_files() {
+    _h_setup; _h_tree "$HROOT/t"
+    local sums
+    sums="$(cd "$HROOT/t" && for f in ./B ./a "./sub dir/-c d"; do printf '%s  %s\n' "$(_h_expect "$f")" "$f"; done)"
+    printf '%s\n' "$sums" > "$HROOT/list"
+    assert_eq "$(hash_tree "$HROOT/t")" "$(_h_expect "$HROOT/list")"
+    assert_eq "$(cd "$HROOT/t" && hash_tree .)" "$(_h_expect "$HROOT/list")" "whatever the directory is called"
+    ln -s t "$HROOT/to-t"
+    assert_eq "$(hash_tree "$HROOT/to-t")" "$(_h_expect "$HROOT/list")" "through a link to it"
+    : > "$HROOT/nothing"
+    assert_eq "$(hash_tree "$HROOT/t/none")" "$(_h_expect "$HROOT/nothing")" "one with nothing in it"
+    _h_end
+}
+
+#[test]
+it_gives_a_directory_another_digest_for_each_change_in_it() {
+    _h_setup
+    local change was
+    for change in 'printf x >> a' 'mv a b' 'rm a' ': > new' 'mv B "sub dir/B"' 'ln -s a l' \
+        'rm B; ln -s a B' 'printf "\n" > .hidden'; do
+        rm -rf "$HROOT/t"; _h_tree "$HROOT/t"; was="$(hash_tree "$HROOT/t")"
+        ( cd "$HROOT/t" && eval "$change" )
+        assert_ne "$(hash_tree "$HROOT/t")" "$was" "after ${change}"
+    done
+    was="$(hash_tree "$HROOT/t")"; ln -s nowhere "$HROOT/t/l"
+    local first; first="$(hash_tree "$HROOT/t")"
+    assert_ne "$first" "$was" "a link that leads nowhere is in it"
+    rm "$HROOT/t/l"; ln -s elsewhere "$HROOT/t/l"
+    assert_ne "$(hash_tree "$HROOT/t")" "$first" "and so is where it leads"
+    _h_end
+}
+
+#[test]
+it_gives_no_digest_for_a_directory_with_something_it_cannot_list() {
+    _h_setup; _h_tree "$HROOT/t"
+    local rc out bad="$HROOT/t/two
+lines"
+    : > "$bad"
+    rc=0; out="$(hash_tree "$HROOT/t" 2>"$HROOT/err")" || rc=$?
+    assert_eq "$rc:$out" "1:"; assert_contains "$(cat "$HROOT/err")" "two"
+    rm "$bad"; ln -s "to
+two" "$HROOT/t/l"
+    rc=0; out="$(hash_tree "$HROOT/t" 2>"$HROOT/err")" || rc=$?
+    assert_eq "$rc:$out" "1:"; assert_contains "$(cat "$HROOT/err")" "./l"
+    rm "$HROOT/t/l"; mkfifo "$HROOT/t/pipe"
+    rc=0; out="$(hash_tree "$HROOT/t" 2>"$HROOT/err")" || rc=$?
+    assert_eq "$rc:$out" "1:"; assert_contains "$(cat "$HROOT/err")" "./pipe"
+    rc=0; out="$(hash_tree "$HROOT/f" 2>/dev/null)" || rc=$?
+    assert_eq "$rc:$out" "1:" "a file is no directory"
+    rc=0; out="$(hash_tree "$HROOT/gone" 2>/dev/null)" || rc=$?
+    assert_eq "$rc:$out" "1:" "nor is what is not there"
+    rm "$HROOT/t/pipe"; _h_no_tool
+    rc=0; out="$(hash_tree "$HROOT/t" 2>/dev/null)" || rc=$?
+    assert_eq "$rc:$out" "2:" "and with no tool there is none to give"
+    _h_end
+}
+
+#[test]
+it_hashes_a_directory_called_as_the_one_before_is() {
+    _h_setup; mkdir "$HROOT/-" "$HROOT/other"; printf 'one\n' > "$HROOT/-/a"; printf 'two\n' > "$HROOT/other/b"
+    assert_eq "$(cd "$HROOT/other" && cd "$HROOT" && hash_tree -)" "$(hash_tree "$HROOT/-")"
+    _h_end
+}
+
+#[test]
+it_hashes_a_tree_the_same_under_a_callers_splitting_and_set_e() {
+    _h_setup; _h_tree "$HROOT/t"
+    local want got; want="$(hash_tree "$HROOT/t")"
+    got="$(set -euf; IFS=/; hash_tree "$HROOT/t"; printf ' %s %s' "$PWD" "$IFS")"
+    assert_eq "$got" "$want $PWD /"
+    _h_end
+}

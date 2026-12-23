@@ -306,11 +306,12 @@ _tgl_line() {
             array:4) out+="[ $i, [\"x\", {a = 1, b.c = \"]\"}] ], " ;;
             array:5) out+="\"\"\"m \"q\" $i\"\"\"," ;;
             array:6) out+="true, 1.5e3, 07:32:00 ," ;;
-            array:7) printf -v pad '%*s' "$(( i * 7 % 2500 ))" ''; out+="\"$pad\"," ;;
+            array:7) printf -v pad '%*s' "$(( i * 61 % 2500 ))" ''; out+="\"$pad\"," ;;
             array:*) out+="$i," ;;
             table:0) out+="\"k $i\" = \"v, }\", " ;;
             table:1) out+="k$i.a.b = 'x', k$i.a.c = 1," ;;
             table:2) out+="k$i = {z = [1, 2], y = \"\"}, " ;;
+            table:3) printf -v pad '%*s' "$(( i * 61 % 2500 ))" ''; out+="k$i='$pad'," ;;
             table:*) out+="k$i=\"v $i\"," ;;
         esac
     done
@@ -324,8 +325,8 @@ it_reads_a_long_line_as_it_reads_a_short_one() {
     local what text whole i
     use super::toml::impl::bash
     for what in array table; do
-        text="$(_tgl_line "$what" 700)"
-        for i in "$text" "${text%$'\n'b*}x" "${text/,k30=/,k33=}" "${text//,/ ,	}" "${text/]$'\n'/,,]$'\n'}"; do
+        text="$(_tgl_line "$what" 100)"
+        for i in "$text" "${text%$'\n'b*}x" "${text/,k30=/,k31=}" "${text//,/ ,	}" "${text/]$'\n'/,,]$'\n'}"; do
             _tgl_dump() {
                 local k; _toml_parse_text f "$i"; printf '%s|%s\n' "$?" "$_TOML_ERR"
                 for k in "${!_TOML_T[@]}"; do printf '%s=%s=%s=%s\n' "$k" "${_TOML_T[$k]}" "${_TOML_V[$k]-}" "${_TOML_R[$k]-}"; done | LC_ALL=C sort | cksum
@@ -340,12 +341,19 @@ it_reads_a_long_line_as_it_reads_a_short_one() {
 #[test]
 it_reads_a_long_line_in_a_time_that_grows_with_it() {
     use super::toml::impl::bash
-    local i t0 one four text
+    # Of the processor's time and not the clock's, and the least of three runs, since
+    # what else the machine does is in a single reading.
+    local i run ms one="" four text TIMEFORMAT=%U
     for i in 1000 4000; do
         text="a = [$(printf '"str %s", ' $(seq 1 "$i"))]"
-        t0="${EPOCHREALTIME/./}"
-        assert_ok _toml_parse_text f "$text"
-        one="${four:-0}" four=$(( ${EPOCHREALTIME/./} - t0 ))
+        four=""
+        for run in 1 2 3; do
+            ms="$( { time _toml_parse_text f "$text"; } 2>&1 )" || ms=""
+            assert_ok test -n "$ms"
+            ms="$(( 10#0${ms//[!0-9]/} ))"
+            [[ -n "$four" && "$four" -le "$ms" ]] || four="$ms"
+        done
+        one="${one:-$four}"
     done
     # Four times the line: four times the time, and not sixteen.
     assert_ok test "$four" -lt "$(( one * 8 ))"

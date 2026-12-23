@@ -124,3 +124,103 @@ it_pads_the_column_to_the_longest_name() {
     local p1="${c1%short}" p2="${c2%long}"
     assert_eq "${#p1}" "${#p2}" "both summaries start at the same column"
 }
+
+# --- the usage in a script's header -------------------------------------------
+
+# _cli_file <name> <text> -> a file of that name in a scratch directory, `_CLI_AT` its path
+_cli_file() { _CLI_T="${_CLI_T:-$(mktemp -d)}"; _CLI_AT="$_CLI_T/$1"; printf '%s\n' "$2" > "$_CLI_AT"; }
+
+#[test]
+it_prints_the_usage_line_of_a_header_and_what_is_indented_under_it() {
+    _cli_file tool '#!/usr/bin/env nutshell
+
+# tool: does the thing
+#
+# Usage: tool [--fast] <file>
+#   --fast   not slow,
+#            at least
+#
+#   <file>   what it is done to
+#
+# Another paragraph, of no use to a caller.
+#   tool in an example
+
+# Usage: not this one
+echo "# Usage: nor this"'
+    assert_eq "$(cli_header_usage "$_CLI_AT")" "Usage: tool [--fast] <file>
+  --fast   not slow,
+           at least
+
+  <file>   what it is done to"
+    _cli_file tool '# Usage:
+#   tool a
+#	tool b'
+    assert_eq "$(cli_header_usage "$_CLI_AT")" "Usage:
+  tool a
+$(printf '\t')tool b" "with the calls on lines of their own"
+    _cli_file tool '# Usage: tool a
+# Usage: tool b
+#   and more of b
+# Not this.'
+    assert_eq "$(cli_header_usage "$_CLI_AT")" "Usage: tool a
+Usage: tool b
+  and more of b" "with a line for each call"
+    rm -rf "$_CLI_T"
+}
+
+#[test]
+it_prints_the_lines_of_a_header_that_name_the_file_where_it_has_no_usage_line() {
+    _cli_file 'my*tool' '#!/bin/sh
+# my*tool: does the thing. A tool like
+#   mytool no, another one
+#   my*tool-more nor this
+#
+#   my*tool <file>        do it
+#     --fast              not slow
+#   my*tool --list
+#
+#   my*tool -h
+# Said of it:
+#   my*tool is not usage here'
+    assert_eq "$(cli_header_usage "$_CLI_AT")" "my*tool <file>        do it
+  --fast              not slow
+my*tool --list
+
+my*tool -h"
+    rm -rf "$_CLI_T"
+}
+
+#[test]
+it_says_by_its_status_that_a_header_has_no_usage_and_that_there_is_no_file() {
+    local rc out
+    _cli_file tool '#!/bin/sh
+# tool: does the thing
+echo hello
+# Usage: tool'
+    rc=0; out="$(cli_header_usage "$_CLI_AT" 2>&1)" || rc=$?
+    assert_eq "$rc:$out" "1:"
+    rc=0; out="$(cli_header_usage "$_CLI_T/gone" 2>&1)" || rc=$?
+    assert_eq "$rc" "2"; assert_contains "$out" "$_CLI_T/gone"
+    rc=0; out="$(cli_header_usage "$_CLI_T" 2>&1)" || rc=$?
+    assert_eq "$rc" "2" "a directory is no file to read"
+    _cli_file empty ''; rc=0; out="$(cli_header_usage "$_CLI_AT" 2>&1)" || rc=$?
+    assert_eq "$rc:$out" "1:"
+    rm -rf "$_CLI_T"
+}
+
+#[test]
+it_reads_the_header_of_the_script_that_runs_where_no_file_is_named() {
+    _cli_file inner '#!/usr/bin/env bash
+# Usage: inner <file>
+. "$1/init"; use cli; cli_header_usage'
+    local inner="$_CLI_AT"
+    _cli_file outer '#!/usr/bin/env nutshell
+# Usage: outer
+use cli
+set -eu; IFS=/
+cli_header_usage
+bash "$1" "$2"'
+    assert_eq "$("$NUTSHELL_ROOT/bin/nutshell" "$_CLI_AT" "$inner" "$NUTSHELL_ROOT")" "Usage: outer
+Usage: inner <file>"
+    rm -rf "$_CLI_T"
+}

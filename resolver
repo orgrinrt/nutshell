@@ -254,6 +254,9 @@ _nut_resolve() {
         toml::find)
             { printf '%s' "$_nr_root/lib/toml/find.sh"; return 0; }
             ;;
+        toml::refs)
+            { printf '%s' "$_nr_root/lib/toml/refs.sh"; return 0; }
+            ;;
         toml::rows)
             { printf '%s' "$_nr_root/lib/toml/rows.sh"; return 0; }
             ;;

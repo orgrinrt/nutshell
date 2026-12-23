@@ -313,3 +313,139 @@ it_ends_the_child_of_a_shell_that_hangs_when_it_is_asked() {
     assert_ok nut_shell_ok "$BASH"
     _pr_end
 }
+
+# --- apart from its caller ----------------------------------------------------
+
+# _pr_apart_each <body> -> the body with each way there is of starting one apart, as
+# `_pr_way`: with `setsid`, with `perl` where that is hidden, and with neither
+_pr_apart_each() {
+    local _pr_way
+    for _pr_way in "" "setsid" "setsid perl"; do
+        # shellcheck disable=SC2086
+        ( deps_forget; deps_hide $_pr_way; "$1" ) || return 1
+    done
+}
+
+# _pr_come <file> -> waits until something is in the file, five seconds at most
+_pr_come() {
+    local n=0
+    until [ -s "$1" ]; do n=$((n + 1)); [ "$n" -lt 500 ] || return 1; read -r -t 0.01 _ <> <(:) || :; done
+}
+
+# _pr_prog <name> <body> -> a program of that name in the scratch directory
+_pr_prog() { printf '#!/bin/sh\n%s\n' "$2" > "$_PRT/$1"; chmod +x "$_PRT/$1"; }
+
+_pr_says_itself() {
+    local pid
+    rm -f "$_PRT/log" "$_PRT/done"; printf 'before\n' > "$_PRT/log"
+    pid="$(proc_apart "$_PRT/log" "$_PRT/says" 'a  b' '*' '')"
+    assert_ok _pr_come "$_PRT/done"
+    assert_eq "$(cat "$_PRT/log")" "before
+pid $pid
+3 [a  b] [*] []
+stdin []
+to stderr" "without: ${_pr_way:-nothing}"
+}
+#[test]
+it_starts_a_program_apart_with_its_arguments_and_adds_what_it_says_to_the_file() {
+    _pr_begin
+    _pr_prog says 'echo "pid $$"; echo "$# [$1] [$2] [$3]"; echo "stdin [$(cat)]"; echo "to stderr" >&2; echo 1 > "${0%/*}/done"'
+    _pr_apart_each _pr_says_itself || assert_eq "one of them" "all well"
+    _pr_end
+}
+
+_pr_outlives() {
+    local pid out
+    # The start is in a shell of its own that ends at once, and its output is read
+    # through a pipe, which a child that held it would keep open.
+    out="$(bash -c '. "$1/init"; use proc deps; deps_hide $3; proc_apart "$2/log" tail -f /dev/null' _ "$NUTSHELL_ROOT" "$_PRT" "$_pr_way")"
+    pid="$out"
+    assert_ok kill -0 "$pid"
+    if [ "$_pr_way" != "setsid perl" ]; then
+        assert_eq "$(ps -o sid= -p "$pid" | tr -d ' ')" "$pid" "a session of its own without: ${_pr_way:-nothing}"
+    fi
+    kill "$pid"
+    assert_ok _pr_gone "$pid"
+}
+#[test]
+it_leaves_a_program_started_apart_running_when_its_caller_has_ended() {
+    _pr_begin
+    _pr_apart_each _pr_outlives || assert_eq "one of them" "all well"
+    _pr_end
+}
+
+_pr_stays() {
+    # The program sends them to itself, so each is acted on before its next line.
+    local signals="INT QUIT"
+    [ "$_pr_way" != "setsid perl" ] || signals="$signals HUP"
+    rm -f "$_PRT/done"
+    # shellcheck disable=SC2086
+    proc_apart "$_PRT/log" "$_PRT/signals" $signals > /dev/null
+    assert_ok _pr_come "$_PRT/done"
+    assert_eq "$(cat "$_PRT/done" 2>/dev/null)" "$signals" "without: ${_pr_way:-nothing}"
+}
+#[test]
+it_starts_a_program_apart_that_heeds_no_interrupt_and_no_hang_up_it_can_be_sent() {
+    _pr_begin
+    _pr_prog signals 'for s in "$@"; do kill -"$s" "$$"; done; echo "$*" > "${0%/*}/done"'
+    _pr_apart_each _pr_stays || assert_eq "one of them" "all well"
+    _pr_end
+}
+
+_pr_holds_nothing() {
+    local pid; rm -f "$_PRT/fds"
+    exec 3> "$_PRT/three" 9> "$_PRT/nine" 12> "$_PRT/twelve"
+    pid="$(proc_apart "$_PRT/log" "$_PRT/lists" "$_PRT")"
+    exec 3>&- 9>&- 12>&-
+    assert_ok _pr_come "$_PRT/done"; rm "$_PRT/done"
+    assert_eq "$(grep -c -E 'three|nine|twelve|pipe:' "$_PRT/fds")" "0" "without: ${_pr_way:-nothing}: $(cat "$_PRT/fds")"
+    assert_contains "$(cat "$_PRT/fds")" "$_PRT/log"
+}
+#[test]
+it_gives_a_program_started_apart_none_of_the_callers_descriptors() {
+    [ -d /proc/self/fd ] || { skip "nothing here lists what a process holds"; return 0; }
+    _pr_begin
+    _pr_prog lists 'for f in /proc/$$/fd/*; do readlink "$f"; done > "$1/fds"; echo 1 > "$1/done"'
+    _pr_apart_each _pr_holds_nothing || assert_eq "one of them" "all well"
+    _pr_end
+}
+
+#[test]
+it_starts_nothing_apart_that_it_cannot() {
+    _pr_begin
+    a_function() { :; }
+    : > "$_PRT/plain"
+    local want log what
+    local rc out
+    for out in "2|$_PRT/log" "2||ls" "2|$_PRT/log|a_function" "2|$_PRT/log|export" "127|$_PRT/log|no-such-program" "127|$_PRT/log|$_PRT/none/x" "2|$_PRT/log|$_PRT/plain" "2|$_PRT/log|$_PRT" "1|$_PRT/none/log|ls"; do
+        IFS='|' read -r want log what <<< "$out"
+        rc=0; out="$(proc_apart "$log" ${what:+"$what"} 2>"$_PRT/err")" || rc=$?
+        assert_eq "$rc:$out" "$want:" "${what:-no command} to ${log:-no file}"
+        assert_contains "$(cat "$_PRT/err")" "[ERROR] proc_apart: "
+    done
+    _pr_end
+}
+
+#[test]
+it_starts_the_program_where_a_builtin_has_its_name() {
+    _pr_begin
+    assert_ok proc_apart "$_PRT/log" printf '%s' said >/dev/null
+    assert_ok _pr_come "$_PRT/log"
+    assert_eq "$(cat "$_PRT/log")" "said"
+    printf '#!/no/such/interpreter\n' > "$_PRT/none"; chmod +x "$_PRT/none"; : > "$_PRT/log"
+    assert_ok proc_apart "$_PRT/log" "$_PRT/none" >/dev/null
+    assert_ok _pr_come "$_PRT/log"
+    assert_contains "$(cat "$_PRT/log")" "$_PRT/none" "what cannot be run says so in the file"
+    _pr_end
+}
+
+#[test]
+it_starts_one_apart_under_job_control_set_e_and_a_callers_splitting() {
+    _pr_begin
+    _pr_prog says 'echo "$$" > "${0%/*}/done"'
+    local pid
+    pid="$(set -emu; IFS=/; proc_apart "$_PRT/log" "$_PRT/says")"
+    assert_ok _pr_come "$_PRT/done"
+    assert_eq "$pid" "$(cat "$_PRT/done")"
+    _pr_end
+}

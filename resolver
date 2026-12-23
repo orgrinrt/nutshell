@@ -136,6 +136,9 @@ _nut_resolve() {
             _nut_gate 'shell(bash4)' && _nut_gate 'feature(bash)' && { printf '%s' "$_nr_root/lib/map.bash.sh"; return 0; }
             { printf '%s' "$_nr_root/lib/map.sh"; return 0; }
             ;;
+        lower::scan)
+            { [ "$_nr_reach" = public ] && { echo "nutshell: 'lower::scan' is internal to that library" >&2; return 1; }; printf '%s' "$_nr_root/lib/lower/scan.sh"; return 0; }
+            ;;
         modgraph)
             { printf '%s' "$_nr_root/lib/modgraph.sh"; return 0; }
             ;;

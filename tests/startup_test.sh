@@ -271,3 +271,26 @@ it_says_there_is_no_cache_directory_with_home_unset_only_when_asked() {
     rm -rf "$_ST_D"
     assert_eq "$out" "$(printf 'start\nxdg: HOME is not set, so there is no XDG_CACHE_HOME directory\nrefused\n/c')"
 }
+
+#[test]
+it_lists_loaded_modules_by_the_names_a_use_takes() {
+    # One line a file, by a name and not by its path or by the key a table has.
+    local d out; d="$(mktemp -d)"
+    mkdir -p "$d/unit/lib"
+    printf '[package]\nname = "unit"\nversion = "0.1.0"\n' > "$d/unit/nut.toml"
+    printf 'guard lib/guard.sh\nouter lib/outer.sh\n' > "$d/unit/lib.nut"
+    printf 'guard_ok() { :; }\n' > "$d/unit/lib/guard.sh"
+    printf 'use super::guard\n' > "$d/unit/lib/outer.sh"
+    printf 'use os toml super::outer\nuse super::os 2>/dev/null\ntoml_has "$1" package.name\nnutshell_modules\n' > "$d/unit/s.sh"
+    out="$(XDG_CACHE_HOME="$d/cache" "$NUT" "$d/unit/s.sh" "$d/unit/nut.toml")"
+    assert_contains $'\n'"$out"$'\n' $'\nos\n'
+    assert_contains $'\n'"$out"$'\n' $'\ntoml\n'
+    # Reached as `super::` from inside nutshell, and named as its manifest does.
+    assert_contains $'\n'"$out"$'\n' $'\ntoml::cache\n'
+    # Another unit's own, which no bare name reaches.
+    assert_contains $'\n'"$out"$'\n' $'\nsuper::guard\n'
+    assert_contains $'\n'"$out"$'\n' $'\nsuper::outer\n'
+    assert_not_contains "$out" "/"
+    assert_eq "$out" "$(printf '%s\n' "$out" | sort -u)"
+    rm -rf "$d"
+}

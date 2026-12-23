@@ -116,7 +116,8 @@ it_answers_without_reading_the_whole_file() {
     assert_eq "$rc" "2" "the file is one the reader refuses"
     assert_eq "$(toml_row_get "$d/t.toml" t id a n)" "1"
     assert_ok toml_row_set "$d/t.toml" t id a n 7
-    assert_eq "$(cat "$d/t.toml")" $'[[t]]\nid = "a"\nn = 7\n[[t]]\nid = "b"\nn = 1\nn = 2'
+    _rk_bytes "$d/t.toml"
+    assert_eq "$_rk_b" $'[[t]]\nid = "a"\nn = 7\n[[t]]\nid = "b"\nn = 1\nn = 2\n'
     rm -rf "$d"
 }
 
@@ -166,12 +167,14 @@ it_reads_the_whole_file_where_the_lines_cannot_say_which_row_is_which() {
     toml_row_find r id p "$d/value.toml" || rc=$?
     toml_row_set "$d/apart.toml" r id p sub.k 3
     toml_row_set "$d/deep.toml" a.r id q n 5
-    local apart deep; apart="$(cat "$d/apart.toml")"; deep="$(cat "$d/deep.toml")"
+    local apart deep
+    _rk_bytes "$d/apart.toml"; apart="$_rk_b"
+    _rk_bytes "$d/deep.toml"; deep="$_rk_b"
     rm -rf "$d"
     assert_eq "$got" $'deep.toml\ta.r.1\nnested.toml\to.1.r.0\n2'
     assert_eq "$rc" "1"
-    assert_eq "$apart" $'[[r]]\nid = "p"\n[z]\nk = 1\n[r.sub]\nk = 3'
-    assert_eq "$deep" $'[a]\nx = 1\n[[a.r]]\nid = "p"\n[[a.r]]\nid = "q"\nn = 5'
+    assert_eq "$apart" $'[[r]]\nid = "p"\n[z]\nk = 1\n[r.sub]\nk = 3\n'
+    assert_eq "$deep" $'[a]\nx = 1\n[[a.r]]\nid = "p"\n[[a.r]]\nid = "q"\nn = 5\n'
 }
 
 #[test]
@@ -232,11 +235,11 @@ it_refuses_two_rows_that_hold_the_value_and_names_both() {
     local d rc=0 err; d="$(_rk_dir)"
     printf '[[r]]\nid = "a"\n[[r]]\nid = "b"\n[[r]]\nid = "a"\n' > "$d/t.toml"
     err="$(toml_row_set "$d/t.toml" r id a n 1 2>&1)" || rc=$?
-    local body; body="$(cat "$d/t.toml")"
+    _rk_bytes "$d/t.toml"; local body="$_rk_b"
     rm -rf "$d"
     assert_eq "$rc" "2"
     assert_contains "$err" "2 rows of [[r]] have id = a: 0 2"
-    assert_eq "$body" $'[[r]]\nid = "a"\n[[r]]\nid = "b"\n[[r]]\nid = "a"'
+    assert_eq "$body" $'[[r]]\nid = "a"\n[[r]]\nid = "b"\n[[r]]\nid = "a"\n'
 }
 
 #[test]

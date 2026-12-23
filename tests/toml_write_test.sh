@@ -12,6 +12,10 @@ use toml toml::write test
 
 _tw_dir() { mktemp -d; }
 
+# _tw_bytes <file> -> `_tw_b`, every byte of it: `$(cat)` drops the line ends a
+# file ends with, and a writer that adds or loses one would pass
+_tw_bytes() { _tw_b=""; IFS= read -r -d '' _tw_b < "$1" || true; }
+
 _tw_sample() {
     cat > "$1" <<'EOF'
 # The user's preferences. Hand-written, and it stays that way.
@@ -43,7 +47,7 @@ it_keeps_the_comment_above_the_key_it_changed() {
     # The reason this function exists rather than a regenerate-from-model one.
     local d; d="$(_tw_dir)"; _tw_sample "$d/t.toml"
     toml_set "$d/t.toml" "ui.width" 42
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
     assert_contains "$body" "# how wide the sidebar wants to be"
 }
@@ -58,7 +62,7 @@ it_keeps_the_leading_comment_and_the_blank_lines() {
     local before_lines; before_lines="$(wc -l < "$d/t.toml" | tr -d ' ')"
     toml_set "$d/t.toml" "ui.theme" "light"
     local after; after="$(grep -c '^$' "$d/t.toml")"
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     local lines; lines="$(wc -l < "$d/t.toml" | tr -d ' ')"
     rm -rf "$d"
     assert_contains "$body" "# The user's preferences."
@@ -337,7 +341,7 @@ it_removes_only_the_key_in_the_named_section() {
 it_keeps_the_comments_when_removing() {
     local d; d="$(_tw_dir)"; _tw_sample "$d/t.toml"
     toml_unset "$d/t.toml" "ui.theme"
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
     assert_contains "$body" "# how wide the sidebar wants to be"
     assert_contains "$body" "# a pause the writer must not close up"
@@ -414,7 +418,7 @@ it_appends_a_root_key_after_the_root_content_it_already_has() {
     got="$(toml_get "$d/t.toml" other)"
     line_new="$(grep -n '^other' "$d/t.toml" | cut -d: -f1)"
     line_a="$(grep -n '^\[a\]' "$d/t.toml" | cut -d: -f1)"
-    body="$(cat "$d/t.toml")"
+    _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
     assert_eq "$got" "v"
     assert_ok test "$line_new" -lt "$line_a"
@@ -611,9 +615,9 @@ it_keeps_a_trailing_comment_on_the_edited_line() {
     printf 'title = "Hello"   # trailing comment\nn = 1 # count\n' > "$d/t.toml"
     assert_ok toml_set "$d/t.toml" title New
     assert_ok toml_set "$d/t.toml" n 2
-    local got; got="$(cat "$d/t.toml")"
+    local got; _tw_bytes "$d/t.toml"; got="$_tw_b"
     rm -rf "$d"
-    assert_eq "$got" $'title = "New"   # trailing comment\nn = 2 # count'
+    assert_eq "$got" $'title = "New"   # trailing comment\nn = 2 # count\n'
 }
 
 #[test]
@@ -622,9 +626,9 @@ it_edits_a_key_under_a_padded_or_commented_header_in_place() {
     printf '[ sp ]\nk = 1\n\n[b] # the b table\nk = 1\n' > "$d/t.toml"
     assert_ok toml_set "$d/t.toml" sp.k 2
     assert_ok toml_set "$d/t.toml" b.k 3
-    local got; got="$(cat "$d/t.toml")"
+    local got; _tw_bytes "$d/t.toml"; got="$_tw_b"
     rm -rf "$d"
-    assert_eq "$got" $'[ sp ]\nk = 2\n\n[b] # the b table\nk = 3'
+    assert_eq "$got" $'[ sp ]\nk = 2\n\n[b] # the b table\nk = 3\n'
 }
 
 # --- the line comes from the reader's tree -----------------------------------
@@ -639,10 +643,10 @@ it_sets_a_quoted_key_holding_a_dot() {
     local d; d="$(_tw_dir)"
     printf '[a]\n"b.c" = 1\n' > "$d/t.toml"
     assert_ok toml_set "$d/t.toml" 'a."b.c"' 7
-    local got body; got="$(toml_get "$d/t.toml" 'a."b.c"')"; body="$(cat "$d/t.toml")"
+    local got body; got="$(toml_get "$d/t.toml" 'a."b.c"')"; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
     assert_eq "$got" "7"
-    assert_eq "$body" $'[a]\n"b.c" = 7'
+    assert_eq "$body" $'[a]\n"b.c" = 7\n'
 }
 
 #[test]
@@ -661,9 +665,9 @@ it_unsets_a_quoted_key_holding_a_dot() {
     local d; d="$(_tw_dir)"
     printf '[a]\n"b.c" = 1\nx = 2\n' > "$d/t.toml"
     assert_ok toml_unset "$d/t.toml" 'a."b.c"'
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
-    assert_eq "$body" $'[a]\nx = 2'
+    assert_eq "$body" $'[a]\nx = 2\n'
 }
 
 # The value of `s.doc` holds a header line and a key line. Setting `t.k` has
@@ -675,7 +679,7 @@ _tw_ml_case() {
     _TW_RC=0
     toml_set "$d/t.toml" t.k 6 2>/dev/null || _TW_RC=$?
     _TW_K="$(toml_get "$d/t.toml" t.k 2>&1)"
-    _TW_BODY="$(cat "$d/t.toml")"
+    _tw_bytes "$d/t.toml"; _TW_BODY="$_tw_b"
     rm -rf "$d"
 }
 
@@ -684,7 +688,7 @@ it_sets_past_a_multi_line_basic_string_holding_a_header() {
     _tw_ml_case '[s]\ndoc = """\n[t]\nk = 9\n"""\n\n[t]\nk = 5\n'
     assert_eq "$_TW_RC" "0"
     assert_eq "$_TW_K" "6"
-    assert_eq "$_TW_BODY" $'[s]\ndoc = """\n[t]\nk = 9\n"""\n\n[t]\nk = 6'
+    assert_eq "$_TW_BODY" $'[s]\ndoc = """\n[t]\nk = 9\n"""\n\n[t]\nk = 6\n'
 }
 
 #[test]
@@ -692,7 +696,7 @@ it_sets_past_a_multi_line_literal_string_holding_a_header() {
     _tw_ml_case "[s]\ndoc = '''\n[t]\nk = 9\n'''\n\n[t]\nk = 5\n"
     assert_eq "$_TW_RC" "0"
     assert_eq "$_TW_K" "6"
-    assert_eq "$_TW_BODY" $'[s]\ndoc = \'\'\'\n[t]\nk = 9\n\'\'\'\n\n[t]\nk = 6'
+    assert_eq "$_TW_BODY" $'[s]\ndoc = \'\'\'\n[t]\nk = 9\n\'\'\'\n\n[t]\nk = 6\n'
 }
 
 #[test]
@@ -700,7 +704,7 @@ it_sets_past_a_multi_line_array_holding_a_key_line() {
     _tw_ml_case '[t]\nlist = [\n  "k = 9",\n]\nk = 5\n'
     assert_eq "$_TW_RC" "0"
     assert_eq "$_TW_K" "6"
-    assert_eq "$_TW_BODY" $'[t]\nlist = [\n  "k = 9",\n]\nk = 6'
+    assert_eq "$_TW_BODY" $'[t]\nlist = [\n  "k = 9",\n]\nk = 6\n'
 }
 
 #[test]
@@ -708,9 +712,9 @@ it_replaces_a_multi_line_value_whole() {
     local d; d="$(_tw_dir)"
     printf '[t]\nk = """\nk = 1\n""" # note\nafter = 2\n' > "$d/t.toml"
     assert_ok toml_set "$d/t.toml" t.k v
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
-    assert_eq "$body" $'[t]\nk = "v" # note\nafter = 2'
+    assert_eq "$body" $'[t]\nk = "v" # note\nafter = 2\n'
 }
 
 #[test]
@@ -718,9 +722,9 @@ it_unsets_past_a_multi_line_string_holding_the_same_key() {
     local d; d="$(_tw_dir)"
     printf '[s]\ndoc = """\nk = 9\n"""\nk = 5\n' > "$d/t.toml"
     assert_ok toml_unset "$d/t.toml" s.k
-    local body; body="$(cat "$d/t.toml")"
+    local body; _tw_bytes "$d/t.toml"; body="$_tw_b"
     rm -rf "$d"
-    assert_eq "$body" $'[s]\ndoc = """\nk = 9\n"""'
+    assert_eq "$body" $'[s]\ndoc = """\nk = 9\n"""\n'
 }
 
 #[test]

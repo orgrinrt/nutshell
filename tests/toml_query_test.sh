@@ -51,11 +51,25 @@ it_finds_a_value_a_string_spells_with_an_escape() {
 }
 
 #[test]
-it_finds_a_dotted_key_and_not_the_top_level_one_of_the_same_name() {
+it_finds_a_key_of_a_table_and_not_the_top_level_one_of_the_same_name() {
     local d; d="$(_tq_dir)"; _tq_fixture "$d"
     local got; got="$(cd "$d" && toml_find meta.id T1 a.toml f.toml)"
     rm -rf "$d"
     assert_eq "$got" "f.toml"
+}
+
+#[test]
+it_finds_a_dotted_key_and_not_the_top_level_one_of_the_same_name() {
+    local d; d="$(_tq_dir)"
+    printf 'meta.id = "T1"\n' > "$d/dotted.toml"
+    printf 'id = "T1"\nmeta.id = "T2"\n' > "$d/other.toml"
+    printf '"meta.id" = "T1"\n' > "$d/quoted.toml"
+    local got top
+    got="$(cd "$d" && toml_find meta.id T1 other.toml quoted.toml dotted.toml)"
+    top="$(cd "$d" && toml_find id T1 dotted.toml quoted.toml other.toml)"
+    rm -rf "$d"
+    assert_eq "$got" "dotted.toml"
+    assert_eq "$top" "other.toml"
 }
 
 #[test]

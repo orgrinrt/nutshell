@@ -26,8 +26,9 @@ _toml_at() (
     local -a ask=("${@:1:n}") files=()
     shift "$n"
     dir="$(mktemp -d "${TMPDIR:-/tmp}/nut-toml-at.XXXXXX")" || exit 1
-    # shellcheck disable=SC2064  # the directory as it is named now
-    trap "rm -rf '$dir'" EXIT
+    # It is left for another directory below.
+    case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
+    trap 'rm -rf "$dir"' EXIT
     git_export "$ref" "$dir/f" "$@" || exit "$?"
     cd -- "$dir/f" || exit 1
     while IFS= read -r -d '' f; do files+=("${f#./}"); done < <(find . -name '*.toml' -type f -print0 | LC_ALL=C sort -z)
@@ -43,9 +44,10 @@ _toml_at() (
 # repository, in the order of those.
 #
 # The key and the value are as for `toml_find`. The paths are files or directories
-# from the top of the repository, of which every `*.toml` is asked; none is the whole
-# commit. A file is looked at as the commit has it, whatever the worktree holds.
-# Usage: toml_find_at dev id T-4 tickets -> prints the matching files; returns 1 when none match or the ref or a path is not there, 2 when a candidate is not TOML
+# from the top of the repository, of which every `*.toml` that is a file is asked, and
+# no link and no file of another name; none is the whole commit. A file is looked at as
+# the commit has it, whatever the worktree holds.
+# Usage: toml_find_at dev id T-4 tickets -> prints the matching files; returns 1 when none match or the ref or a path is not there, 2 when a candidate is not TOML or this is no repository
 toml_find_at() {
     [[ -n "${1:-}" && -n "${2:-}" && $# -ge 3 ]] || return 1
     _toml_at "$1" 2 toml_find "${@:2}"
@@ -54,7 +56,7 @@ toml_find_at() {
 #[pub]
 # Print where the rows of a commit's arrays of tables are whose key holds a value, as
 # `toml_row_find` prints them, for the paths `toml_find_at` takes.
-# Usage: toml_row_find_at dev task id T-4 lanes -> prints lanes/b.toml, a tab and task.17; returns 1 when no row matches or the ref or a path is not there, 2 when a candidate is not TOML
+# Usage: toml_row_find_at dev task id T-4 lanes -> prints lanes/b.toml, a tab and task.17; returns 1 when no row matches or the ref or a path is not there, 2 when a candidate is not TOML or this is no repository
 toml_row_find_at() {
     [[ -n "${1:-}" && -n "${2:-}" && -n "${3:-}" && $# -ge 4 ]] || return 1
     _toml_at "$1" 3 toml_row_find "${@:2}"

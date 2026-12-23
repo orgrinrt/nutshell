@@ -43,6 +43,13 @@ it_names_a_strip_of_what_was_read_whole() {
     local n
     while IFS= read -r -d "" n; do printf "%s" "${n#./}"; done < "$1"
 }')" "" "an item of many is no file"
+    assert_eq "$(_cls_named 'f() {
+    local b c
+    while shift; do IFS= read -r -d "" b < "$1"; done
+    printf "%s" "${b#x}"
+    IFS= read -r -d "" c < "$1" || true   # once, while it is there
+    printf "%s" "${c#x}"
+}')" "4 6" "a read that is not what the loop goes by is of a whole file"
 }
 
 #[test]

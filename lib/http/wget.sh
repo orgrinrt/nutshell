@@ -23,7 +23,7 @@
 [ -n "${_NUTSHELL_HTTP_WGET_SH:-}" ] && return 0
 _NUTSHELL_HTTP_WGET_SH=1
 
-use super::http::opts
+use deps super::http::opts
 
 # Usage: _http_wget_parse_err <stderr text> -> _HTTP_LAST_STATUS, _HTTP_LAST_HEADERS and _HTTP_TRY_NOSEND
 # wget indents the block by two. The headers of the answer that was the last, one a

@@ -11,8 +11,8 @@ use git toml::refs deps test
 # moved on from, and one uncommitted change
 _ge_repo() {
     _GE="$(mktemp -d)"
-    export HOME="$_GE/home" GIT_CONFIG_NOSYSTEM=1
-    mkdir -p "$HOME" "$_GE/r/tickets/sub" "$_GE/r/lanes"
+    export HOME="$_GE/home" TMPDIR="$_GE/tmp" GIT_CONFIG_NOSYSTEM=1
+    mkdir -p "$HOME" "$TMPDIR" "$_GE/r/tickets/sub" "$_GE/r/lanes"
     cd "$_GE/r" || return 1
     git init -q . 2>/dev/null
     git config user.name t; git config user.email t@example.invalid
@@ -37,7 +37,7 @@ it_writes_the_files_of_a_commit_and_leaves_the_worktree() {
     assert_ok test -x "$_GE/out/bin"
     assert_ok test -L "$_GE/out/link"
     assert_eq "$(git status --porcelain; git rev-parse HEAD; cksum .git/index)" "$before" "the worktree"
-    assert_eq "$(ls -A "${TMPDIR:-/tmp}" | grep -c '^nut-git')" "0" "its index is gone"
+    assert_eq "$(ls -A "$TMPDIR")" "" "its index is gone"
     rm -rf "$_GE"
 }
 
@@ -75,6 +75,33 @@ it_says_which_ref_it_does_not_know_and_gives_git_no_option() {
 }
 
 #[test]
+it_asks_a_commit_whatever_the_temporary_directory_is_called() {
+    _ge_repo
+    local t
+    for t in "it's" 'x $(touch made) y' relative; do
+        mkdir "$t"; TMPDIR="$PWD/$t"; [[ "$t" != relative ]] || TMPDIR="$t"
+        assert_ok git_export old "$_GE/at-$t" lanes
+        assert_eq "$(toml_find_at old id T-1 tickets 2>&1)" "tickets/a.toml" "$t"
+        assert_eq "$(ls -A "$t")" "" "$t, nothing left in it"
+    done
+    assert_fails test -e made
+    rm -rf "$_GE"
+}
+
+#[test]
+it_puts_a_file_of_a_commit_where_a_directory_stands_and_leaves_the_rest() {
+    _ge_repo
+    mkdir -p "$_GE/out/bin"; : > "$_GE/out/bin/keep"; : > "$_GE/out/mine"
+    assert_ok git_export old "$_GE/out"
+    assert_eq "$(cksum < "$_GE/out/bin")" "$(cksum < bin)"
+    assert_ok test -e "$_GE/out/mine"
+    mkdir "$_GE/-"
+    ( cd "$_GE/r" && mkdir -- - && git_export old - lanes ) || fail "a directory called -"
+    assert_ok test -f "$_GE/r/-/lanes/l.toml"
+    rm -rf "$_GE"
+}
+
+#[test]
 it_finds_a_key_in_the_toml_files_of_a_commit() {
     _ge_repo
     assert_eq "$(toml_find_at old id T-1 tickets)" "tickets/a.toml" "of the commit, and no text file"
@@ -102,6 +129,6 @@ it_names_a_file_of_a_commit_that_is_not_toml_by_its_path_and_keeps_nothing() {
     assert_contains "$out" "toml: tickets/bad.toml:2:"
     toml_find_at HEAD id T-2 tickets >/dev/null
     assert_eq "$(find "$_GE/cache" -type f 2>/dev/null | grep -c .)" "0" "a tree of a file that is gone"
-    assert_eq "$(ls -A "${TMPDIR:-/tmp}" | grep -c '^nut-toml-at')" "0"
+    assert_eq "$(ls -A "$TMPDIR")" ""
     rm -rf "$_GE"
 }

@@ -295,8 +295,9 @@ hash_sums_pick() {
 # It is the sha256 of a list: a `<digest>  ./<path>` line for each file, sorted by
 # path byte for byte, then for each link a `link ./<path>` line and a `  to <target>`
 # line, sorted the same. A tree with no links is so what
-# `find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum` says in it. A link
-# is not followed. Modes, times, owners and empty directories are not in it.
+# `find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum` says in it, where no
+# name has a blank or a backslash. A link is not followed. Modes, times, owners and
+# empty directories are not in it.
 #
 # What the list has no line for is refused and named, never left out in silence:
 # a file that cannot be read, a name or a target with a line end in it, and a pipe,
@@ -313,8 +314,10 @@ hash_tree() {
 _hash_tree_list() {
     set +e; set -f
     local nl='
-' odd files links sums path to list=""
-    CDPATH="" cd -- "$1" || { log_error "hash: ${1} cannot be entered"; return 1; }
+' at odd files links sums path to list=""
+    # A `-` by itself is the directory before this one to `cd`.
+    case "$1" in /*) at="$1" ;; *) at="./$1" ;; esac
+    CDPATH="" cd "$at" || { log_error "hash: ${1} cannot be entered"; return 1; }
     odd="$(find . \( -name "*${nl}*" -o ! -type f ! -type d ! -type l \) -print)" \
         || { log_error "hash: not all of ${1} can be read"; return 1; }
     [ -z "$odd" ] || { log_error "hash: no line can be given to ${odd%%"$nl"*} in ${1}"; return 1; }

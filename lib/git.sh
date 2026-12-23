@@ -479,8 +479,8 @@ git_unpushed() {
 # The files of a commit written under a directory, for a tool that reads files and
 # is asked about a branch: neither the worktree, the index nor `HEAD` is touched, so
 # it is safe beside whatever anybody is doing there, and it works in a bare
-# repository. The directory is made where it is not there, and what stands in it is
-# written over by name and not taken away.
+# repository. The directory is made where it is not there. What stands in it stays,
+# but for what is in the way of a file of the commit, a directory with all in it too.
 #
 # The paths are git's own, from the top of the repository wherever this is called,
 # and a directory is all under it; none is the whole commit. A file is as a checkout
@@ -493,9 +493,12 @@ git_export() {
     git_word_ok "the ref" "$ref" || return 1
     git rev-parse --git-dir >/dev/null 2>&1 || { log_error "git_export: not a repository: $PWD"; return 2; }
     git rev-parse --verify --quiet "${ref}^{commit}" >/dev/null || { log_error "git_export: no commit $ref here"; return 1; }
-    mkdir -p -- "$dir" && dir="$(CDPATH= cd -- "$dir" && pwd)" || return 1
+    # A `-` by itself is the directory before this one to `cd`.
+    case "$dir" in /*) ;; *) dir="./$dir" ;; esac
+    mkdir -p "$dir" && dir="$(CDPATH= cd "$dir" && pwd)" || return 1
     # An index of its own, beside nothing of the repository's, and gone after.
     index="$(mktemp -d "${TMPDIR:-/tmp}/nut-git.XXXXXX")" || return 1
+    case "$index" in /*) ;; *) index="$PWD/$index" ;; esac
     (
         GIT_INDEX_FILE="$index/index" GIT_WORK_TREE="$dir" GIT_LFS_SKIP_SMUDGE=1
         export GIT_INDEX_FILE GIT_WORK_TREE GIT_LFS_SKIP_SMUDGE

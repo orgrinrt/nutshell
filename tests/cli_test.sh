@@ -158,6 +158,13 @@ echo "# Usage: nor this"'
     assert_eq "$(cli_header_usage "$_CLI_AT")" "Usage:
   tool a
 $(printf '\t')tool b" "with the calls on lines of their own"
+    _cli_file tool '# Usage: tool a
+# Usage: tool b
+#   and more of b
+# Not this.'
+    assert_eq "$(cli_header_usage "$_CLI_AT")" "Usage: tool a
+Usage: tool b
+  and more of b" "with a line for each call"
     rm -rf "$_CLI_T"
 }
 

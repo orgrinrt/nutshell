@@ -46,6 +46,9 @@ _trw_text=""
 declare -ga _trw_lines=() _trw_hit=() _trw_see=()
 # 1 where the answer came from the walk, 0 where from the whole file's tree.
 _trw_walked=0
+# The last line the reader's cursor was on in the last row: a string over several
+# lines may end on one that looks like a comment, and no line up to it is one.
+_trw_low=-1
 
 # _trw_pick <array> <key> -> `_trw_see`, the numbers of the lines that say where a
 # row is or what its key holds, or of every line without a `grep`
@@ -76,7 +79,7 @@ _trw_pick() {
 # own keys, `under` in a table under a row, `out` anywhere else.
 _trw_scan() {
     local array="$1" key="$2" head="" at=root row=-1 ln=-1 next _trw_first s k h LC_ALL=C
-    _trw_from=() _trw_to=() _trw_may=()
+    _trw_from=() _trw_to=() _trw_may=() _trw_low=-1
     [[ "$array" == *[!A-Za-z0-9_-]* ]] || head="[[$array]]"
     # The cursor's values land in the reader's tree, which is no file's then.
     _TOML_ID=""
@@ -138,6 +141,7 @@ _trw_slow() {
     [[ "$at" == row && ${#_tp_kseg[@]} -eq 1 && "${_tp_kseg[0]}" == "$key" ]] && _trw_mark
     _tv_value "row$_TOML_US$ln" && _tp_eol || return 1
     ln=$_tp_ln
+    [[ "$at" != row && "$at" != under ]] || _trw_low=$ln
 }
 
 # A header: of a row, of a table under the row, or of anything else.
@@ -283,7 +287,7 @@ toml_row_get() {
 # Usage: toml_row_append "tasks.toml" task id T-5 status open -> prints task.17; returns 2 for a path one header cannot add to or fields that make no table
 toml_row_append() {
     local file="${1:-}" array="${2:-}" key="${2:-}" verb="append a row to" e i IFS=$' \t\n'
-    local _twf_out _twk_out _ts_out
+    local _twf_out=() _twk_out _ts_out
     [[ -n "$file" && -n "$array" ]] || return 1
     shift 2
     _tw_fields "$@" || return 2
@@ -296,18 +300,18 @@ toml_row_append() {
             if (( i >= 0 )); then
                 # Up from where the row's part of the file ends to its last key.
                 e="${_trw_to[i]}"
-                while [[ "${_TL[e]}" =~ $_TOML_RE_BLANK ]]; do e=$(( e - 1 )); done
+                while (( e > _trw_low )) && [[ "${_TL[e]}" =~ $_TOML_RE_BLANK ]]; do e=$(( e - 1 )); done
             fi
             _tw_read "$file"
             _tw_key "${_tp_pseg[0]}" || return 2
-            _tw_row_in "$e" "[[$_twk_out]]${_twf_out:+$_TW_NL}$_twf_out"
+            _tw_row_in "$e" "[[$_twk_out]]" ${_twf_out[@]+"${_twf_out[@]}"}
             _toml_seg_show "${_tp_pseg[0]}"
             _tw_out "$file" || return 1
             printf '%s.%s\n' "$_ts_out" "$(( i + 1 ))"
             return 0
         fi
     fi
-    _tw_add_row "$file" "$array" "$_twf_out"
+    _tw_add_row "$file" "$array" ${_twf_out[@]+"${_twf_out[@]}"}
 }
 
 #[pub]

@@ -26,7 +26,8 @@
 #   - File download/upload
 #   - Response handling (status code, headers, body)
 #   - Options the module writes per tool: --header, --headers-from (a secret,
-#     kept off the command line), --body-file with --content-type, --insecure
+#     kept off the command line), --body-file with --content-type, --body-to,
+#     --compressed, --insecure
 #   - Retries of a transient failure, NUT_HTTP_RETRIES and NUT_HTTP_RETRY_DELAY
 # =============================================================================
 

@@ -19,11 +19,11 @@
 #     process the command started that `ps` still shows under it, and without a
 #     `ps` the command alone. A caller that must not wait on such a one reads
 #     from a file and not through a pipe.
-#
-# And for a command the caller does not wait for at all: a refresh, a server, a
-# job that outlives the script that started it.
 #   - a command that opens the terminal itself is stopped there under `timeout`,
 #     until the limit, so one that asks a person something is not for this.
+#
+# And for a program the caller does not wait for at all: a refresh, a server, a
+# job that outlives the script that started it.
 #
 # Usage:
 #   use proc
@@ -92,7 +92,9 @@ _proc_timeout() {
 #
 # The directory and the environment are the caller's. It does not heed an
 # interrupt, as nothing started in the background by a script does; `kill` ends it.
-# It is a program, not a function or a builtin, which no other process can run.
+# It is a program and not a function, which no other process can run. One that is
+# there and cannot be run, a script without its interpreter say, has a pid and the
+# reason in the file.
 # Usage: proc_apart "$log" ./refresh --all -> its pid; 1 where the file cannot be written or nothing started, 2 for no command or one that is no program, 127 where there is none of the name
 proc_apart() {
     [ "$#" -gt 1 ] && [ -n "$1" ] && [ -n "$2" ] || { echo "[ERROR] proc_apart: a file for its output and a command are needed" >&2; return 2; }
@@ -100,7 +102,9 @@ proc_apart() {
     at="$(command -v -- "$1")" || { echo "[ERROR] proc_apart: no '$1' here" >&2; return 127; }
     case "$at" in
         */*) ;;
-        *) echo "[ERROR] proc_apart: '$1' is no program, so no other process can run it" >&2; return 2 ;;
+        # A builtin or a function, with a program of the name beside it or none.
+        *) at="$(deps_path "$1")" || { echo "[ERROR] proc_apart: '$1' is no program, so no other process can run it" >&2; return 2; }
+           shift; set -- "$at" "$@" ;;
     esac
     ( : >> "$log" ) 2>/dev/null || { echo "[ERROR] proc_apart: ${log} cannot be written" >&2; return 1; }
     if deps_has setsid; then way=setsid

@@ -597,6 +597,13 @@ two" "$HROOT/t/l"
 }
 
 #[test]
+it_hashes_a_directory_called_as_the_one_before_is() {
+    _h_setup; mkdir "$HROOT/-" "$HROOT/other"; printf 'one\n' > "$HROOT/-/a"; printf 'two\n' > "$HROOT/other/b"
+    assert_eq "$(cd "$HROOT/other" && cd "$HROOT" && hash_tree -)" "$(hash_tree "$HROOT/-")"
+    _h_end
+}
+
+#[test]
 it_hashes_a_tree_the_same_under_a_callers_splitting_and_set_e() {
     _h_setup; _h_tree "$HROOT/t"
     local want got; want="$(hash_tree "$HROOT/t")"

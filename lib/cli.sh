@@ -146,18 +146,15 @@ cli_usage() {
     fi
 }
 
-# -----------------------------------------------------------------------------
-# Did you mean
-# -----------------------------------------------------------------------------
-
 # cli_header_usage [<file>]
 #
 # The usage a script's own header gives, without the comment marks: the `# Usage:`
 # line and the indented lines after it, or in a header with no such line the ones
 # from the first `#   <name of the file> ...` on. An empty comment line between two
-# indented ones is in it, and the first line that is not indented ends it. Only the
-# header is read, the comment the file opens with. Where no file is named it is the
-# script that runs, which under the interpreter `$0` is not.
+# indented ones is in it, and so is another `# Usage:` line, and the first other line
+# that is not indented ends it. Only the header is read, the comment the file opens
+# with. Where no file is named it is the script that runs, which under the
+# interpreter `$0` is not.
 #[pub]
 # Usage: cli_header_usage -> the usage in this script's header; returns 1 where the header gives none, 2 where there is no file to read
 cli_header_usage() {
@@ -195,6 +192,9 @@ _cli_header_block() {
             [ -z "$_chb_on" ] || printf '%s\n' "${_chb_line#"$_chb_on"}"
             continue
         fi
+        case "$_chb_on$_chb_line" in
+            '# # Usage:'*|'# # usage:'*) printf '%s%s\n' "$_chb_gap" "${_chb_line#??}"; _chb_gap=""; continue ;;
+        esac
         case "$_chb_line" in
             '#') _chb_gap="$_chb_gap
 " ;;
@@ -210,6 +210,10 @@ _cli_header_block() {
     done
     [ -n "$_chb_on" ]
 }
+
+# -----------------------------------------------------------------------------
+# Did you mean
+# -----------------------------------------------------------------------------
 
 # cli_nearest <input>
 #

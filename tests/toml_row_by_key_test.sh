@@ -443,7 +443,7 @@ it_appends_a_row_with_its_fields_as_a_table_and_a_write_for_each_would() {
     local text name
     while IFS='|' read -r name text; do
         [[ -n "$name" ]] || continue
-        _tra_both "$text" task id T-9 n 42 done false note $'two\n"lines"' tags '["a", "b"]'
+        _tra_both "$text" task id T-9 n 42 done false note $'two\n"lines"' tags '["a", "b"]' odd "a '''b"
         assert_eq "${_TRA_AT%|*}" "${_TRA_AT#*|}" "$name, the path"
         assert_eq "$_TRA_ONE" "$_TRA_TWO" "$name"
     done <<'CASES'
@@ -457,6 +457,11 @@ a comment and blanks after the last|[[task]]\nid = "T-1"\n\n# the end\n\n
 a last line with no end|[[task]]\nid = "T-1"
 a string over lines at the end|[[task]]\nid = """\n# not one\n\n"""\n[b]\n
 an array over lines at the end|[[task]]\nid = [\n  1, # one\n\n]\n[b]\n
+a string that ends as a comment looks|[[task]]\nid = 1\nnote = """\nx\n# end"""\n\n# about b\n[b]\nc = 1\n
+a literal one that does|[[task]]\nid = 1\nnote = '''\nx\n# end'''\n[b]\nc = 1\n
+one under the last row|[[task]]\nid = 1\n[task.sub]\nnote = """\nx\n# end"""\n[b]\nc = 1\n
+one of the row before the last|[[task]]\nnote = """\n# end"""\n[[task]]\nid = 2\n# c\n[b]\nd = """\n# end"""\n
+one at the end of the file|[[task]]\nnote = """\n# end"""\n
 lines ended as on Windows|[[task]]\r\nid = "T-1"\r\n[b]\r\nc = 1\r\n
 a mark at the head|\xef\xbb\xbf[[task]]\nid = "T-1"\n
 a header in a string|note = """\n[[task]]\n"""\n[[task]]\nid = 1\n

@@ -409,6 +409,19 @@ it_starts_nothing_apart_that_it_cannot() {
 }
 
 #[test]
+it_starts_the_program_where_a_builtin_has_its_name() {
+    _pr_begin
+    assert_ok proc_apart "$_PRT/log" printf '%s' said >/dev/null
+    assert_ok _pr_come "$_PRT/log"
+    assert_eq "$(cat "$_PRT/log")" "said"
+    printf '#!/no/such/interpreter\n' > "$_PRT/none"; chmod +x "$_PRT/none"; : > "$_PRT/log"
+    assert_ok proc_apart "$_PRT/log" "$_PRT/none" >/dev/null
+    assert_ok _pr_come "$_PRT/log"
+    assert_contains "$(cat "$_PRT/log")" "$_PRT/none" "what cannot be run says so in the file"
+    _pr_end
+}
+
+#[test]
 it_starts_one_apart_under_job_control_set_e_and_a_callers_splitting() {
     _pr_begin
     _pr_prog says 'echo "$$" > "${0%/*}/done"'

@@ -156,8 +156,12 @@ _jq_doc() {
     done
     case "$rc" in
         0|7) ;;
-        # jq could not start on this at all, which is no word on the document.
-        2) echo "json: jq cannot read what it is given here, which takes /dev/fd and jq 1.6" >&2 ;;
+        # jq could not read a file it was given or could not write its answer. The
+        # first is no word on the document, and is told by trying it with none.
+        2)
+            if "${_TOOL_PATH_jq}" -n --rawfile raw /dev/fd/3 '""' 3</dev/null >/dev/null 2>&1; then rc=1
+            else echo "json: jq cannot read what it is given here, which takes /dev/fd and jq 1.6" >&2
+            fi ;;
         *) rc=1 ;;
     esac
     return "$rc"

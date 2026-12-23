@@ -50,12 +50,17 @@ unset _tj_d _tj_t
 # between the two reads cannot leave another text's JSON kept under this one's key.
 #[pub(super)]
 _tj_large() {
-    local f="$1" c="" by=""
+    local f="$1" c="" by="" kept=0
     local LC_ALL=C
     [[ -f "$f" && -r "$f" ]] || return 3
     ! IFS= read -r -d '' c < "$f" || return 3
     (( ${#c} >= _TOML_JSON_LARGE )) || return 3
-    if ! _toml_jcache_load "$f" "$c"; then
+    _toml_jcache_load "$f" "$c" || kept=$?
+    if (( kept == 2 )); then
+        _toml_tool_pick --choose
+        kept=0; _toml_jcache_load "$f" "$c" || kept=$?
+    fi
+    if (( kept )); then
         if _tj_tool "$c" "$f"; then
             by="$_TOML_TOOL"
         else

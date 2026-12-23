@@ -316,6 +316,19 @@ it_says_that_jq_cannot_be_asked_and_not_that_a_document_is_not_json() {
 }
 
 #[test]
+it_does_not_blame_what_jq_was_given_for_an_answer_it_could_not_write() {
+    # jq ends with the same status for both.
+    deps_has jq || { skip "no jq on this machine"; return 0; }
+    [[ -c /dev/full ]] || { skip "no /dev/full on this machine"; return 0; }
+    json_detect
+    _JSON_IMPL=jq
+    local out rc=0
+    out="$(json_compact '{"a":1}' 2>&1 >/dev/full)" || rc=$?
+    json_detect
+    assert_eq "$rc $out" "1 "
+}
+
+#[test]
 it_leaves_a_file_as_it_was_where_there_is_nothing_to_write_to_it() {
     local backend d doc rc
     d="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-jw.XXXXXX")"

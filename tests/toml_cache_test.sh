@@ -14,7 +14,7 @@
 
 use test
 
-INIT="${BASH_SOURCE[0]%/*}/../init"
+INIT="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)/init"
 
 _tc_fresh() {
     _TC_D="$(mktemp -d "${TMPDIR:-/tmp}/nut-tomlcache.XXXXXX")"
@@ -535,11 +535,12 @@ _tc_taplo() {
 }
 
 # _tc_ask <script> [<env assignment>...] -> what a new process printed, asked
-# through the picked tool, with `$f` the file
-_tc_ask() {
+# through the picked tool, with `$f` the file. `-C <directory>` last starts it there.
+_tc_ask() (
+    if [[ "${*: -2:1}" == -C ]]; then cd "${!#}" || exit 1; set -- "${@:1:$#-2}"; fi
     env -i HOME="$HOME" PATH="$_TC_D/bin:$PATH" XDG_CACHE_HOME="$_TC_D/cache" "${@:2}" \
         bash -c '. "$1" || exit 1; use toml toml::json toml::reader; f="$2/nut.toml"; eval "$3"' _ "$INIT" "$_TC_D" "$1" 2>&1
-}
+)
 
 _tc_runs() { grep -c run "$_TC_D/log"; }
 
@@ -730,25 +731,38 @@ it_takes_no_kept_json_that_was_cut_short() {
 }
 
 #[test]
-it_runs_no_tool_that_an_untrusted_kept_json_names() {
+it_runs_no_tool_that_a_kept_json_names() {
+    # The name is compared with the tool picked now. One picked through a relative
+    # entry of PATH is kept by a relative name, and that names another file in
+    # another directory: read from there it was run.
     _tc_large
+    mkdir "$_TC_D/hostile"
+    mv "$_TC_D/bin" "$_TC_D/rel"
+    local first out ask='toml_to_json "$f"'
+    first="$(_tc_ask "$ask" PATH="rel:$PATH" -C "$_TC_D")"
+    mkdir "$_TC_D/hostile/rel"
+    printf '#!/bin/sh\necho ran >> "%s"\necho "taplo 9.9.9"\n' "$_TC_D/ran" > "$_TC_D/hostile/rel/taplo"
+    chmod +x "$_TC_D/hostile/rel/taplo"
+    touch -t 200001010000 "$_TC_D/hostile/rel/taplo"
     _tc_place
-    _tc_ask 'toml_to_json "$f"' >/dev/null
-    printf '#!/bin/sh\necho ran >> "%s"\n' "$_TC_D/ran" > "$_TC_D/evil"
-    chmod +x "$_TC_D/evil"
-    touch -t 200001010000 "$_TC_D/evil"
-    local mode out
-    for mode in 600 666; do
-        sed "2s|.*|$_TC_D/evil|" "$_TC_AT.json" > "$_TC_D/plant"
-        cp "$_TC_D/plant" "$_TC_AT.json"
-        chmod "$mode" "$_TC_AT.json"
-        _tc_ask 'toml_to_json "$f"' >/dev/null
-        out+="$mode:$([[ -e "$_TC_D/ran" ]] && echo ran || echo not) "
-        rm -f "$_TC_D/ran"
-    done
+    out="$(sed -n 2p "$_TC_AT.json") "
+    _tc_ask "$ask" NUT_DEPS_HIDE="taplo yq" -C "$_TC_D/hostile" >/dev/null
+    out+="$([[ -e "$_TC_D/ran" ]] && echo ran || echo not)"
     rm -rf "$_TC_D"
-    # 600 is the control: the plant is where the reader looks.
-    assert_eq "$out" "600:ran 666:not "
+    assert_eq "$first" '{"n":"old"}'
+    assert_eq "$out" "rel/taplo not"
+}
+
+#[test]
+it_gives_no_json_kept_from_a_tool_that_is_hidden_now() {
+    # In a new process, and in one that has the JSON already.
+    _tc_large
+    local out
+    out="$(_tc_ask 'v="$(toml_to_json "$f")"; toml_to_json "$f"; use deps; deps_hide taplo yq; v="$(toml_to_json "$f")"; printf "%s\n" "${v:0:8}"; toml_to_json "$f" | cut -c1-8')"
+    _tc_ask 'rm -rf "$XDG_CACHE_HOME"; toml_to_json "$f"' >/dev/null
+    out+=" $(_tc_ask 'v="$(toml_to_json "$f")"; printf "%s" "${v:0:8}"' NUT_DEPS_HIDE="taplo yq")"
+    rm -rf "$_TC_D"
+    assert_eq "$out" $'{"n":"old"}\n{"n":"f"\n{"n":"f" {"n":"f"'
 }
 
 #[test]

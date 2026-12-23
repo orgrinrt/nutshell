@@ -176,9 +176,8 @@ _toml_tool_pick() {
         _TOML_BACKEND=bash
     fi
     if [[ "$_TOML_BACKEND" != bash ]]; then
-        local _tts=""
-        _toml_tool_says "$_TOML_TOOL"
-        _TOML_TOOL_SAYS="$_tts"
+        _TOML_TOOL_SAYS="$("$_TOML_TOOL" --version </dev/null 2>/dev/null)" || _TOML_TOOL_SAYS=""
+        _TOML_TOOL_SAYS="${_TOML_TOOL_SAYS%%$'\n'*}"
     fi
     [[ "${1-}" == --choose ]] || _toml_tool_json "$@"
 }
@@ -199,6 +198,8 @@ _toml_reset() {
     _toml_tool_json() { _toml_tool_pick "$@"; }
     _TOML_BACKEND=""
     [[ "$_TOML_ID" == json* ]] && _TOML_ID=""
+    # What was read of the kept ones may be the dropped tool's.
+    _TOML_CACHE_TEXT=() _TOML_CACHE_KEPT=()
     return 0
 }
 

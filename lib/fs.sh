@@ -64,6 +64,12 @@ _fs_stubs() {
     _fs_mtime() {
         _fs_mtime_pick "$@"
     }
+    _fs_mode() {
+        _fs_mode_pick "$@"
+    }
+    _fs_owner() {
+        _fs_owner_pick "$@"
+    }
 }
 _fs_stubs
 
@@ -370,24 +376,14 @@ fs_basename_no_ext() {
 # These stubs select and source the best implementation on first call
 # -----------------------------------------------------------------------------
 
-#[pub]
-# Get file size in bytes
-# Usage: fs_size "/path/to/file" -> "12345"
-fs_size() {
-    _deps_follow
-    _fs_size "$@"
-}
-
-# _fs_size_pick -> picks what `_fs_size` is, binds it, and calls it
-_fs_size_pick() {
-    nut_lazy_guard _fs_size || return 1
-    local _NUT_LAZY__fs_size=1
-    # First call: decide which implementation to use
+# _fs_stat_load <name> -> the implementation for the `stat` that is here, or perl,
+# loaded, which binds all that is asked of a file; status 1 with the reason where
+# there is neither
+_fs_stat_load() {
     local impl=""
-    
+
     if deps_has "stat"; then
-        local variant; variant="$(deps_variant stat)"
-        case "$variant" in
+        case "$(deps_variant stat)" in
             gnu)     impl="stat_gnu" ;;
             bsd)     impl="stat_bsd" ;;
             *)
@@ -406,36 +402,34 @@ _fs_size_pick() {
     elif deps_has "perl"; then
         impl="perl_stat"
     fi
-    
-    # Written out rather than assembled from `$impl`.
-    #
-    # Named, not sourced by a path: the resolver knows where the module is,
-    # loads it once however many callers arrive, and the declaration covers
-    # it. That part was already right.
-    #
-    # What was not: `nut_reload "super::fs::impl::${impl}"` builds the name at
-    # run time, so nothing reading this file can tell which modules it can
-    # reach. Every other dispatch in the library is literal, thirteen of them
-    # in `text.sh` alone, and these two were the only ones that were not. A
-    # pass that drops what nothing calls would drop two of these three and
-    # fail at first call on whichever machine has the other `stat`.
-    #
-    # The set is closed and has three members, so writing them out costs four
-    # lines and makes the whole library statically readable.
+
+    # Written out rather than assembled from `$impl`: a name built at run time is
+    # one nothing reading this file can follow, so a pass that drops what nothing
+    # calls would drop two of these three and fail at first call on whichever
+    # machine has the other `stat`. The set is closed and has three members.
     case "$impl" in
         stat_gnu)  nut_reload super::fs::impl::stat_gnu ;;
         stat_bsd)  nut_reload super::fs::impl::stat_bsd ;;
         perl_stat) nut_reload super::fs::impl::perl_stat ;;
+        *)
+            echo "[ERROR] ${1}: no stat tool available" >&2
+            return 1 ;;
     esac
+}
 
-    if [ -z "$impl" ]; then
-        _fs_size() {
-            echo "[ERROR] fs_size: no stat tool available" >&2
-            return 1
-        }
-    fi
-    
-    # Call the now-replaced function
+#[pub]
+# Get file size in bytes
+# Usage: fs_size "/path/to/file" -> "12345"
+fs_size() {
+    _deps_follow
+    _fs_size "$@"
+}
+
+# _fs_size_pick -> picks what `_fs_size` is, binds it, and calls it
+_fs_size_pick() {
+    nut_lazy_guard _fs_size || return 1
+    local _NUT_LAZY__fs_size=1
+    _fs_stat_load fs_size || return 1
     _fs_size "$@"
 }
 
@@ -451,59 +445,42 @@ fs_mtime() {
 _fs_mtime_pick() {
     nut_lazy_guard _fs_mtime || return 1
     local _NUT_LAZY__fs_mtime=1
-    # First call: decide which implementation to use
-    local impl=""
-    
-    if deps_has "stat"; then
-        local variant; variant="$(deps_variant stat)"
-        case "$variant" in
-            gnu)     impl="stat_gnu" ;;
-            bsd)     impl="stat_bsd" ;;
-            *)
-                if deps_has "perl"; then
-                    impl="perl_stat"
-                else
-                    case "$(uname -s)" in
-                        Darwin*) impl="stat_bsd" ;;
-                        *)       impl="stat_gnu" ;;
-                    esac
-                fi
-                ;;
-        esac
-    elif deps_has "perl"; then
-        impl="perl_stat"
-    fi
-    
-    # Written out rather than assembled from `$impl`.
-    #
-    # Named, not sourced by a path: the resolver knows where the module is,
-    # loads it once however many callers arrive, and the declaration covers
-    # it. That part was already right.
-    #
-    # What was not: `nut_reload "super::fs::impl::${impl}"` builds the name at
-    # run time, so nothing reading this file can tell which modules it can
-    # reach. Every other dispatch in the library is literal, thirteen of them
-    # in `text.sh` alone, and these two were the only ones that were not. A
-    # pass that drops what nothing calls would drop two of these three and
-    # fail at first call on whichever machine has the other `stat`.
-    #
-    # The set is closed and has three members, so writing them out costs four
-    # lines and makes the whole library statically readable.
-    case "$impl" in
-        stat_gnu)  nut_reload super::fs::impl::stat_gnu ;;
-        stat_bsd)  nut_reload super::fs::impl::stat_bsd ;;
-        perl_stat) nut_reload super::fs::impl::perl_stat ;;
-    esac
-
-    if [ -z "$impl" ]; then
-        _fs_mtime() {
-            echo "[ERROR] fs_mtime: no stat tool available" >&2
-            return 1
-        }
-    fi
-    
-    # Call the now-replaced function
+    _fs_stat_load fs_mtime || return 1
     _fs_mtime "$@"
+}
+
+#[pub]
+# Get the mode of a file or a directory in octal with no zero before it, and the
+# set-id and sticky bits before the rest where it has them. A link is followed.
+# Usage: fs_mode "/path/to/file" -> "644", "4755"; returns 1 where there is none
+fs_mode() {
+    _deps_follow
+    _fs_mode "$@"
+}
+
+# _fs_mode_pick -> picks what `_fs_mode` is, binds it, and calls it
+_fs_mode_pick() {
+    nut_lazy_guard _fs_mode || return 1
+    local _NUT_LAZY__fs_mode=1
+    _fs_stat_load fs_mode || return 1
+    _fs_mode "$@"
+}
+
+#[pub]
+# Get the user a file or a directory belongs to, by number, since a name may be
+# missing or shared. A link is followed.
+# Usage: fs_owner "/path/to/file" -> "0", "501"; returns 1 where there is none
+fs_owner() {
+    _deps_follow
+    _fs_owner "$@"
+}
+
+# _fs_owner_pick -> picks what `_fs_owner` is, binds it, and calls it
+_fs_owner_pick() {
+    nut_lazy_guard _fs_owner || return 1
+    local _NUT_LAZY__fs_owner=1
+    _fs_stat_load fs_owner || return 1
+    _fs_owner "$@"
 }
 
 # -----------------------------------------------------------------------------

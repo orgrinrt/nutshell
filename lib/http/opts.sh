@@ -82,6 +82,8 @@ _http_text_of() {
     _http_text=""
     [[ -e "$1" ]] || return 0
     _http_text="$(cat "$1"; printf .)"
+    # The `.` put there on the line above.
+    #[allow(large_strip)]
     _http_text="${_http_text%.}"
 }
 

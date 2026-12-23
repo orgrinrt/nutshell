@@ -22,7 +22,7 @@ extern     extern_declared extern_forget extern_lock_write extern_locked \
 fs         fs_basename fs_basename_no_ext fs_cp fs_dirname fs_draft \
            fs_draft_put fs_error fs_exists fs_extension fs_follow \
            fs_is_dir fs_is_executable fs_is_file fs_is_link fs_is_nonempty \
-           fs_is_readable fs_is_writable fs_mkdir fs_mtime fs_mv \
+           fs_is_readable fs_is_writable fs_mkdir fs_mode fs_mtime fs_mv fs_owner \
            fs_operand fs_ready fs_realpath fs_rm fs_size fs_temp_dir \
            fs_temp_file
 inuse      inuse_held_by_other inuse_hold inuse_hold_session inuse_holders \

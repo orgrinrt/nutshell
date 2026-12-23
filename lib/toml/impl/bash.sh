@@ -298,7 +298,8 @@ _tp_keyval() {
     [[ "$_tp_s" == '='* ]] || { _tp_err "expected = after the key"; return 2; }
     _tp_s="${_tp_s:1}"
     _tp_skip_ws
-    pre="${_TL[from]:0:${#_TL[from]}-${#_tp_s}}"
+    # Of an inline table's key nothing is written down, and its line may be long.
+    [[ -n "$inl" ]] || pre="${_TL[from]:0:${#_TL[from]}-${#_tp_s}}"
     node="$tbl"
     last=$(( ${#_tp_kseg[@]} - 1 ))
     for (( i = 0; i < last; i++ )); do
@@ -356,19 +357,25 @@ _tv_value() {
     _tv_raw "$p" "$m_s" "$m_ln"
 }
 
+# _tv_item -> the next element of the array `_tv_array` is reading
+_tv_item() {
+    _tv_value "$p$_TOML_US$idx" || return 2
+    idx=$(( idx + 1 ))
+}
+
 # _tv_array <node> -> `[ ... ]`, its elements stored under <node>.0, <node>.1, ...
 _tv_array() {
     local p="$1" idx=0
     _TOML_T[$p]=array
     _tp_s="${_tp_s:1}"
     while :; do
+        _tp_plain "$_TOML_RE_ITEM" _tv_item || return 2
         _tp_skip_wsnl || return 2
         if [[ "$_tp_s" == ']'* ]]; then
             _tp_s="${_tp_s:1}"
             break
         fi
-        _tv_value "$p$_TOML_US$idx" || return 2
-        idx=$(( idx + 1 ))
+        _tv_item || return 2
         _tp_skip_wsnl || return 2
         case "${_tp_s:0:1}" in
             ,)
@@ -397,6 +404,7 @@ _tv_inline() {
         return 0
     fi
     while :; do
+        _tp_plain "$_TOML_RE_PAIR" _tp_keyval "$p" X || return 2
         _tp_skip_ws
         [[ -n "$_tp_s" ]] || { _tp_err "inline table spans lines"; return 2; }
         _tp_keyval "$p" X || return 2

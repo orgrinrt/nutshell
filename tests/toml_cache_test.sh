@@ -687,82 +687,28 @@ it_runs_the_tool_there_now_where_another_took_its_place_with_an_older_time() {
     done
 }
 
-# _tc_large -> the file with 400 keys more, past the size whose JSON is kept, and
-# a tool that gives a JSON of its own for it
+# _tc_large -> the file with 400 keys more, past the size whose JSON is kept
 _tc_large() {
     _tc_fresh
     printf 'n = "f"\n' > "$_TC_D/nut.toml"
     local i; for (( i = 0; i < 400; i++ )); do printf 'key_%d = "value"\n' "$i"; done >> "$_TC_D/nut.toml"
-    _tc_taplo '{"n":"old"}'
-}
-
-#[test]
-it_converts_with_the_tool_there_now_where_another_took_its_place_with_an_older_time() {
-    # As above, for the JSON kept of a large file. The second start is the control:
-    # the same tool is not run again.
-    _tc_large
-    local out
-    out="$(_tc_ask 'toml_to_json "$f"') "
-    out+="$(_tc_ask 'toml_to_json "$f"') $(_tc_runs) "
-    printf '{"n":"new"}' > "$_TC_D/answer2"
-    sed 's/9\.9\.9/9.9.10/; s/answer/answer2/' "$_TC_D/bin/taplo" > "$_TC_D/newer"
-    chmod +x "$_TC_D/newer"
-    touch -t 200001010000 "$_TC_D/newer"
-    mv -f "$_TC_D/newer" "$_TC_D/bin/taplo"
-    out+="$(_tc_ask 'toml_to_json "$f"')"
-    rm -rf "$_TC_D"
-    assert_eq "$out" '{"n":"old"} {"n":"old"} 1 {"n":"new"}'
 }
 
 #[test]
 it_takes_no_kept_json_that_was_cut_short() {
     _tc_large
     _tc_place
-    _tc_ask 'toml_to_json "$f"' >/dev/null
-    local cut size out
+    local cut size out whole
+    whole="$(_tc_ask 'toml_to_json "$f"')"
+    assert_eq "${whole:0:23}" '{"n":"f","key_0":"value'
     size="$(wc -c < "$_TC_AT.json")"
     cp -p "$_TC_AT.json" "$_TC_D/whole"
     for cut in 1 5 11; do
         head -c "$(( size - cut ))" "$_TC_D/whole" > "$_TC_AT.json"
         out="$(_tc_ask 'toml_to_json "$f"')"
-        assert_eq "$out" '{"n":"old"}' "$cut bytes gone"
+        assert_eq "$out" "$whole" "$cut bytes gone"
     done
     rm -rf "$_TC_D"
-}
-
-#[test]
-it_runs_no_tool_that_a_kept_json_names() {
-    # The name is compared with the tool picked now. One picked through a relative
-    # entry of PATH is kept by a relative name, and that names another file in
-    # another directory: read from there it was run.
-    _tc_large
-    mkdir "$_TC_D/hostile"
-    mv "$_TC_D/bin" "$_TC_D/rel"
-    local first out ask='toml_to_json "$f"'
-    first="$(_tc_ask "$ask" PATH="rel:$PATH" -C "$_TC_D")"
-    mkdir "$_TC_D/hostile/rel"
-    printf '#!/bin/sh\necho ran >> "%s"\necho "taplo 9.9.9"\n' "$_TC_D/ran" > "$_TC_D/hostile/rel/taplo"
-    chmod +x "$_TC_D/hostile/rel/taplo"
-    touch -t 200001010000 "$_TC_D/hostile/rel/taplo"
-    _tc_place
-    out="$(sed -n 2p "$_TC_AT.json") "
-    _tc_ask "$ask" NUT_DEPS_HIDE="taplo yq" -C "$_TC_D/hostile" >/dev/null
-    out+="$([[ -e "$_TC_D/ran" ]] && echo ran || echo not)"
-    rm -rf "$_TC_D"
-    assert_eq "$first" '{"n":"old"}'
-    assert_eq "$out" "rel/taplo not"
-}
-
-#[test]
-it_gives_no_json_kept_from_a_tool_that_is_hidden_now() {
-    # In a new process, and in one that has the JSON already.
-    _tc_large
-    local out
-    out="$(_tc_ask 'v="$(toml_to_json "$f")"; toml_to_json "$f"; use deps; deps_hide taplo yq; v="$(toml_to_json "$f")"; printf "%s\n" "${v:0:8}"; toml_to_json "$f" | cut -c1-8')"
-    _tc_ask 'rm -rf "$XDG_CACHE_HOME"; toml_to_json "$f"' >/dev/null
-    out+=" $(_tc_ask 'v="$(toml_to_json "$f")"; printf "%s" "${v:0:8}"' NUT_DEPS_HIDE="taplo yq")"
-    rm -rf "$_TC_D"
-    assert_eq "$out" $'{"n":"old"}\n{"n":"f"\n{"n":"f" {"n":"f"'
 }
 
 #[test]
@@ -800,5 +746,29 @@ it_runs_the_tool_again_once_what_reads_its_json_is_newer() {
         out+=" $(_tc_ask "${pin}"'toml_get "$f" package.name') $(_tc_runs)"
         rm -rf "$_TC_D"
         assert_eq "$out" "tool 1 tool 2" "$g"
+    done
+}
+
+#[test]
+it_reads_nothing_of_a_kept_file_it_does_not_trust() {
+    # A file others can write was read whole before it was looked at, so one of any
+    # size was. What is read of one is counted by the time it takes: 60 MB against a
+    # file that is not kept at all.
+    local of at base t0 spent
+    for of in "" .json; do
+        if [[ -n "$of" ]]; then _tc_large; else _tc_fresh; fi
+        _tc_place
+        local ask='toml_get "$f" package.name >/dev/null; '
+        [[ -z "$of" ]] || ask='toml_to_json "$f" >/dev/null; '
+        _tc_ask "$ask" NUT_DEPS_HIDE="taplo yq" >/dev/null
+        at="$_TC_AT$of"
+        assert_ok test -f "$at"
+        base="$(_tc_ask 'rm -f "'"$at"'"; t="${EPOCHREALTIME/./}"; '"$ask"'echo $(( ${EPOCHREALTIME/./} - t ))' NUT_DEPS_HIDE="taplo yq" | tail -n 1)"
+        head -c 60000000 /dev/zero | tr '\0' 'x' > "$at"
+        touch -d 'now + 60 seconds' "$at"
+        chmod 666 "$at"
+        spent="$(_tc_ask 't="${EPOCHREALTIME/./}"; '"$ask"'echo $(( ${EPOCHREALTIME/./} - t ))' NUT_DEPS_HIDE="taplo yq" | tail -n 1)"
+        assert_ok test "$spent" -lt "$(( base * 2 + 100000 ))"
+        rm -rf "$_TC_D"
     done
 }

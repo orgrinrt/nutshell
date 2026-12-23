@@ -346,3 +346,45 @@ x="$(echo "$(echo a) fs_basename" b)"; false && fs_exists /
 CASES
     rm -rf "$_ST_D"
 }
+
+#[test]
+it_loads_no_module_beside_a_manifest_that_pins_no_engine() {
+    # One read of the manifest says that it holds no pin. One that names the key in
+    # a comment is asked about through the module.
+    _st_dir || return 0
+    printf '[package]\nname = "x"\n[deps.paths]\nsed = "/nowhere"\n' > "$_ST_D/nut.toml"
+    assert_eq "$(_st_run 'printf "[%s]" "$(nutshell_modules)"')" "[]"
+    printf '# no nutshell_branch here\n[package]\nname = "x"\n' > "$_ST_D/nut.toml"
+    assert_contains "$(_st_run 'printf "[%s]" "$(nutshell_modules)"')" "toml"
+    rm -rf "$_ST_D"
+}
+
+#[test]
+it_starts_a_long_script_in_a_time_that_does_not_grow_with_it() {
+    # Only the beginning of the text is read for what it defines. What is past it
+    # is the script's own all the same: a later `use` does not go over it.
+    _st_dir || return 0
+    local long out t0 i
+    long="$(for i in {1..20000}; do printf 'f_%s() { x="$(true)"; }\n' "$i"; done)"
+    out="$(_st_run "$long"$'\nlog_warn() { printf "mine "; }\nuse log\nlog_warn x\nprintf done')"
+    assert_eq "$out" "mine done"
+    # Against the same text read by bash alone, which parses it as well.
+    printf '%s\n' "$long" > "$_ST_D/plain.sh"
+    t0="${EPOCHREALTIME/./}"; bash "$_ST_D/plain.sh"; i=$(( ${EPOCHREALTIME/./} - t0 ))
+    t0="${EPOCHREALTIME/./}"; _st_run "$long" >/dev/null; out=$(( ${EPOCHREALTIME/./} - t0 ))
+    assert_ok test "$out" -lt "$(( i * 2 + 300000 ))"
+    rm -rf "$_ST_D"
+}
+
+#[test]
+it_reads_a_name_in_a_comment_a_string_or_a_text_for_no_more_than_a_name() {
+    # What the text only mentions neither replaces a function nor breaks a start.
+    _st_dir || return 0
+    local out
+    out="$(_st_run $'# log_warn() is described here, and $(fs_basename x) too\nx="log_error() {"\n: <<\'T\'\nlog_info() { nothing\nT\nlog_warn a\nlog_error b\nlog_info c')"
+    assert_eq "$out" $'[WARN] a\n[ERROR] b\n[INFO] c'
+    # Bytes that are no UTF-8, and a NUL, which bash drops from a script.
+    printf '#!/usr/bin/env nutshell\n# \xff\xfe ( \x00 (\nprintf ok\nlog_warn x\n' > "$_ST_D/b.sh"
+    assert_eq "$("$NUT" "$_ST_D/b.sh" 2>&1)" 'ok[WARN] x'
+    rm -rf "$_ST_D"
+}

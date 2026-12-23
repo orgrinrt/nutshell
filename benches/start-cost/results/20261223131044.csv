@@ -1,0 +1,15 @@
+arm,best_ms,worst_ms,ratio_to_baseline,ran
+bash  nothing loaded,38,42,within the noise,yes
+bash sourcing init,62,71,163%,yes
+init  use deps,120,144,315%,yes
+init  use extern log,604,682,1589%,yes
+script  no use  no manifest,112,136,294%,yes
+script  no use  300-line manifest,370,498,973%,yes
+script  use json  no manifest,193,221,507%,yes
+script  use toml  300-line manifest,334,396,878%,yes
+script  no use  300-line manifest  cold,1363,1443,3586%,yes
+script  20 captures of a stub  no manifest,886,947,2331%,yes
+script  use json  one json_get of 2 KB stdin,218,254,573%,yes
+script  no use  first deps_has jq,184,210,484%,yes
+script  no use  HOME unset,113,127,297%,yes
+script  no use  first deps_can of one tool,364,423,957%,yes

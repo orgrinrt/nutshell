@@ -40,7 +40,7 @@ VALID_KEYS[qa]="custom_checks run_builtins"
 VALID_KEYS[paths]="lib_dir exclude include"
 VALID_KEYS[deps.paths]="*"  # Any tool name allowed
 VALID_KEYS[annotations]="public_api allow_trivial_wrapper_ergonomics allow_large_file"
-VALID_KEYS[tests]="syntax trivial_wrappers file_size function_duplication cruft public_api_docs posix_floor module_contract config_schema"
+VALID_KEYS[tests]="syntax trivial_wrappers file_size function_duplication cruft public_api_docs posix_floor module_contract large_strips config_schema"
 VALID_KEYS[tests.syntax]="shell fail_on_error"
 VALID_KEYS[tests.trivial_wrappers]="max_lines local_usage_threshold global_usage_threshold min_vars_for_ergonomic token_complexity_warn token_complexity_pass warn_threshold fail_threshold exempt_annotations exclude_patterns"
 VALID_KEYS[tests.file_size]="max_loc max_total_lines exempt_annotation_pattern exempt_patterns"
@@ -48,6 +48,7 @@ VALID_KEYS[tests.function_duplication]="similarity_threshold min_lines_to_check 
 VALID_KEYS[tests.cruft]="debug_patterns todo_patterns fail_on_debug fail_on_todo max_todos"
 VALID_KEYS[tests.public_api_docs]="public_api_annotation required_elements recommended_elements min_doc_lines"
 VALID_KEYS[tests.posix_floor]="shell max_unreadable exempt"
+VALID_KEYS[tests.large_strips]="fail_on_error"
 VALID_KEYS[output]="color verbosity format show_passing show_summary"
 
 # Valid enum values

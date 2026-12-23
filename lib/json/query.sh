@@ -29,7 +29,7 @@
 [ -n "${_NUTSHELL_JSON_QUERY_SH:-}" ] && return 0
 _NUTSHELL_JSON_QUERY_SH=1
 
-use deps
+use deps string
 
 # _json_q_help <tool> -> `_jqh`, the tool's `--help`, read once per process
 # for each path the tool is found at.
@@ -60,14 +60,7 @@ _json_q_lacks() {
 # _json_q_sq <text> -> `_jqs`, the text single-quoted for an `eval`, so the
 # positionals of `--args` are kept with no array, as the rest of this file is.
 _json_q_sq() {
-    local r="$1"
-    _jqs=""
-    while :; do
-        case "$r" in
-            *"'"*) _jqs="${_jqs}${r%%"'"*}'\\''"; r="${r#*"'"}" ;;
-            *)     _jqs="${_jqs}${r}"; break ;;
-        esac
-    done
+    str_replace "$1" "'" "'\\''" _jqs
     _jqs="'${_jqs}'"
 }
 
@@ -127,8 +120,11 @@ _json_query_run() {
                     echo "json_query: no option ${a} here" >&2
                     return 2 ;;
                 -?*)
+                    # An option, and each strip of it matches.
+                    #[allow(large_strip)]
                     rest="${a#-}"
                     while [ -n "$rest" ]; do
+                        #[allow(large_strip)]
                         ch="${rest%"${rest#?}"}"
                         rest="${rest#?}"
                         case "$ch" in

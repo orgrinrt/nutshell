@@ -856,6 +856,20 @@ exit_with_status() {
     exit 0
 }
 
+# Usage: refuse_other_root "<check>" -> returns 0 where the root is the directory the check runs in or
+# that one is no project; else says which it would read and exits 1
+#[pub]
+refuse_other_root() {
+    [[ -f "${PWD}/nut.toml" && -n "${REPO_ROOT:-}" && "${REPO_ROOT}" != "${PWD}" ]] || return 0
+    log_fail "this would read ${REPO_ROOT}, not ${PWD}"
+    printf '  run it through `./check`, which resolves the root from the\n' >&2
+    printf '  project rather than from the interpreter on PATH.\n' >&2
+    TESTS_RUN=1; TESTS_FAILED=1
+    FAILED_TESTS=("would have checked the wrong repository")
+    print_summary "$1"
+    exit_with_status
+}
+
 # =============================================================================
 # INITIALIZATION
 # =============================================================================

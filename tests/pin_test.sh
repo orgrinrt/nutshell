@@ -69,6 +69,13 @@ it_reads_a_pin_with_an_escape_in_its_value() {
 }
 
 #[test]
+it_reads_a_pin_whose_key_is_spelt_with_an_escape() {
+    # The text is looked at for the key before the module is loaded for it.
+    assert_eq "$(_pin '"nutshell\u005fbranch" = "dev"
+')" "dev"
+}
+
+#[test]
 it_ignores_a_pin_that_is_a_key_of_a_table_written_as_a_dotted_key() {
     # `meta.nutshell_branch` is a key of `meta`, not a root key.
     assert_eq "$(_pin 'meta.nutshell_branch = "dev"

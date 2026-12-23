@@ -91,6 +91,8 @@ text::impl::perl_match   lib/text/impl/perl_match.sh  internal
 text::impl::perl_replace lib/text/impl/perl_replace.sh internal
 text::impl::sed_replace  lib/text/impl/sed_replace.sh internal
 toml                     lib/toml.sh
+toml::impl::awk_json     lib/toml/impl/awk_json.sh    internal
+toml::impl::awk_tables   lib/toml/impl/awk_tables.sh  internal
 toml::impl::bash         lib/toml/impl/bash.sh        internal
 toml::impl::bash_lex     lib/toml/impl/bash_lex.sh    internal
 toml::impl::bash_path    lib/toml/impl/bash_path.sh   internal

@@ -212,8 +212,9 @@ _hash_files() {
         [ "$rc" -ne 0 ] || out="$(_hash_digests "$tool" "$out")" || rc=1
         # Each is 64 digits and a line end, so how long they are says how many.
         if [ "$rc" -eq 0 ] && [ "$(( (${#out} + 1) / 65 ))" -eq "$#" ]; then
-            while IFS= read -r digest; do
-                printf '%s %s\n' "$digest" "$1"; shift
+            for path in "$@"; do
+                IFS= read -r digest || break
+                printf '%s %s\n' "$digest" "$path"
             done <<OUT
 $out
 OUT

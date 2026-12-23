@@ -25,6 +25,8 @@ log_info "building on $(os_name)"
 
 `use` takes any number of modules and loads each one once. What exists is whatever is in `lib/`, among them `log`, `os`, `fs`, `string`, `array`, `list`, `map`, `json`, `toml`, `http`, `hash`, `prompt`, `git`, `bench` and `test`, and a module is one file with its public functions marked `#[pub]` and its tests beside it. `nutshell api` lists every module and its public functions with their usage lines, `nutshell api toml` one module, and `--lib <name>`, `--git <url>` or `--path <dir>` another library's; `--md` writes the same as markdown.
 
+A script is sourced by the interpreter and not started as a program of its own, so `$0` is the path of `nutshell` and `dirname "$0"` is where that is installed. The directory a script sits in is `nut_dir`, as in `source "$(nut_dir)/helper.sh"`, and it answers for the file that calls it, a module included, while `NUTSHELL_SCRIPT` and `NUTSHELL_SCRIPT_DIR` name the script that was started. The options `nounset` and `pipefail` are on from the first line, which plain bash leaves off, and under `set -e` a `grep` that finds nothing then ends the script even at the head of a pipe, unless there's a `|| true` after it. There's no `-x` for the interpreter, so to trace a script put a `set -x` in it where the tracing should begin.
+
 To pin a version, put it at the root of `nut.toml`, above the first table, because a bare key after a table header belongs to that table and a pin nobody reads does not complain.
 
 ```toml

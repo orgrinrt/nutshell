@@ -98,6 +98,22 @@ it_fetches_with_wget_on_the_first_call_after_a_refused_curl() {
     assert_eq "$out" $'curl\nwget\nwget'
     _dm_end
 }
+#[test]
+it_fetches_again_after_a_unit_that_refused_every_tool() {
+    deps_has curl || { skip "no curl on this machine"; return 0; }
+    _dm_begin
+    mkdir -p "$_DMT/neither"
+    printf '[deps.paths]\ncurl = "%s"\nwget = "%s"\n' "$_DMT/not/there" "$_DMT/not/there" > "$_DMT/neither/nut.toml"
+    local call
+    for call in 'http_get "file://$1/f" >/dev/null; cat "$1/f"' 'http_download "file://$1/f" "$1/got"; cat "$1/got"'; do
+        rm -f "$_DMT/got"
+        assert_eq "$(_dm_run http 'cd "$1/neither"; http_ready 2>/dev/null || echo none; cd "$1/plain"; '"${call%%;*}"' 2>/dev/null; echo "rc$?"; '"${call#*;}"'' | grep -v '^\[')" \
+            $'none\nrc0\none\ntwo' "$call"
+        # And the other way about: refused for what it is, with no tool's name missing.
+        assert_contains "$(_dm_run http 'cd "$1/plain"; http_ready; cd "$1/neither"; '"${call%%;*}"' 2>/dev/null; echo "rc$?"; http_error')" "needs curl or wget" "$call"
+    done
+    _dm_end
+}
 
 #[test]
 it_names_the_toml_reader_of_the_unit_it_moved_to() {

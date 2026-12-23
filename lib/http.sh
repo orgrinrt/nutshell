@@ -265,6 +265,7 @@ _http_with_body() {
     fi
 
     [[ -z "$url" ]] && { _HTTP_LAST_BODY="URL required"; return 1; }
+    _deps_follow
     [[ "$_HTTP_READY" != "1" ]] && { _HTTP_LAST_BODY="$_HTTP_ERROR"; return 1; }
 
     _http_call "$method" "$url" "$data" "$@"
@@ -291,6 +292,7 @@ http_get() {
     shift
 
     [[ -z "$url" ]] && { _HTTP_LAST_BODY="URL required"; return 1; }
+    _deps_follow
     [[ "$_HTTP_READY" != "1" ]] && { _HTTP_LAST_BODY="$_HTTP_ERROR"; return 1; }
 
     _http_call "GET" "$url" "" "$@"
@@ -332,6 +334,7 @@ http_delete() {
     shift
 
     [[ -z "$url" ]] && { _HTTP_LAST_BODY="URL required"; return 1; }
+    _deps_follow
     [[ "$_HTTP_READY" != "1" ]] && { _HTTP_LAST_BODY="$_HTTP_ERROR"; return 1; }
 
     _http_call "DELETE" "$url" "" "$@"
@@ -346,6 +349,7 @@ http_head() {
     shift
 
     [[ -z "$url" ]] && { _HTTP_LAST_BODY="URL required"; return 1; }
+    _deps_follow
     [[ "$_HTTP_READY" != "1" ]] && { _HTTP_LAST_BODY="$_HTTP_ERROR"; return 1; }
 
     _http_call "HEAD" "$url" "" "$@"
@@ -515,6 +519,7 @@ http_download() {
 
     [[ -z "$url" ]] && return 1
     [[ -z "$output" ]] && return 1
+    _deps_follow
     [[ "$_HTTP_READY" != "1" ]] && return 1
     shift 2
 
@@ -541,6 +546,7 @@ http_upload() {
 
     [[ -z "$url" ]] && { _HTTP_LAST_BODY="URL required"; return 1; }
     [[ ! -f "$file" ]] && { _HTTP_LAST_BODY="File not found: $file"; return 1; }
+    _deps_follow
     [[ "$_HTTP_READY" != "1" ]] && { _HTTP_LAST_BODY="$_HTTP_ERROR"; return 1; }
 
     _http_prepare "" "$@" || return $?

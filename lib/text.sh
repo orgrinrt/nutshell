@@ -8,9 +8,8 @@
 # Layer 0 (Core): Depends on deps.sh for tool detection
 #
 # This module provides text processing functions. Functions that require
-# external tools (sed, grep, awk, perl) use lazy-init stubs that, on first
-# call, select and source the appropriate implementation. Subsequent calls
-# go directly to the implementation with no overhead.
+# external tools (sed, grep, awk, perl) pick the appropriate implementation on
+# first call and are bound to it, until the tools it was picked from change.
 #
 # Implementation selection priority:
 #   1. Combo implementations (grep+sed) when both are available
@@ -579,6 +578,7 @@ text_error() { _deps_follow; _text_check; echo "$_TEXT_ERROR"; }
 # Returns empty string if text_replace hasn't been called yet (stub not resolved)
 #[pub]
 text_replace_impl() {
+    _deps_follow
     echo "$_TEXT_REPLACE_IMPL"
 }
 
@@ -587,5 +587,6 @@ text_replace_impl() {
 # Returns empty string if matching functions haven't been called yet
 #[pub]
 text_match_impl() {
+    _deps_follow
     echo "$_TEXT_MATCH_IMPL"
 }

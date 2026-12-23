@@ -161,8 +161,8 @@ deps_hide() {
 
 #[pub]
 # Have a function run after every `deps_hide` and `deps_forget`, and where a
-# manifest that took over changes a tool already asked for, for a module that keeps the pick of a tool and has to drop
-# it. Said once is enough.
+# manifest that took over changes a tool already asked for, for a module that
+# keeps the pick of a tool and has to drop it. Said once is enough.
 # Usage: deps_on_reset _json_reset
 deps_on_reset() {
     case " $_DEPS_RESET_HOOKS " in

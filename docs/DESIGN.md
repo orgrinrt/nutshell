@@ -17,7 +17,7 @@ nutshell is a minimal bash utility library providing core primitives for shell s
 ### 2. Efficiency Through Lazy Initialization
 
 - A public function follows the manifest and calls a private one of its name, which, on first call, determines the best implementation and loads it, and is bound to it from then on.
-- After first call, functions execute directly with no switch/case or delegation.
+- After first call, functions run the bound implementation.
 - Impl files are sourced lazily, not eagerly.
 
 ### 3. Detection Without Assumptions

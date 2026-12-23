@@ -164,9 +164,9 @@ _DEPS_WS='
 
 # Modules that pick a tool once and keep the pick. Each registers a function
 # when it picks, and `deps_hide`, `deps_forget` and a manifest that takes over
-# with other pins (`_deps_follow`) run them all, so a module does not reach into another's state and none is left answering with a tool
-# `deps` no longer finds. A hook only drops what its module kept; the next call
-# picks again.
+# with other pins (`_deps_follow`) run them all, so a module does not reach into
+# another's state and none is left answering with a tool `deps` no longer finds. A
+# hook only drops what its module kept; the next call picks again.
 _DEPS_RESET_HOOKS=""
 
 # Usage: _deps_reset_modules -> runs every registered hook

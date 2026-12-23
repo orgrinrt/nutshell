@@ -52,6 +52,7 @@ list                     lib/list.sh
 #[feature(bash)]
 map                      lib/map.bash.sh
 map                      lib/map.sh
+lower::scan              lib/lower/scan.sh          internal
 modgraph                 lib/modgraph.sh
 modgraph::cache          lib/modgraph/cache.sh       internal
 modgraph::scan           lib/modgraph/scan.sh        internal

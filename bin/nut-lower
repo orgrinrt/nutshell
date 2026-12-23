@@ -48,6 +48,7 @@ _NL_ROOT="$(CDPATH= cd "${_NL_SELF%/*}/.." && pwd)"
     printf 'nut-lower: cannot load nutshell from %s\n' "$_NL_ROOT" >&2
     exit 1
 }
+use super::lower::scan || exit 1
 
 _nl_usage() {
     cat <<'USAGE'
@@ -365,26 +366,9 @@ _nl_retained() {
     # the entry script, so nothing seeds it: `deps.sh` ends on a bare
     # `_deps_init`. Its definition then gets dropped while the call stays, and
     # the lowered file loads with a dangling call and an empty tool table.
-    #
-    # Extracted here rather than inside the walk below, because that runs as a
-    # quoted program and an awk script does not survive the nesting.
     {
         grep -ohE '\b[a-z_][a-zA-Z0-9_]*\b' "$entry"
-        awk '
-            depth == 0 && match($0, /^[[:space:]]*(function[[:space:]]+)?[a-zA-Z_][a-zA-Z0-9_-]*[[:space:]]*\(\)[[:space:]]*\{?[[:space:]]*$/) {
-                infn = 1; depth = 0; next
-            }
-            infn {
-                depth += gsub(/\{/, "{"); depth -= gsub(/\}/, "}")
-                if (depth <= 0) infn = 0
-                next
-            }
-            # The comment goes before the names are read. Left in, every word
-            # of every file-scope comment is a root, and this library comments
-            # heavily at file scope: it retained 148 definitions of 157 and the
-            # lowering saved nothing.
-            { sub(/#.*$/, ""); if ($0 ~ /[^[:space:]]/) print }
-        ' "$lowered" | grep -ohE '\b[a-z_][a-zA-Z0-9_]*\b'
+        _nl_outside "$lowered" | grep -ohE '\b[a-z_][a-zA-Z0-9_]*\b'
     } | sort -u > "$roots"
 
     bash -c '
@@ -411,73 +395,6 @@ _nl_retained() {
         done
         printf "%s\n" "${!KEEP[@]}"
     ' _ "$lowered" "$roots"
-}
-
-# Cut the definitions nothing retained out of the file, leaving everything else
-# exactly where it was.
-#
-# Filtered rather than rebuilt from `declare -f`. Rebuilt, the result is
-# functions and nothing else, so every module's file-scope initialisation goes:
-# `deps.sh` populating its tool table at load time is the one that shows, and
-# the dispatched functions then read an empty table and choose nothing.
-#
-# So the unit of shaking is one function definition. Anything outside one is
-# kept, because nothing here can tell what it was for.
-_nl_shake() {
-    local lowered="$1" keepfile="$2"
-    # Through a file, not `-v`: an awk variable cannot hold a newline and the
-    # retained set is one name per line.
-    # The brace count runs over the code on a line and not over the whole line.
-    #
-    # Counted raw, a brace inside a comment or a string is a nesting level, so
-    # a function whose body mentions one without its partner never appears to
-    # end. Everything after it is then read as still inside that function, and
-    # if the function was dropped, everything after it is dropped too, silently
-    # and out of files that had nothing to do with it.
-    #
-    # That is not hypothetical and it is nasty to find: `toml.sh` gained a
-    # comment holding a lone `{`, and what went missing was the whole of
-    # `fs/impl/stat_bsd.sh` further down the lowered file, so `fs_size` fell
-    # back to the GNU implementation and returned nothing on a mac. Nothing
-    # failed, nothing warned, and the module that broke was not the module that
-    # was edited.
-    #
-    # `_nl_codeonly` is approximate, as anything short of a shell parser is. It
-    # drops quoted spans whole, which is safe for counting because a brace
-    # inside quotes is never a block, and it treats `#` as a comment only at
-    # the start of a word, so `${x#y}` keeps its closing brace.
-    awk -v keepfile="$keepfile" '
-        function codeonly(s,   out, i, c, q, prev) {
-            out = ""; q = ""; prev = " "
-            for (i = 1; i <= length(s); i++) {
-                c = substr(s, i, 1)
-                if (q != "") { if (c == q) q = ""; prev = c; continue }
-                if (c == "\"" || c == "'"'"'") { q = c; prev = c; continue }
-                if (c == "#" && (prev == " " || prev == "\t" || i == 1)) break
-                out = out c
-                prev = c
-            }
-            return out
-        }
-        BEGIN { while ((getline line < keepfile) > 0) if (line != "") K[line] = 1 }
-        depth == 0 && match($0, /^[[:space:]]*(function[[:space:]]+)?[a-zA-Z_][a-zA-Z0-9_-]*[[:space:]]*\(\)[[:space:]]*\{?[[:space:]]*$/) {
-            name = $0
-            sub(/^[[:space:]]*/, "", name); sub(/^function[[:space:]]+/, "", name)
-            sub(/[[:space:]]*\(\).*$/, "", name)
-            infn = 1; depth = 0; drop = (name in K) ? 0 : 1
-        }
-        {
-            if (infn) {
-                code = codeonly($0)
-                depth += gsub(/\{/, "{", code)
-                depth -= gsub(/\}/, "}", code)
-                if (!drop) print
-                if (depth <= 0) { infn = 0; drop = 0 }
-                next
-            }
-            print
-        }
-    ' "$lowered"
 }
 
 # --- the tool ----------------------------------------------------------------
@@ -543,7 +460,9 @@ main() {
     fi
 
     local tmp; tmp="$(mktemp -d "${TMPDIR:-/tmp}/nut-lower.XXXXXX")" || return 1
-    [[ -n "${NUT_LOWER_KEEP_TMP:-}" ]] || trap 'rm -rf "$tmp"' RETURN
+    # The trap takes itself off: a sourced file returning, as this one does to
+    # the interpreter, runs a RETURN trap too, and by then `tmp` is gone.
+    [[ -n "${NUT_LOWER_KEEP_TMP:-}" ]] || trap 'rm -rf "$tmp"; trap - RETURN' RETURN
     [[ -z "${NUT_LOWER_KEEP_TMP:-}" ]] || printf 'nut-lower: work in %s\n' "$tmp" >&2
 
     # Seen by `_nl_emit`, which picks the preamble on it: with the dispatch

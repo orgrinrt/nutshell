@@ -59,13 +59,15 @@ deps_pinned() {
 
 # _deps_pin_check <file>: says on stderr that the file is not TOML. Refusing
 # every tool for it would stop the very run that reports it, so the tools are
-# found on PATH and the pins it might hold are not honoured.
+# found on PATH and the pins it might hold are not honoured. rc 1 where it said so,
+# whether or not stderr took it.
 _deps_pin_check() {
     local rc=0
     local _TOML_FLOOR_ONLY=1
     toml_has "$1" deps >/dev/null || rc=$?
     [ "$rc" -eq 2 ] || return 0
-    printf '[ERROR] deps: no [deps.paths] pin in %s is read\n' "$1" >&2
+    printf '[ERROR] deps: no [deps.paths] pin in %s is read\n' "$1" >&2 || true
+    return 1
 }
 
 # What `deps` calls, by name.

@@ -33,7 +33,7 @@ _deps_sync_config() {
     _DEPS_CONFIG_KEY="${_NUT_ASKING_FROM:-}|${NUTSHELL_SCRIPT_DIR:-}|${PWD}"
     _DEPS_CONFIG=""; _deps_find_config && _DEPS_CONFIG="$_DEPS_FOUND_CONFIG"
     [ "$_DEPS_CONFIG" != "$old" ] || return 0
-    _DEPS_TXT_OF=""
+    _DEPS_TXT_OF="" _DEPS_PIN_CLEAN=""
     for t in $_TOOLS_AVAILABLE $_TOOLS_ABSENT; do
         case " $_DEPS_PINNED " in
             *" $t "*) ;;
@@ -163,7 +163,7 @@ _deps_find_tool() {
 # PATH.
 : "${_DEPS_PIN_GET:=}"
 : "${_DEPS_PIN_CHECK:=}"
-_DEPS_PIN_SAID="" _DEPS_TXT_OF="" _DEPS_TXT=""
+_DEPS_PIN_SAID="" _DEPS_PIN_CLEAN="" _DEPS_TXT_OF="" _DEPS_TXT=""
 _DEPS_PIN=""
 
 # The two pin functions are `deps::pins`', handed over by name when it is
@@ -207,8 +207,10 @@ _deps_may_pin() {
     return 1
 }
 
-# Once for a file, however often a script moves away from it and back:
-# `_DEPS_PIN_SAID` holds the ones checked, one a line.
+# Once for a file and a shell, however often a script moves away from it and back:
+# `_DEPS_PIN_SAID` holds the ones that were said, one a line. One that was fine is
+# looked at again after a move, as it may have changed since. What a capture
+# finds is lost with it, so a question first asked in captures is answered in each.
 # Usage: _deps_pin_verify <file> -> says on stderr when the manifest cannot be read
 #[pub(super)]
 _deps_pin_verify() {
@@ -216,8 +218,12 @@ _deps_pin_verify() {
     case "$_DEPS_PIN_SAID" in *"
 $1
 "*) return 0 ;; esac
-    _DEPS_PIN_SAID="${_DEPS_PIN_SAID}
+    [ "$1" != "$_DEPS_PIN_CLEAN" ] || return 0
+    if "$_DEPS_PIN_CHECK" "$1"; then
+        _DEPS_PIN_CLEAN="$1"
+    else
+        _DEPS_PIN_SAID="${_DEPS_PIN_SAID}
 $1
 "
-    "$_DEPS_PIN_CHECK" "$1"
+    fi
 }

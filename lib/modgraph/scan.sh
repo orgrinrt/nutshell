@@ -10,8 +10,6 @@
 [ -n "${_NUTSHELL_MODGRAPH_SCAN_SH:-}" ] && return 0
 _NUTSHELL_MODGRAPH_SCAN_SH=1
 
-use deps
-
 # One awk pass per file. The shape this replaced asked the file a question at a
 # time: a sed, then three grep pipelines, then `attr_has` and `attr_arg` for
 # every function found, each of which read the whole file again in bash. Around

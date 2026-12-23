@@ -489,18 +489,11 @@ text_prepend() {
     local line="${1:-}"
     local file="${2:-}"
     [ ! -f "$file" ] && return 1
-    local _fso; fs_operand "$file"; file="$_fso"
-    
-    local temp
-    if deps_has "mktemp"; then
-        temp="$(deps_run mktemp)"
-    else
-        temp="/tmp/text_prepend.$$"
-    fi
-    
-    echo "$line" > "$temp"
-    cat "$file" >> "$temp"
-    mv "$temp" "$file"
+    local _fso _fsl _fsd; fs_operand "$file"; file="$_fso"
+
+    fs_draft "$file" || return 1
+    { echo "$line"; cat "$file"; } >| "$_fsd" || { rm -f "$_fsd"; return 1; }
+    fs_draft_put
 }
 
 #[pub]

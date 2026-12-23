@@ -25,9 +25,9 @@ _text_replace_awk_impl() {
     [ ! -f "$file" ] && return 1
     local _fso; fs_operand "$file"; file="$_fso"
     
-    # awk doesn't have in-place editing; use temp file
-    local temp
-    temp="$(deps_run mktemp 2>/dev/null)" || temp="/tmp/awk_replace.$$"
+    # awk doesn't have in-place editing, so it writes a draft of the file.
+    local _fsl _fsd
+    fs_draft "$file" || return 1
     
     # gsub performs global substitution in awk
     # We need to escape special characters in the replacement for awk
@@ -35,12 +35,12 @@ _text_replace_awk_impl() {
     {
         gsub(pat, rep)
         print
-    }' "$file" > "$temp"
+    }' "$file" >| "$_fsd"
     
-    if [ $? -eq 0 ] && { [ -s "$temp" ] || [ ! -s "$file" ]; }; then
-        mv "$temp" "$file"
+    if [ $? -eq 0 ] && { [ -s "$_fsd" ] || [ ! -s "$file" ]; }; then
+        fs_draft_put
     else
-        rm -f "$temp"
+        rm -f "$_fsd"
         return 1
     fi
 }

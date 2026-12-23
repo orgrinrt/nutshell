@@ -459,7 +459,8 @@ deps_run() {
 # -----------------------------------------------------------------------------
 
 #[pub]
-# Portable sed in-place edit
+# Portable sed in-place edit. Given a link, `sed` leaves a plain file where it was,
+# so give it the path `fs_follow` finds.
 # Usage: deps_sed_inplace "s/old/new/g" "file.txt"
 deps_sed_inplace() {
     local pattern="$1"

@@ -237,6 +237,31 @@ fs_follow() {
 }
 
 #[pub]
+# A file to write in place of the one a path leads to, into `_fsd`: a copy of it
+# beside it, so it has its mode and a rename puts it there whole, writable even
+# where the file is not. Written, it goes to `fs_draft_put`; given up, `_fsd` is
+# the caller's to remove.
+# Usage: fs_draft "$path" && make_it > "$_fsd" && fs_draft_put -> returns 1 where none can be made, and leaves nothing
+fs_draft() {
+    fs_follow "${1:-}" || return 1
+    _fsd="$(mktemp "$_fsl.XXXXXX")" || return 1
+    if cp -p "$_fsl" "$_fsd" && { [ -w "$_fsd" ] || chmod u+w "$_fsd"; }; then return 0; fi
+    rm -f "$_fsd"
+    return 1
+}
+
+#[pub]
+# Put the file `fs_draft` made in place of the one it was made for, so a reader
+# sees the old one or the new one and never half of either, and a link to it
+# still leads to it.
+# Usage: fs_draft_put -> returns 1 where it could not, the file as it was and the draft gone
+fs_draft_put() {
+    if { [ -w "$_fsl" ] || chmod u-w "$_fsd"; } && mv -f "$_fsd" "$_fsl"; then return 0; fi
+    rm -f "$_fsd"
+    return 1
+}
+
+#[pub]
 # Get absolute path, every link among its directories resolved. A file that is a
 # link itself keeps its name; `fs_follow` goes to the file it leads to.
 # Usage: fs_realpath "relative/path" -> "/absolute/path"

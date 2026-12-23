@@ -9,7 +9,7 @@
 # When sourced, it REPLACES the stub in text.sh with the real function.
 # =============================================================================
 
-# Declared: the file operand is spelt by `fs_operand`.
+# Declared: `fs_follow` spells the file and goes where a link leads.
 use deps fs
 
 # Implementation function (internal)
@@ -20,7 +20,7 @@ _text_replace_sed_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
-    local _fso; fs_operand "$file"; file="$_fso"
+    local _fsl; fs_follow "$file" || return 1; file="$_fsl"
     
     deps_sed_inplace "s/${pattern}/${replacement}/g" "$file"
 }

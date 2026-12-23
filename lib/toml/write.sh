@@ -169,25 +169,18 @@ _tw_read() {
 # `_tw_lines` written to the file, through a rename.
 # Usage: _tw_out <file> -> returns 1 where it could not be written, the file as it was
 #
-# Renamed into place, so a reader never sees a half-written file and a crash
-# partway leaves the original intact. The file that takes its place is a copy of
-# it first, so it has the mode the file had and not the 600 `mktemp` gives, a
-# read-only one included, and its last line ends as it did. A path that is a link
-# stays one: the file it leads to is the one replaced.
+# Through a draft of the file, so a reader never sees a half-written one, a crash
+# partway leaves the original intact, and its mode and a link to it stay. Its last
+# line ends as it did.
 #[pub(lib)]
 _tw_out() {
-    local tmp _fsl dest n=${#_tw_lines[@]} shut=0
-    fs_follow "$1" || return 1
-    dest="$_fsl"
-    tmp="$(mktemp "$dest.XXXXXX")" || return 1
-    cp -p "$dest" "$tmp" || { rm -f "$tmp"; return 1; }
-    [[ -w "$tmp" ]] || { shut=1; chmod u+w "$tmp" || { rm -f "$tmp"; return 1; }; }
+    local _fsl _fsd n=${#_tw_lines[@]}
+    fs_draft "$1" || return 1
     {
         (( n < 2 )) || printf '%s\n' "${_tw_lines[@]:0:n-1}"
         (( n < 1 )) || printf '%s%s' "${_tw_lines[n-1]}" "$_tw_end"
-    } >| "$tmp" || { rm -f "$tmp"; return 1; }
-    (( ! shut )) || chmod u-w "$tmp" || { rm -f "$tmp"; return 1; }
-    mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
+    } >| "$_fsd" || { rm -f "$_fsd"; return 1; }
+    fs_draft_put
 }
 
 # _tw_edit <first> <last> [text] -> `_tw_lines` with lines <first> to <last>

@@ -147,8 +147,11 @@ extern_locked() {
 # generated, it is small, and a rewrite cannot corrupt a neighbouring entry the
 # way a targeted edit can.
 extern_lock_write() {
-    local name="$1" commit="$2" lock existing tmp
+    local name="$1" commit="$2" lock existing tmp _fsl
     lock="$(_extern_lock_path)" || return 1
+    # Where a link to it leads, or the rename below would replace the link.
+    fs_follow "$lock" || return 1
+    lock="$_fsl"
 
     tmp="${lock}.tmp.$$"
     {

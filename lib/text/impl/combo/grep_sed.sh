@@ -36,7 +36,7 @@ _text_grep_sed_filtered_replace_impl() {
     [ -z "$filter" ] && return 1
     [ -z "$search" ] && return 1
     [ ! -f "$file" ] && return 1
-    local _fso; fs_operand "$file"; file="$_fso"
+    local _fsl; fs_follow "$file" || return 1; file="$_fsl"
     
     # Process: for each line, if it matches filter, apply sed replacement
     # This approach modifies in-place using line numbers
@@ -99,7 +99,7 @@ _text_replace_grep_sed_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
-    local _fso; fs_operand "$file"; file="$_fso"
+    local _fsl; fs_follow "$file" || return 1; file="$_fsl"
     
     # Quick check: does the pattern even exist?
     if ! deps_run grep -qE -e "$pattern" "$file" 2>/dev/null; then

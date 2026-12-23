@@ -12,7 +12,7 @@
 # consistent behavior across platforms (unlike BSD vs GNU sed).
 # =============================================================================
 
-# Declared: the file operand is spelt by `fs_operand`.
+# Declared: `fs_follow` spells the file and goes where a link leads.
 use deps fs
 
 # Implementation function (internal)
@@ -23,7 +23,7 @@ _text_replace_perl_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
-    local _fso; fs_operand "$file"; file="$_fso"
+    local _fsl; fs_follow "$file" || return 1; file="$_fsl"
     
     # perl -i does in-place editing consistently across platforms
     # -p reads input line by line and prints after each line

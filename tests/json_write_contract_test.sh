@@ -44,6 +44,8 @@ _jw_check() {
             _jw_bytes "$doc"; doc="$_jwb"
             _jw_bytes "$a"; a="$_jwb"
             _jw_bytes "$b"; b="$_jwb"
+            _jw_bytes "$want"; want="${_jwb}"
+            [ "$op" != pretty ] || want="${want//'\n'/$'\n'}"
             got=0; out="$(json_"$op" "$doc" "$a" "$b" 2>/dev/null)" || got=$?
             n=$((n + 1))
             [ "$out|$got" = "$want|$rc" ] && continue
@@ -126,6 +128,91 @@ pretty~nope~~~1~
 CASES
 )
 
+# What a write takes a value for: `true`, `false`, `null`, a plain decimal, and an
+# array or an object that parses are JSON, and every other text is a string.
+_JW_VALUE=$(cat <<'CASES'
+set~{}~a~true~0~{"a":true}
+set~{}~a~null~0~{"a":null}
+set~{}~a~True~0~{"a":"True"}
+set~{}~a~7~0~{"a":7}
+set~{}~a~-7~0~{"a":-7}
+set~{}~a~-0~0~{"a":-0}
+set~{}~a~1.50~0~{"a":1.50}
+set~{}~a~12345678901234567890123~0~{"a":12345678901234567890123}
+set~{}~a~007~0~{"a":"007"}
+set~{}~a~.5~0~{"a":".5"}
+set~{}~a~1.~0~{"a":"1."}
+set~{}~a~1.2.3~0~{"a":"1.2.3"}
+set~{}~a~-~0~{"a":"-"}
+set~{}~a~1e3~0~{"a":"1e3"}
+set~{}~a~12e5678~0~{"a":"12e5678"}
+set~{}~a~ 7~0~{"a":" 7"}
+set~{}~a~7 ~0~{"a":"7 "}
+set~{}~a~"q"~0~{"a":"\"q\""}
+set~{}~a~ [1]~0~{"a":" [1]"}
+set~{}~a~[1e3, 2.50]~0~{"a":[1e3,2.50]}
+set~{}~a~{"b":1.0}~0~{"a":{"b":1.0}}
+set~{}~a~{"b":}~0~{"a":"{\"b\":}"}
+set~{}~a~[01]~0~{"a":"[01]"}
+CASES
+    )
+
+# A number is written as the document has it, and a string with the one spelling
+# every reader here gives it.
+_JW_TEXT=$(cat <<'CASES'
+compact~{"x":1e3,"y":[1E5,-1.0e+2,1e-5]}~~~0~{"x":1e3,"y":[1E5,-1.0e+2,1e-5]}
+compact~{"x":1e400}~~~0~{"x":1e400}
+compact~{"x":1.50,"y":0.10,"z":-0}~~~0~{"x":1.50,"y":0.10,"z":-0}
+compact~{"x":0.00000001,"y":0.0000000,"z":10.0000001}~~~0~{"x":0.00000001,"y":0.0000000,"z":10.0000001}
+compact~{"x":12345678901234567890123}~~~0~{"x":12345678901234567890123}
+compact~[9007199254740993,0.1000000000000000055511151231257827]~~~0~[9007199254740993,0.1000000000000000055511151231257827]
+compact~1e3~~~0~1e3
+compact~ [ 1e3 , "1e3" , "a\\\"2e4" , {"3e5":"6e7"} ] ~~~0~[1e3,"1e3","a\\\"2e4",{"3e5":"6e7"}]
+compact~{"x":1e3,"x":2e3}~~~0~{"x":2e3}
+compact~{"b":1e3,"a":{"d":2,"c":[]},"é":{}}~~~0~{"a":{"c":[],"d":2},"b":1e3,"é":{}}
+compact~{"1":1,"a":-1.5e3}~~~0~{"1":1,"a":-1.5e3}
+compact~{"n":1e3,"p":"<ee><80><80>1","q":"\ue000\ue0002","r":"<ee><80><80>\uE000"}~~~0~{"n":1e3,"p":"<ee><80><80>1","q":"<ee><80><80><ee><80><80>2","r":"<ee><80><80><ee><80><80>"}
+compact~{1e3:2}~~~1~
+compact~{"a" 1.5}~~~1~
+compact~[1.5 2.5]~~~1~
+compact~[1.5,,2]~~~1~
+compact~[1e]~~~1~
+compact~[1.5.2]~~~1~
+compact~[1e3~~~1~
+compact~["1e3]~~~1~
+compact~{"x":"\u007f<7f>"}~~~0~{"x":"\u007f\u007f"}
+compact~{"<7f>":1.5}~~~0~{"\u007f":1.5}
+compact~{"x":"\u0001\u001f\b\f\n\r\t\/\u00e9\u2028"}~~~0~{"x":"\u0001\u001f\b\f\n\r\t/é<e2><80><a8>"}
+compact~{"x":"a<01>b"}~~~1~
+compact~{"x":"a<09>b","y":1e3}~~~1~
+set~{"x":1e3,"y":1.50}~k~2~0~{"k":2,"x":1e3,"y":1.50}
+set~{"x":[1e3]}~x.2~[2.50]~0~{"x":[1e3,null,[2.50]]}
+set~{"x":1e3}~x~s~0~{"x":"s"}
+set~{"x":1e3}~x.y~s~1~
+set~{"x":1e3}~~<ee><80><80>9~0~"<ee><80><80>9"
+set~{"x":1e3}~s~<ee><80><80>9~0~{"s":"<ee><80><80>9","x":1e3}
+delete~{"x":1e3,"y":1.50}~nope~~0~{"x":1e3,"y":1.50}
+delete~{"x":[1e3,2,-0]}~x.1~~0~{"x":[1e3,-0]}
+delete~{"x":1e3}~x.0~~0~{"x":1e3}
+merge~{"x":1e3}~{"y":2.50,"z":[0.00000001]}~~0~{"x":1e3,"y":2.50,"z":[0.00000001]}
+merge~{"x":1e3}~{"x":1E3}~~0~{"x":1E3}
+merge~{"x":1e3}~1e3~~1~
+pretty~{"b":[1e3,{}],"a":{"c":1.50,"d":[]}}~~~0~{\n  "a": {\n    "c": 1.50,\n    "d": []\n  },\n  "b": [\n    1e3,\n    {}\n  ]\n}
+pretty~{"b":[1,{}],"a":{"c":"é"}}~~~0~{\n  "a": {\n    "c": "é"\n  },\n  "b": [\n    1,\n    {}\n  ]\n}
+pretty~[]~~~0~[]
+pretty~"s<7f>"~~~0~"s\u007f"
+pretty~1e3~~~0~1e3
+get~{"x":0.00000001}~x~~0~0.00000001
+get~{"x":[0.0000000,"\ue0001",1e3]}~x~~0~[0.0000000,"<ee><80><80>1",1e3]
+get~{"x":"<ee><80><80>1","y":1e3}~x~~0~<ee><80><80>1
+get~{"x":["\u007f"]}~x~~0~["\u007f"]
+get~{"x":"a<01>b"}~x~~1~
+type~{"x":12345678901234567890123}~x~~0~number
+length~{"x":12345678901234567890123}~x~~1~
+length~{"x":1e3}~x~~1~
+CASES
+    )
+
 # Every form of a byte that is no part of UTF-8: one no sequence holds, a lead
 # with nothing after it, a continuation alone, an overlong form, a surrogate half
 # and a code point past the last, in a value, in a key and outside a string. Then
@@ -196,6 +283,12 @@ it_deletes_what_a_path_finds_and_leaves_the_rest_on_every_backend() { _jw_tools 
 
 #[test]
 it_writes_one_document_and_gives_one_status_on_every_backend() { _jw_tools "$_JW_WRITE"; }
+
+#[test]
+it_takes_one_set_of_texts_for_json_on_every_backend() { _jw_tools "$_JW_VALUE"; }
+
+#[test]
+it_writes_a_number_and_a_string_with_one_text_on_every_backend() { _jw_tools "$_JW_TEXT"; }
 
 #[test]
 it_reads_no_document_that_is_not_utf8_on_any_backend() {

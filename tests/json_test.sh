@@ -234,27 +234,24 @@ it_reads_the_dotted_path_language_the_same_on_every_backend() {
     done < <(_readers)
 }
 
-# --- the jq backend's own classifiers ----------------------------------------
+# --- what json_set takes for JSON ----------------------------------------------
 
 #[test]
 it_tells_a_json_literal_from_a_string() {
     # This replaced `[[ "$v" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]` and three `==`
     # comparisons, because `[[ ]]` is bash and this file is on the POSIX
     # floor. A `case` recognising the same shape is easy to get subtly wrong
-    # in either direction: too loose and a string gets injected into the jq
-    # program unquoted, too tight and a number arrives quoted.
-    deps_has jq || { skip "jq is not on this machine"; return 0; }
-    # A read alone loads no backend; a call that needs jq loads it.
-    json_valid '{}'
+    # in either direction: too loose and a string is written as a number, too
+    # tight and a number arrives quoted.
 
-    for v in 1 -1 0 1.5 -1.5 10 -0.25 true false null '[1]' '[]' '{}' '{"a":1}'; do
-        assert_ok _jq_is_json_literal "$v"
+    for v in 1 -1 0 -0 0.10 1.5 -1.5 10 -0.25 true false null '[1]' '[]' '{}' '{"a":1}'; do
+        assert_ok _json_is_literal "$v"
     done
 
     # The near misses. Each of these was accepted by neither the old regex nor
     # the new case, and each is a shape somebody would expect to work.
-    for v in .5 5. 1.2.3 - -- --1 1a a1 abc '' ' ' 'true ' ' null' 0x10 1e5 +1; do
-        assert_fails _jq_is_json_literal "$v"
+    for v in .5 5. 1.2.3 - -- --1 1a a1 abc '' ' ' 'true ' ' null' 0x10 1e5 +1 01 -01 00 1_0; do
+        assert_fails _json_is_literal "$v"
     done
 }
 

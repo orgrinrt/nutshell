@@ -76,12 +76,53 @@ _json_pl() {
             exit 1 if $text =~ /[\x{D800}-\x{DFFF}]|[^\x{0}-\x{10FFFF}]/;
         }
 
-        # A fraction or an exponent, or a number too long for a native one,
-        # becomes an object so that the read can tell it was one. Only a get
-        # asks, since every float is slower as an object.
-        if ($op eq "get" || $op eq "getn") {
-            $in->allow_bignum;
-            $coder->allow_bignum;
+        # A number comes out as the document wrote it, and perl prints the native
+        # one it made, `1e3` as `1000`, and makes a string of one too long for
+        # that. So where a text holds one it would respell, each number of it is
+        # put in a string behind a mark that no string here begins with: a
+        # character of the private use area, repeated until no argument has such
+        # a run, with one written as an escape counted as the character. `text`
+        # takes the quotes and the mark off again.
+        my ($marked, $mark, $mark_bytes) = (0, "\x{E000}", "\xEE\x80\x80");
+        my $odd = qr/[0-9][.eE]|[0-9]{16}|-0/;
+        if ($op ne "valid" && grep { $_ =~ $odd } @args) {
+            $marked = 1;
+            (my $all = join "\n", @args) =~ s/\\u[eE]000/$mark_bytes/g;
+            while (index($all, $mark_bytes) >= 0) { $mark .= $mark; $mark_bytes .= $mark_bytes; }
+        }
+
+        # Token by token, since a pattern over a whole string has a limit on how
+        # many escapes it can hold. What is no number, or stands for a key, is left
+        # for the decoder to refuse.
+        sub mark {
+            my ($t) = @_;
+            return $t unless $marked;
+            my $out = "";
+            while ((pos($t) || 0) < length $t) {
+                if ($t =~ /\G[^"0-9\-]+/gc) { $out .= $&; }
+                elsif ($t =~ /\G"/gc) {
+                    $out .= "\"";
+                    $out .= $& while $t =~ /\G(?:[^"\\]+|\\.)/gcs;
+                    return $t unless $t =~ /\G"/gc;
+                    $out .= "\"";
+                }
+                elsif ($t =~ /\G-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?(?![0-9.eE+\-])(?!\s*:)/gc) {
+                    $out .= "\"$mark_bytes$&\"";
+                }
+                else { $t =~ /\G[0-9\-][0-9.eE+\-]*/gc; $out .= $&; }
+            }
+            return $out;
+        }
+        sub is_marked { my ($v) = @_; return $marked && defined $v && !ref($v) && index($v, $mark) == 0; }
+
+        # The JSON text of a value.
+        sub text {
+            my ($v) = @_;
+            my $t = $coder->encode($v);
+            $t =~ s/"\Q$mark\E([^"]*)"/$1/g if $marked;
+            $t =~ s/\x7f/\\u007f/g;
+            $t .= "\n" unless $t =~ /\n\z/;
+            return $t;
         }
 
         # Walk a path, its segments joined by the unit separator. Returns (found, value) so an absent key is told
@@ -110,35 +151,19 @@ _json_pl() {
             return "boolean" if JSON::PP::is_bool($v);
             return "object"  if ref($v) eq "HASH";
             return "array"   if ref($v) eq "ARRAY";
+            return "number"  if is_marked($v);
             # Perl keeps what the decoder made a number apart from what it made a
-            # string only in the flags of the scalar, and a number too long for
-            # a native one comes as an object. Reading the text of the value
-            # called the string `"1"` a number.
-            return "number"  if ref($v) =~ /^Math::Big/;
+            # string only in the flags of the scalar. Reading the text of the
+            # value called the string `"1"` a number.
             my $f = B::svref_2object(\$v)->FLAGS;
             return "number"  if ($f & (B::SVp_IOK | B::SVp_NOK)) && !($f & B::SVp_POK);
             return "string";
         }
 
-        # Whether a node is, or holds, a number perl does not print as it was
-        # written: a fraction or an exponent comes back as an object, and `-0`
-        # as 0, which is told from a plain 0 by the text of the document.
-        sub odd {
-            my ($v, $doc) = @_;
-            return 1 if ref($v) =~ /^Math::Big/;
-            if (ref($v) eq "ARRAY") { odd($_, $doc) && return 1 for @$v; return 0; }
-            if (ref($v) eq "HASH")  { odd($_, $doc) && return 1 for values %$v; return 0; }
-            return 0 unless kind($v) eq "number";
-            return $v == 0 && $doc =~ /-0(?![0-9.eE])/ ? 1 : 0;
-        }
-
+        # A string bare, and everything else as JSON text.
         sub emit {
             my ($v) = @_;
-            if (!defined $v)                { print "null\n"; }
-            elsif (JSON::PP::is_bool($v))   { print($v ? "true\n" : "false\n"); }
-            elsif (ref($v))                 { print $coder->encode($v), "\n"; }
-            elsif (kind($v) eq "number")    { print "$v\n"; }
-            else                            { print "$v\n"; }
+            print kind($v) eq "string" ? "$v\n" : text($v);
         }
 
         if ($op eq "valid") {
@@ -146,7 +171,7 @@ _json_pl() {
             exit 0;
         }
 
-        my $data = eval { $in->decode($args[0]) };
+        my $data = eval { $in->decode(mark($args[0])) };
         exit 1 unless defined $data || !$@;
         exit 1 if $@;
 
@@ -155,13 +180,9 @@ _json_pl() {
         # characters too, or `é` on argv is two bytes that match no key.
         utf8::decode($path);
 
-        if ($op eq "get" || $op eq "getn") {
+        if ($op eq "get") {
             my ($found, $v) = walk($data, $path);
             exit 1 unless $found;
-            # A number is spelled by the document, and perl respells it, `1e3` as
-            # `1000`, in a container as much as alone. 7 says so where the node
-            # is or holds one, and the caller has it read again.
-            exit 7 if $op eq "get" && odd($v, $args[0]);
             emit($v);
         } elsif ($op eq "keys") {
             my ($found, $v) = walk($data, $path);
@@ -183,16 +204,17 @@ _json_pl() {
             elsif ($k eq "null")     { print "0\n"; }
             else                      { exit 1; }
         } elsif ($op eq "pretty") {
-            print JSON::PP->new->canonical->pretty->encode($data);
+            $coder->indent->indent_length(2)->space_after;
+            print text($data);
         } elsif ($op eq "compact") {
-            print $coder->encode($data), "\n";
+            print text($data);
         } elsif ($op eq "set" || $op eq "delete") {
             my @parts = grep { $_ ne "" } split /\x1f/, $path;
             if ($op eq "set") {
                 my $raw = $args[2];
-                my $value = eval { $in->decode($raw) };
+                my $value = $args[3] eq "json" ? eval { $in->decode(mark($raw)) } : undef;
                 # Not JSON, so the text itself, as characters like the rest.
-                if ($@) { utf8::decode($raw); $value = $raw; }
+                if ($args[3] ne "json" || $@) { utf8::decode($raw); $value = $raw; }
                 # Make what is not there, the way jq does: a missing key or a
                 # null becomes an array when the next segment is a number and an
                 # object otherwise, and an array grows, padded with null. A
@@ -229,30 +251,26 @@ _json_pl() {
                     delete $current->{$last};
                 }
             }
-            print $coder->encode($data), "\n";
+            print text($data);
         } elsif ($op eq "merge") {
-            my $other = $in->decode($args[1]);
+            my $other = $in->decode(mark($args[1]));
             exit 1 unless ref($data) eq "HASH" && ref($other) eq "HASH";
             # Shallow, matching the other two: the right operand replaces a key
             # rather than merging into it.
             @{$data}{keys %$other} = values %$other;
-            print $coder->encode($data), "\n";
+            print text($data);
         } else {
             exit 2;
         }
         exit 0;
     ' "$op" "$@" 2>/dev/null || rc=$?
     # perl's own statuses, 255 where it died among them, never get out.
-    [ "$rc" -eq 0 ] || [ "$rc" -eq 7 ] || rc=1
+    [ "$rc" -eq 0 ] || rc=1
     return "$rc"
 }
 
-# 7 is a number, or a container holding one, that perl would respell; see
-# `_json_read` in `json.sh`, which has it read again. `getn` keeps perl's own
-# spelling, for a shell without the reader in bash.
 _json_get_perl()     { _json_pl get "$1" "${2:-}"; }
-_json_getn_perl()    { _json_pl getn "$1" "${2:-}"; }
-_json_set_perl()     { _json_pl set "$1" "$2" "$3"; }
+_json_set_perl()     { _json_pl set "$1" "$2" "$3" "$4"; }
 _json_keys_perl()    { _json_pl keys "$1" "${2:-}"; }
 _json_valid_perl()   { _json_pl valid "$1"; }
 _json_pretty_perl()  { _json_pl pretty "$1"; }

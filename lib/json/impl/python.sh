@@ -56,6 +56,9 @@ import json
 import os
 import sys
 
+# As deep as the parser goes, which the writer here has a frame a level for.
+sys.setrecursionlimit(5000)
+
 op = sys.argv[1]
 # The heredoc that carries the document ends it with one newline of its own. A
 # document that is not UTF-8 is not JSON.
@@ -70,8 +73,8 @@ args = [document] + sys.argv[2:]
 
 
 # A number as the document spelled it. Python reads `1e3` as 1000.0 and `-0` as 0,
-# so a read that prints a number keeps the text of each one it parses, here, and
-# `dump` and `emit` print it back as it came.
+# so the text of each one parsed is kept, here, and `dump` and `emit` print it
+# back as it came.
 class Num:
     __slots__ = ("text",)
 
@@ -79,36 +82,33 @@ class Num:
         self.text = text
 
 
-def dump(value):
-    """Compact, keys sorted, text left as UTF-8; a `Num` as it was written."""
-    if isinstance(value, dict):
-        return "{" + ",".join(
-            json.dumps(k, ensure_ascii=False) + ":" + dump(value[k])
-            for k in sorted(value)) + "}"
-    if isinstance(value, list):
-        return "[" + ",".join(dump(v) for v in value) + "]"
+def quoted(text):
+    """A string as JSON text: characters as themselves, a control character as an
+    escape, and U+007F with them, which python leaves as it is."""
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def dump(value, step="", pad=""):
+    """The value as JSON text, keys sorted: compact, or indented by `step`."""
+    inner = pad + step
+    first, last, colon = ("\n" + inner, "\n" + pad, ": ") if step else ("", "", ":")
+    if isinstance(value, dict) and value:
+        return "{" + ",".join([
+            first + quoted(k) + colon + dump(value[k], step, inner)
+            for k in sorted(value)]) + last + "}"
+    if isinstance(value, list) and value:
+        return "[" + ",".join([first + dump(v, step, inner) for v in value]) + last + "]"
     if isinstance(value, Num):
         return value.text
-    return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, str):
+        return quoted(value)
+    return json.dumps(value)
 
 
 def emit(value):
-    if isinstance(value, (dict, list)):
-        print(dump(value))
-    elif value is None:
-        print("null")
-    elif value is True:
-        print("true")
-    elif value is False:
-        print("false")
-    elif isinstance(value, Num):
-        print(value.text)
-    elif isinstance(value, str):
-        # Bare, the way jq -r gives it, so a string is usable as a shell value
-        # without stripping quotes off it first.
-        print(value)
-    else:
-        print(json.dumps(value))
+    # A string bare, the way jq -r gives it, so it is usable as a shell value
+    # without stripping quotes off it first.
+    print(value if isinstance(value, str) else dump(value))
 
 
 def is_index(part):
@@ -205,10 +205,8 @@ def refuse(name):
     raise ValueError(name)
 
 
-def load(text, keep=False):
-    if keep:
-        return json.loads(text, parse_constant=refuse, parse_int=Num, parse_float=Num)
-    return json.loads(text, parse_constant=refuse)
+def load(text):
+    return json.loads(text, parse_constant=refuse, parse_int=Num, parse_float=Num)
 
 
 def main():
@@ -216,7 +214,7 @@ def main():
         load(args[0])
         return 0
 
-    data = load(args[0], op == "get")
+    data = load(args[0])
     path = args[1] if len(args) > 1 else ""
 
     if op == "get":
@@ -242,15 +240,16 @@ def main():
         else:
             return 1
     elif op == "pretty":
-        print(json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False))
+        print(dump(data, "  "))
     elif op == "compact":
         print(dump(data))
     elif op == "set":
-        raw = args[2]
-        try:
-            value = load(raw)
-        except ValueError:
-            value = raw
+        value = args[2]
+        if args[3] == "json":
+            try:
+                value = load(value)
+            except ValueError:
+                pass
         data = assign(data, [p for p in path.split("\x1f") if p], value)
         print(dump(data))
     elif op == "delete":
@@ -283,7 +282,7 @@ NUTSHELL_JSON_DOCUMENT
 }
 
 _json_get_python()     { _json_py get "$1" "${2:-}"; }
-_json_set_python()     { _json_py set "$1" "$2" "$3"; }
+_json_set_python()     { _json_py set "$1" "$2" "$3" "$4"; }
 _json_keys_python()    { _json_py keys "$1" "${2:-}"; }
 _json_valid_python()   { _json_py valid "$1"; }
 _json_pretty_python()  { _json_py pretty "$1"; }

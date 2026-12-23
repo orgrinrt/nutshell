@@ -12,7 +12,7 @@
 # runs under:
 #
 #   - each backend named outright, `_JSON_IMPL`, which skips the reader in bash
-#     that answers first for a small document, and
+#     that answers first for a small document, once more with no other there, and
 #   - each backend picked as `deps` does, with the others hidden, which has that
 #     reader in front of it.
 #
@@ -74,6 +74,11 @@ get~{"a":-0}~a~0~-0
 get~{"a":1e999}~a~0~1e999
 get~{"a":12345678901234567890}~a~0~12345678901234567890
 get~{"a":[1e3,2.50]}~a~0~[1e3,2.50]
+get~{"a":0.00000001}~a~0~0.00000001
+get~{"a":[0.0000000,10.0000001]}~a~0~[0.0000000,10.0000001]
+get~{"a":[12345678901234567890123,1]}~a~0~[12345678901234567890123,1]
+get~{"a":["1e3","\\\"2.5",-0]}~a~0~["1e3","\\\"2.5",-0]
+get~{"a":["\u007f"]}~a~0~["\u007f"]
 get~{"a":[1e999]}~a~0~[1e999]
 get~{"b":[1.0],"a":2e2}~~0~{"a":2e2,"b":[1.0]}
 get~{"a":{"b":[1,{"c":2}]}}~a.b.1.c~0~2
@@ -96,6 +101,7 @@ length~{"a":false}~a~1~
 length~{"a":1.5}~a~1~
 length~{"a":-3}~a~1~
 length~1e3~~1~
+length~12345678901234567890123~~1~
 length~null~~0~0
 length~"abc"~~0~3
 length~"é"~~0~1
@@ -111,6 +117,7 @@ type~{"a":{"0":1}}~a.0~0~number
 type~{"a":"1"}~a~0~string
 type~{"a":1.0}~a~0~number
 type~{"a":1e3}~a~0~number
+type~{"a":12345678901234567890123}~a~0~number
 type~{"a":[1]}~a.1~1~
 type~{"a":[1]}~a.0~0~number
 type~true~~0~boolean
@@ -185,8 +192,18 @@ _jc_call() {
     printf '%s|%s' "$out" "$rc"
 }
 
+# _jc_hide_the_rest <backend> -> every other tool hidden, and the reader in bash
+# answering nothing it is asked
+_jc_hide_the_rest() {
+    # shellcheck disable=SC2046
+    _hide_tools $(_jc_others "$1")
+    _json_get_bash() { return 3; }
+    _json_floor() { return 3; }
+}
+
 # _jc_rows <mode> <backend> -> one `op|document|path -> got` line per case, the
-# call made under the backend named outright or picked from what deps finds
+# call made under the backend named outright, that with nothing else there to
+# ask, or picked from what deps finds
 _jc_rows() {
     local mode="$1" backend="$2" op doc path rc want
     (
@@ -195,6 +212,7 @@ _jc_rows() {
             _hide_tools $(_jc_others "$backend")
             json_detect
         else
+            [ "$mode" != alone ] || _jc_hide_the_rest "$backend"
             json_detect
             _JSON_IMPL="$backend"
         fi
@@ -286,178 +304,43 @@ it_refuses_a_row_a_backend_gets_wrong() {
     _JC_CASES="$saved"
 }
 
-# --- which backend answers ----------------------------------------------------
+# --- a backend with nobody else to ask ------------------------------------------
 #
-# The rows above agree whoever answers, which also hides a backend that hands
-# every number to the reader in bash: the text is right and the work is a whole
-# parse in bash. So here the reader is replaced by one that notes each call, and
-# a row says whether it was asked.
-
-# _jc_asks <backend> <document> <path> -> `text|status|asked`, asked being 1 where
-# the call went to the reader in bash and 0 where the backend answered
-_jc_asks() {
-    local f out rc=0
-    f="$(mktemp)"
-    out="$(
-        eval "$(declare -f _json_get_bash | sed '1s/^_json_get_bash/_jc_real_reader/')"
-        _json_get_bash() { echo asked >> "$f"; _jc_real_reader "$@"; }
-        json_detect
-        _JSON_IMPL="$1"
-        json_get "$2" "$3" 2>/dev/null
-    )" || rc=$?
-    out="${out//$'\n'/\\n}"
-    printf '%s|%s|%s' "$out" "$rc" "$([ -s "$f" ] && echo 1 || echo 0)"
-    rm -f "$f"
-}
-
-# One row a line: document ~ path ~ text ~ asked by jq ~ asked by python ~ asked
-# by perl. jq 1.7 prints every number as written except an exponent form, so it
-# asks where the document has an exponent outside a string and the node holds a
-# number; perl respells a fraction, an exponent and `-0` and asks for those;
-# python keeps the text of a number as the document gave it and asks nobody.
-# Everything else is the backend's own.
-_JC_ASKS=$(cat <<'CASES'
-{"a":7}~a~7~0~0~0
-{"a":12345678901234567}~a~12345678901234567~0~0~0
-{"a":"v1.2"}~a~v1.2~0~0~0
-{"a":["v1.2",3],"b":1.5}~a~["v1.2",3]~0~0~0
-{"a":{"b":[1,2,{"c":0}]}}~a~{"b":[1,2,{"c":0}]}~0~0~0
-{"a":1.5}~a~1.5~0~0~1
-{"a":1.50}~a~1.50~0~0~1
-{"a":1e-5}~a~1e-5~1~0~1
-{"a":7,"b":1e3}~a~7~1~0~0
-{"a":7,"s":"0e5"}~a~7~0~0~0
-{"a":1e3}~a~1e3~1~0~1
-{"a":-0}~a~-0~0~0~1
-{"a":[1,{"b":2.5}]}~a~[1,{"b":2.5}]~0~0~1
-CASES
-)
-
-_jc_check_asks() {
-    local backend="$1" col="$2" doc path want ask_jq ask_py ask_pl got expect report=""
-    while IFS='~' read -r doc path want ask_jq ask_py ask_pl; do
-        case "$col" in jq) expect="$ask_jq" ;; python) expect="$ask_py" ;; perl) expect="$ask_pl" ;; esac
-        got="$(_jc_asks "$backend" "$doc" "$path")"
-        [ "$got" = "${want}|0|${expect}" ] && continue
-        report+="json_get [${doc}] [${path}] under ${backend}: expected [${want}|0|${expect}], got [${got}]"$'\n'
-    done <<<"$_JC_ASKS"
-    assert_empty "$report" "calls answered by the wrong reader or with the wrong text"
-}
+# The rows above agree whoever answers, which would also hide a backend that has
+# another print what it cannot. So here each runs alone.
 
 #[test]
-it_answers_what_jq_can_spell_itself_without_the_reader_in_bash() {
+it_holds_the_cases_under_jq_alone() {
     deps_has jq || { skip "no jq on this machine"; return 0; }
-    _jc_check_asks jq jq
+    _jc_check alone jq
 }
 
 #[test]
-it_answers_every_number_python_reads_without_the_reader_in_bash() {
+it_holds_the_cases_under_python_alone() {
     { deps_has python3 || deps_has python; } || { skip "no python on this machine"; return 0; }
-    _jc_check_asks python python
+    _jc_check alone python
 }
 
 #[test]
-it_answers_what_perl_can_spell_itself_without_the_reader_in_bash() {
+it_holds_the_cases_under_perl_alone() {
     deps_has perl || { skip "no perl on this machine"; return 0; }
-    _jc_check_asks perl perl
-}
-
-# --- where the reader in bash cannot answer ------------------------------------
-#
-# A shell without it, and a document nested deeper than it holds, get the
-# backend's own spelling of a number it would respell, and a status of 0, in
-# place of nothing. That text is the one place a backend differs, so it is
-# written out per backend here and the header names it.
-
-# _jc_without_reader <backend> <document> <path> -> `text|status` with the reader
-# in bash gone
-_jc_without_reader() {
-    local out rc=0
-    out="$(
-        unset -f _json_get_bash
-        json_detect
-        _JSON_IMPL="$1"
-        json_get "$2" "$3" 2>/dev/null
-    )" || rc=$?
-    printf '%s|%s' "$out" "$rc"
+    _jc_check alone perl
 }
 
 #[test]
-it_spells_a_number_its_own_way_where_there_is_no_reader_in_bash_under_jq() {
-    deps_has jq || { skip "no jq on this machine"; return 0; }
-    assert_eq "$(_jc_alone jq '{"a":1e3}' a)" "1E+3|0"
-    assert_eq "$(_jc_alone jq '{"a":7}' a)" "7|0"
-    assert_eq "$(_jc_alone jq '{"a":[1e3,2]}' a)" "[1E+3,2]|0"
-}
-
-#[test]
-it_spells_a_number_its_own_way_where_there_is_no_reader_in_bash_under_perl() {
-    deps_has perl || { skip "no perl on this machine"; return 0; }
-    assert_eq "$(_jc_alone perl '{"a":1e3}' a)" "1000|0"
-    assert_eq "$(_jc_alone perl '{"a":7}' a)" "7|0"
-}
-
-#[test]
-it_has_python_print_what_the_reader_in_bash_cannot_for_jq_and_perl() {
-    { deps_has python3 || deps_has python; } || { skip "no python on this machine"; return 0; }
-    deps_has jq && assert_eq "$(_jc_without_reader jq '{"a":1e3}' a)" "1e3|0" "jq, python behind it"
-    deps_has perl && assert_eq "$(_jc_without_reader perl '{"a":1e3}' a)" "1e3|0" "perl, python behind it"
-    return 0
-}
-
-#[test]
-it_keeps_the_text_of_a_number_under_python_with_no_reader_in_bash() {
-    { deps_has python3 || deps_has python; } || { skip "no python on this machine"; return 0; }
-    assert_eq "$(_jc_without_reader python '{"a":1e3}' a)" "1e3|0"
-    assert_eq "$(_jc_without_reader python '{"a":[1.50,-0]}' a)" "[1.50,-0]|0"
-}
-
-# A document nested past what the reader in bash holds, with a number the tool
-# would respell: the tool's text, not nothing.
-_jc_deep() {
-    local open="" close="" i
+it_prints_a_number_as_written_out_of_a_document_the_reader_in_bash_cannot_hold() {
+    # Nested to 450, where the reader holds 400. Not jq, which refuses a document
+    # nested past 256.
+    local open="" close="" i doc backend ran=0
     for (( i = 0; i < 450; i++ )); do open+="["; close+="]"; done
-    printf '{"a":%s,"d":%s%s}' "$1" "$open" "$close"
-}
-
-#[test]
-it_answers_a_respelled_number_of_a_document_the_reader_in_bash_cannot_hold() {
-    local doc; doc="$(_jc_deep 1.50)"
-    # Not jq, which refuses a document nested past 256 before the reader in bash
-    # could have been asked. The reader holds 400 levels and this goes to 450.
-    if { deps_has python3 || deps_has python; }; then
-        # python keeps the text of the number, reader or no reader
-        assert_eq "$(_jc_call_under python get "$doc" a)" "1.50|0" "python past the reader's depth"
-        assert_eq "$(_jc_without_reader python "$doc" a)" "1.50|0" "python, no reader"
-    fi
-    if deps_has perl; then
-        # perl prints 1.5 where the reader would print 1.50, so the text says
-        # which of them answered. With python to hand perl asks it where the
-        # reader cannot; with none it gives its own.
-        if { deps_has python3 || deps_has python; }; then
-            assert_eq "$(_jc_call_under perl get "$doc" a)" "1.50|0" "perl, python to hand"
-        fi
-        assert_eq "$(_jc_alone perl "$doc" a)" "1.5|0" "perl, nobody else to ask"
-    fi
-}
-
-# _jc_alone <backend> <document> <path> -> `text|status` with python hidden and
-# the reader in bash gone: nothing is left to print a number as written
-_jc_alone() {
-    local out rc=0
-    out="$(
-        _hide_tools python python3
-        unset -f _json_get_bash
-        json_detect
-        _JSON_IMPL="$1"
-        json_get "$2" "$3" 2>/dev/null
-    )" || rc=$?
-    printf '%s|%s' "$out" "$rc"
-}
-
-# _jc_call_under <backend> <op> <document> <path> -> `text|status`, the backend named outright
-_jc_call_under() {
-    local out rc=0
-    out="$(json_detect; _JSON_IMPL="$1"; json_"$2" "$3" "$4" 2>/dev/null)" || rc=$?
-    printf '%s|%s' "$out" "$rc"
+    doc="{\"a\":1.50,\"d\":${open}${close}}"
+    for backend in python perl; do
+        case "$backend" in
+            python) { deps_has python3 || deps_has python; } || continue ;;
+            perl) deps_has perl || continue ;;
+        esac
+        ran=1
+        assert_eq "$(_jc_hide_the_rest "$backend"; json_detect; _JSON_IMPL="$backend"; json_get "$doc" a 2>/dev/null; echo "$?")" $'1.50\n0' "$backend"
+    done
+    [ "$ran" = 1 ] || skip "no python or perl on this machine"
 }

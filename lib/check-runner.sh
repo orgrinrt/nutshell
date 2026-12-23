@@ -848,7 +848,6 @@ print_summary() {
 # grep is over tens of kilobytes of a child's stdout, it depends on quiet mode
 # leaving the line in, on which `grep` is installed, and on the glyph surviving
 # the pipe. A verdict belongs in an exit code.
-#[pub]
 # Usage: refuse_other_root "<check>" -> returns 0 where the root is the directory the check runs in or
 # that one is no project; else says which it would read and exits 1
 #[pub]
@@ -863,6 +862,7 @@ refuse_other_root() {
     exit_with_status
 }
 
+#[pub]
 # Usage: exit_with_status -> does not return; exits 0 clean, 1 on failures, 2 on warnings only
 exit_with_status() {
     [[ $TESTS_FAILED -gt 0 ]] && exit 1

@@ -54,11 +54,11 @@ _toml_cache_at() {
 }
 
 # What parsed a kept tree: the floor's directory and the bash that ran it, and,
-# for a tree made from a tool's JSON, the tool and its path.
+# for a tree made from a tool's JSON, the tool, its path and the version it says.
 # _toml_cache_by [tool] -> `_tcb`
 _toml_cache_by() {
     _tcb="${_TOML_CACHE_FLOOR}|${BASH_VERSION}"
-    [[ -z "${1-}" ]] || _tcb+="|${_TOML_BACKEND}|${_TOML_TOOL}"
+    [[ -z "${1-}" ]] || _tcb+="|${_TOML_BACKEND}|${_TOML_TOOL}|${_TOML_TOOL_SAYS-}"
 }
 
 # What this process has already read and trusted, by the kept file's path: the
@@ -70,7 +70,7 @@ _toml_cache_by() {
 # in entries and in the size of one, both texts together, and a subshell's additions are gone with it.
 declare -gA _TOML_CACHE_TEXT=() _TOML_CACHE_KEPT=()
 _TOML_CACHE_ENTRIES=32
-_TOML_CACHE_BYTES=131072
+_TOML_CACHE_CHARS=131072
 
 # _toml_cache_recall <kept file> <text> -> `_tcm`, what was read from it for that text
 _toml_cache_recall() {
@@ -80,7 +80,7 @@ _toml_cache_recall() {
 
 # _toml_cache_remember <kept file> <text> <what was kept>
 _toml_cache_remember() {
-    (( ${#2} + ${#3} <= _TOML_CACHE_BYTES )) || return 0
+    (( ${#2} + ${#3} <= _TOML_CACHE_CHARS )) || return 0
     if [[ -z "${_TOML_CACHE_KEPT[$1]+x}" ]] && (( ${#_TOML_CACHE_KEPT[@]} >= _TOML_CACHE_ENTRIES )); then
         _TOML_CACHE_TEXT=() _TOML_CACHE_KEPT=()
     fi
@@ -158,7 +158,10 @@ _toml_cache_load() {
     # The first line returns from here where the text or the parser differ,
     # before a single array is touched. One cut short or garbled stops part of
     # the way, quietly, and the tree it left half in place is no file's.
-    eval "$_tcm" 2>/dev/null || { _TOML_ID=""; return 1; }
+    # One cut short at the end of a line runs without a fault, so the last line of
+    # a whole one says it was reached.
+    local _tc_whole=0
+    eval "$_tcm" 2>/dev/null && (( _tc_whole )) || { _TOML_ID=""; return 1; }
     (( ! fresh )) || _toml_cache_remember "$_tca" "$_tc_src" "$_tcm"
     _TOML_ID="${kind:+json$_TOML_US}$f" _TOML_SRC="$_tc_src" _TOML_RC=0 _TOML_ERR=""
     return 0
@@ -191,7 +194,7 @@ _toml_cache_store() {
             done
             printf '_TOML_HDR=('
             for k in "${_TOML_HDR[@]}"; do printf '%q ' "$k"; done
-            printf ') _TOML_JL=%d\n' "${_TOML_JL:-0}"
+            printf ') _TOML_JL=%d\n_tc_whole=1\n' "${_TOML_JL:-0}"
         } > "$tmp" || { rm -f "$tmp"; exit 0; }
         mv -f "$tmp" "$_tca" || rm -f "$tmp"
     ) 2>/dev/null

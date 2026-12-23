@@ -175,6 +175,9 @@ _toml_tool_pick() {
         _toml_tool_json() { return 3; }
         _TOML_BACKEND=bash
     fi
+    # What tells one build of the tool from the next at the same path, for what is
+    # kept of its answers: the time on a binary is often the one it was built at.
+    [[ "$_TOML_BACKEND" == bash ]] || _TOML_TOOL_SAYS="$("$_TOML_TOOL" --version </dev/null 2>/dev/null)"
     [[ "${1-}" == --choose ]] || _toml_tool_json "$@"
 }
 
@@ -229,6 +232,8 @@ _toml_open_values() {
     # ever the answer of the tool that would be run now.
     _TOML_ID=""
     [[ -n "$_TOML_BACKEND" ]] || _toml_tool_pick --choose
+    # Set again: the pick may have had deps read its pins through the floor.
+    _TOML_FROM=json
     case "$_TOML_BACKEND" in
         taplo|yq) _toml_cache_load "$f" "$c" tool && return 0 ;;
     esac
@@ -238,7 +243,6 @@ _toml_open_values() {
     # slower, is one with a backslash and those letters in a string.
     if _toml_tool_json "$body" && [[ "$_tt_json" != *'\u0000'* ]] && use super::toml::impl::from_json super::toml::impl::left_out \
         && _toml_json_tree "$f" "$_tt_json" && { [[ -n "${_TOML_K[R]}" ]] || ! _toml_left_all "$f" "$body"; }; then
-        # Set again: the pick may have had deps read its pins through the floor.
         _TOML_ID="json$_TOML_US$f" _TOML_SRC="$c" _TOML_RC=0 _TOML_FROM=json
         _toml_cache_store "$f" "$c" tool
         return 0

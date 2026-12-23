@@ -107,6 +107,8 @@ set~{"a":1} x~a~2~1~
 set~{"a":1}{"b":2}~a~2~1~
 set~nope~a~2~1~
 merge~{"a":1,"c":{"x":1}}~{"b":2,"c":{"y":2}}~~0~{"a":1,"b":2,"c":{"y":2}}
+merge~{"a":1}~~~0~{"a":1}
+merge~~{"a":1}~~0~{"a":1}
 merge~{"a":1}~[1]~~1~
 merge~[1]~{"a":1}~~1~
 merge~[1]~[2]~~1~
@@ -246,6 +248,55 @@ it_tells_a_replaced_byte_from_the_character_itself_in_a_large_document() {
         assert_eq "$(json_get $'{"a":"\xff","b":"'"$pad"'"}' a; echo "$?")" "1" "the byte, under $backend"
     done
     json_detect
+}
+
+#[test]
+it_gives_a_long_text_back_whole_on_every_backend() {
+    # jq reads its input in pieces, and a character across the end of one came out
+    # as two U+FFFD from a document read as text, in what a write printed and a
+    # get found alike. Characters of two, three and four bytes, each at every
+    # place it can fall, past the size the reader in bash answers for.
+    local -a tools=()
+    mapfile -t tools < <(_jw_backends)
+    if (( ${#tools[@]} == 0 )); then skip "no jq, python or perl on this machine"; return 0; fi
+    local backend ch pad s doc
+    for backend in "${tools[@]}"; do
+        json_detect
+        _JSON_IMPL="$backend"
+        for ch in é 漢 😀; do
+            for pad in "" x xx xxx; do
+                printf -v s '%*s' 20000 ''
+                s="$pad${s// /"$ch"}"
+                doc="{\"a\":\"$s\",\"b\":1}"
+                [[ "$(json_get "$doc" a)" == "$s" ]]; assert_eq "$?" "0" "get, $ch after [$pad], under $backend"
+                [[ "$(json_delete "$doc" b)" == "{\"a\":\"$s\"}" ]]; assert_eq "$?" "0" "delete, $ch after [$pad], under $backend"
+            done
+            [[ "$(json_set "$doc" b 2)" == "{\"a\":\"$s\",\"b\":2}" ]]; assert_eq "$?" "0" "set, $ch, under $backend"
+            [[ "$(json_compact "$doc")" == "$doc" ]]; assert_eq "$?" "0" "compact, $ch, under $backend"
+            [[ "$(json_merge "$doc" '{"b":2}')" == "{\"a\":\"$s\",\"b\":2}" ]]; assert_eq "$?" "0" "merge, $ch, under $backend"
+            [[ "$(json_pretty "$doc")" == *"$s"* ]]; assert_eq "$?" "0" "pretty, $ch, under $backend"
+        done
+    done
+    json_detect
+}
+
+#[test]
+it_leaves_a_file_as_it_was_where_there_is_nothing_to_write_to_it() {
+    local backend d doc rc
+    d="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-jw.XXXXXX")"
+    for backend in $(_jw_backends); do
+        json_detect
+        _JSON_IMPL="$backend"
+        for doc in '{"a":1}{"b":2}' nope $'{"a":"\xff"}' ''; do
+            printf 'kept' > "$d/f.json"
+            rc=0; json_write "$doc" "$d/f.json" 2>/dev/null || rc=$?
+            assert_eq "$rc $(cat "$d/f.json")" "1 kept" "[$doc] under $backend"
+        done
+        assert_ok json_write '{"a":1}' "$d/f.json"
+        assert_eq "$(json_compact "$(cat "$d/f.json")")" '{"a":1}'
+    done
+    json_detect
+    rm -rf "$d"
 }
 
 #[test]

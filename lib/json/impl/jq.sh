@@ -65,8 +65,11 @@ _jq_path() {
 
 # One jq run per call, and one program that every call reads its document with.
 #
-# The document is read as text and parsed by `fromjson`, which takes exactly one
-# value: trailing text, a second value and nothing at all are all "not JSON".
+# The document goes in twice. jq reads it as JSON, and it is one value and no
+# more: trailing text, a second value and nothing at all are all "not JSON". And
+# it stands as text in `$raw`, which only the checks look at: read as text, a
+# character that falls across jq's read buffer comes out as U+FFFD, in jq 1.7 with
+# `-R` past about 8 KB, so nothing a caller gets is ever taken from there.
 # jq's own reader is more generous than JSON is (`01`, `.5`, `1.`, `+1`, `NaN`
 # and `Infinity` are all numbers to it), so the text is checked first against
 # what JSON allows, by one anchored pattern with no backtracking. A `gsub` and
@@ -74,10 +77,9 @@ _jq_path() {
 # small tokens took minutes.
 #
 # jq reads a byte that is not UTF-8 as U+FFFD and says nothing, and a document
-# with one is not JSON. A text that holds U+FFFD may be one of those or may hold
-# the character itself, which only the bytes tell, so the run ends with 8 and
-# `_jq_doc` looks at them, then runs again with `$sure`. A document without that
-# character, which is nearly every one, costs one search for it.
+# with one is not JSON. A document that comes to hold U+FFFD may have had one of
+# those or the character itself, which only the bytes tell, so the run ends with
+# 8 and `_jq_doc` looks at them, then runs again with `$sure`.
 #
 # A path is walked here, in jq, by what each node is: a segment of digits
 # indexes an array and is just a key on an object, `"0"` included, and any other
@@ -111,9 +113,12 @@ def odd:
     else [.. | numbers | tojson | select(test("[.eE]|[0-9]{16}"))] | length > 0 end;
 def blank: test("[^ \\t\\r\\n]") | not;
 def doc:
-    if ($sure | not) and contains("\ufffd") then "" | halt_error(8)
-    elif strict and (blank | not) then (try fromjson catch nope)
-    else nope end;
+    if $raw | (strict | not) or blank then nope
+    else ([try limit(2; inputs) catch nope]) as $all
+        | if ($all | length) != 1 then nope else $all[0] end
+        | if ($sure | not) and ($raw | contains("\ufffd")) and (tojson | contains("\ufffd"))
+          then "" | halt_error(8) else . end
+    end;
 # A value given to a write: the JSON it is, and a string where it is none.
 def value: . as $t | if strict and (blank | not) then (try fromjson catch $t) else $t end;
 def segs: $segs | split("\u001f") | map(select(. != ""));
@@ -137,8 +142,11 @@ _jq_doc() {
     local json="$1" segs="${2:-}" program="$3" sure=false rc=0
     shift 3
     while :; do
-        printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -R -s -S --arg segs "$segs" --argjson sure "$sure" "$@" \
-            ". as \$raw | ${_JQ_READ_DEFS} $program" 2>/dev/null || rc=$?
+        printf '%s\n' "$json" | "${_TOOL_PATH_jq}" -n -S --rawfile raw /dev/fd/3 \
+            --arg segs "$segs" --argjson sure "$sure" "$@" "${_JQ_READ_DEFS} $program" \
+            3<<NUTSHELL_JSON_DOCUMENT 2>/dev/null || rc=$?
+${json}
+NUTSHELL_JSON_DOCUMENT
         [ "$rc" -eq 8 ] && [ "$sure" = false ] || break
         _json_utf8 "$json" || return 1
         sure=true rc=0

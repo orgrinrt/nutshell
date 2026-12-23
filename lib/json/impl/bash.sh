@@ -149,11 +149,13 @@ _json_length_bash() {
 # _jb_utf8_ok <text> -> rc 0 where the text is UTF-8 throughout. Each well
 # formed sequence is replaced by one ASCII byte, so two fragments of a bad one
 # never meet, and any byte above 0x7f left over is bad. The last answer is
-# kept with its text.
+# kept with its text. The cost grows faster than the length, so a long text is
+# asked about the other way.
 _JB_U8_TEXT="" _JB_U8_RC=0
 _jb_utf8_ok() {
     local LC_ALL=C s="$1" c=$'[\x80-\xbf]'
     [[ "$s" == *[$'\x80'-$'\xff']* ]] || return 0
+    if (( ${#s} > 32768 )); then use super::json::utf8 && _json_utf8 "$s"; return; fi
     [[ "$s" == "$_JB_U8_TEXT" ]] && return "$_JB_U8_RC"
     s="${s//$'\xf0'[$'\x90'-$'\xbf']$c$c/.}"
     s="${s//[$'\xf1'-$'\xf3']$c$c$c/.}"

@@ -71,7 +71,9 @@
 #
 # The writers read a document by the same rule and refuse with 1 what is not one
 # JSON value, and a tool's own status never gets out of them either. A path
-# or a value that is not UTF-8 is refused, since no document can hold it.
+# or a value that is not UTF-8 is refused, since no document can hold it. What a
+# number looks like in a written document is still the tool's: `1e3` comes out
+# `1E+3`, `1000.0` or `1000`, and so does the layout of `json_pretty`.
 # =============================================================================
 
 # Prevent multiple inclusion
@@ -392,7 +394,9 @@ json_delete() {
 # Returns: Merged JSON object; status 1 where either is not an object, 2 with
 # none of jq, python or perl
 json_merge() {
-    local json1="${1:-\{\}}" json2="${2:-\{\}}"
+    local json1="${1:-}" json2="${2:-}"
+    [ -n "$json1" ] || json1='{}'
+    [ -n "$json2" ] || json2='{}'
     _json_needs_tool json_merge || return 2
     use super::json::utf8 && _json_utf8 "$json2" || return 1
     "_json_merge_${_JSON_NOW}" "$json1" "$json2"
@@ -423,8 +427,8 @@ json_compact() {
 #[pub]
 # Write JSON to a file (pretty printed)
 # Usage: json_write '{"a":1}' "/path/to/file.json"
-# Returns: 0 on success, 1 on failure, 2 with none of jq, python or perl, and
-# then the file is not touched
+# Returns: 0 on success, 1 on failure, 2 with none of jq, python or perl. The
+# file is not touched where the text is not JSON or nothing here can write it
 json_write() {
     local json="${1:-}"
     local file="${2:-}"
@@ -432,7 +436,9 @@ json_write() {
     _json_needs_tool json_write || return 2
     [ -z "$file" ] && return 1
 
-    json_pretty "$json" > "$file"
+    local text
+    text="$(json_pretty "$json")" || return 1
+    printf '%s\n' "$text" > "$file"
 }
 
 #[pub]

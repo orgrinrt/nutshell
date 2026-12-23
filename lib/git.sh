@@ -485,6 +485,10 @@ git_unpushed() {
 # The paths are git's own, from the top of the repository wherever this is called,
 # and a directory is all under it; none is the whole commit. A file is as a checkout
 # would write it, but for one that git-lfs keeps, which is left the pointer it is.
+#
+# As a checkout, it runs the filters the attributes name and the repository's
+# `post-index-change` hook, with `GIT_WORK_TREE` the directory. Where it fails partway,
+# what was written by then stays, and so does a directory it made.
 # Usage: git_export dev "$dir" [path...] -> writes them; returns 1 where the ref is none or a path names nothing in it, 2 where this is no repository
 git_export() {
     local ref="${1:-}" dir="${2:-}" index rc=0

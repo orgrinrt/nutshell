@@ -803,3 +803,40 @@ it_refuses_a_key_the_reader_could_not_read_back() {
     assert_eq "$_TW_RC" "0"
     assert_eq "$_TW_SAME" "1"
 }
+
+# --- line ends, and the mark at the head -------------------------------------
+
+# _tw_after <content> <fn> <args...> -> `_tw_b`, the bytes of the file after
+_tw_after() {
+    local d fn="$2"; d="$(_tw_dir)"
+    printf '%b' "$1" > "$d/t.toml"
+    shift 2
+    "$fn" "$d/t.toml" "$@"
+    _tw_bytes "$d/t.toml"
+    rm -rf "$d"
+}
+
+#[test]
+it_ends_every_line_it_adds_as_the_files_lines_end() {
+    _tw_after 'a = 1\r\nb = 2\r\n' toml_set t.n 9
+    assert_eq "$_tw_b" $'a = 1\r\nb = 2\r\n\r\n[t]\r\nn = 9\r\n'
+    _tw_after 'a = 1\r\nb = 2' toml_set t.n 9
+    assert_eq "$_tw_b" $'a = 1\r\nb = 2\r\n\r\n[t]\r\nn = 9'
+    _tw_after '\r\n' toml_set a 1
+    assert_eq "$_tw_b" $'a = 1\r\n\r\n'
+    _tw_after '[t]\r\nn = 1\r\n' toml_set a 1
+    assert_eq "$_tw_b" $'a = 1\r\n[t]\r\nn = 1\r\n'
+    _tw_after 'a = 1\r\nb = 2\r\n' toml_set a $'[\n1,\r\n2]'
+    assert_eq "$_tw_b" $'a = [\r\n1,\r\n2]\r\nb = 2\r\n'
+    # And no return where the file has none.
+    _tw_after 'a = 1\nb = 2\n' toml_set a $'[\r\n1,\n2]'
+    assert_eq "$_tw_b" $'a = [\n1,\n2]\nb = 2\n'
+}
+
+#[test]
+it_keeps_the_mark_of_a_file_whose_only_key_goes() {
+    _tw_after '\xef\xbb\xbfa = 1\r\n' toml_unset a
+    assert_eq "$_tw_b" $'\xef\xbb\xbf'
+    _tw_after '\xef\xbb\xbf' toml_set a 1
+    assert_eq "$_tw_b" $'\xef\xbb\xbfa = 1\n'
+}

@@ -187,28 +187,39 @@ _tw_out() {
     mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
 }
 
-# _tw_edit <first> <last> [line] -> `_tw_lines` with lines <first> to <last>
-# swapped for the line, or dropped without one; <last> one before <first> puts
-# the line in between. The new line ends in `\r` where the one before it does,
-# and the file's BOM stays at the head of the file. A line put after a last line
-# with no end gives that one an end, spelled as on the line above it.
+# _tw_edit <first> <last> [text] -> `_tw_lines` with lines <first> to <last>
+# swapped for the text, or dropped without one; <last> one before <first> puts
+# the text in between. The text is one entry, over as many lines as it takes.
+#
+# Every line of it ends in `\r` where the line before it does, or the line after
+# where none is before, and the file's BOM stays at the head of the file, alone
+# where nothing else is left. A text put after a last line with no end gives that
+# one an end, spelled as on the line above it.
 _tw_edit() {
-    local a="$1" b="$2" new=("${@:3}") bom=$'\xef\xbb\xbf'
-    if (( ${#new[@]} && b >= 0 )); then
-        if [[ "${_tw_lines[b]}" == *$'\r' ]]; then
-            new[0]+=$'\r'
-        elif (( a > b && b && b == ${#_tw_lines[@]} - 1 )) && [[ -z "$_tw_end" && "${_tw_lines[b-1]}" == *$'\r' ]]; then
-            _tw_lines[b]+=$'\r'
+    local a="$1" b="$2" new=("${@:3}") bom=$'\xef\xbb\xbf' n=${#_tw_lines[@]} cr="" end="" text
+    if (( ${#new[@]} )); then
+        if [[ "${_tw_lines[b < 0 ? 0 : b]-}" == *$'\r' ]]; then
+            cr=$'\r' end=$'\r'
+        elif (( b > 0 && b == n - 1 )) && [[ -z "$_tw_end" && "${_tw_lines[b-1]}" == *$'\r' ]]; then
+            cr=$'\r'
+            (( a <= b )) || _tw_lines[b]+=$'\r'
         fi
+        text="${new[0]}"
+        [[ -z "$cr" || "$text" != *"$_TW_NL"* ]] || str_replace "$text" "$_TW_NL" $'\r\n' text
+        new[0]="$text$end"
     fi
     if (( a == 0 )) && [[ "${_tw_lines[0]-}" == "$bom"* ]]; then
         _tw_lines[0]="${_tw_lines[0]#"$bom"}"
         if (( ${#new[@]} )); then new[0]="$bom${new[0]}"
-        elif (( b + 1 < ${#_tw_lines[@]} )); then _tw_lines[b+1]="$bom${_tw_lines[b+1]}"
+        elif (( b + 1 < n )); then _tw_lines[b+1]="$bom${_tw_lines[b+1]}"
+        else new=("$bom") _tw_end=""
         fi
     fi
     _tw_lines=("${_tw_lines[@]:0:a}" ${new[@]+"${new[@]}"} "${_tw_lines[@]:b+1}")
 }
+
+# _tw_append <text> -> `_tw_lines` with the text after the last of them
+_tw_append() { _tw_edit "${#_tw_lines[@]}" "$(( ${#_tw_lines[@]} - 1 ))" "$1"; }
 
 #[pub]
 # Write a value, leaving the rest of the file as it was.
@@ -257,8 +268,9 @@ _tw_put() {
         e="${_TOML_E[$_tw_parent]}"
         _tw_edit $(( e + 1 )) "$e" "${_tw_leaf} = ${written}"
     else
-        (( ${#_tw_lines[@]} )) && _tw_lines+=("")
-        _tw_lines+=("[${_tw_head}]" "${_tw_leaf} = ${written}")
+        (( ! ${#_tw_lines[@]} )) || _tw_append ""
+        _tw_append "[${_tw_head}]"
+        _tw_append "${_tw_leaf} = ${written}"
     fi
 }
 

@@ -40,7 +40,7 @@ _NUTSHELL_JSON_IMPL_PERL_SH=1
 # The document goes in on stdin: as an argument the kernel caps it at about
 # 128 KB, and a document past that came back as nothing.
 _json_pl() {
-    local op="$1" doc="$2"
+    local op="$1" doc="$2" rc=0
     shift 2
     printf '%s' "$doc" | "${_TOOL_PATH_perl}" -MJSON::PP -e '
         use strict;
@@ -65,6 +65,14 @@ _json_pl() {
         # The document, which comes on stdin, as the first argument.
         binmode(STDIN);
         unshift @args, do { local $/; my $text = <STDIN>; defined $text ? $text : "" };
+
+        # A document that is not UTF-8 is not JSON. The decoder below refuses
+        # most of them and takes a surrogate half and what is past U+10FFFF.
+        if ($args[0] =~ /[^\x00-\x7f]/) {
+            my $text = $args[0];
+            exit 1 unless utf8::decode($text);
+            exit 1 if $text =~ /[\x{D800}-\x{DFFF}]|[^\x{0}-\x{10FFFF}]/;
+        }
 
         # A fraction or an exponent, or a number too long for a native one,
         # becomes an object so that the read can tell it was one. Only a get
@@ -178,13 +186,11 @@ _json_pl() {
             print $coder->encode($data), "\n";
         } elsif ($op eq "set" || $op eq "delete") {
             my @parts = grep { $_ ne "" } split /\x1f/, $path;
-            exit 1 unless @parts;
-            my $last = pop @parts;
-            my $current = $data;
             if ($op eq "set") {
                 my $raw = $args[2];
                 my $value = eval { $in->decode($raw) };
-                $value = $raw if $@;
+                # Not JSON, so the text itself, as characters like the rest.
+                if ($@) { utf8::decode($raw); $value = $raw; }
                 # Make what is not there, the way jq does: a missing key or a
                 # null becomes an array when the next segment is a number and an
                 # object otherwise, and an array grows, padded with null. A
@@ -192,7 +198,7 @@ _json_pl() {
                 # status 1.
                 my $root = [$data];
                 my $slot = \$root->[0];
-                for my $part (@parts, $last) {
+                for my $part (@parts) {
                     my $is_index = $part =~ /^[0-9]+$/;
                     $$slot = $is_index ? [] : {} unless defined $$slot;
                     if (ref($$slot) eq "ARRAY") {
@@ -210,16 +216,21 @@ _json_pl() {
                 $$slot = $value;
                 $data = $root->[0];
             } else {
-                for my $part (@parts) {
-                    if (ref($current) eq "ARRAY") { $current = $current->[$part]; }
-                    else                          { $current = $current->{$part}; }
+                # What leads nowhere, through a missing parent, a scalar or an
+                # index past the end, leaves the document as it was.
+                exit 1 unless @parts;
+                my $last = pop @parts;
+                my ($found, $current) = walk($data, join("\x1f", @parts));
+                if ($found && ref($current) eq "ARRAY") {
+                    splice(@$current, $last, 1) if $last =~ /^[0-9]+\z/ && $last < @$current;
+                } elsif ($found && ref($current) eq "HASH") {
+                    delete $current->{$last};
                 }
-                if (ref($current) eq "ARRAY") { splice(@$current, $last, 1); }
-                else                          { delete $current->{$last}; }
             }
             print $coder->encode($data), "\n";
         } elsif ($op eq "merge") {
             my $other = $in->decode($args[1]);
+            exit 1 unless ref($data) eq "HASH" && ref($other) eq "HASH";
             # Shallow, matching the other two: the right operand replaces a key
             # rather than merging into it.
             @{$data}{keys %$other} = values %$other;
@@ -228,7 +239,10 @@ _json_pl() {
             exit 2;
         }
         exit 0;
-    ' "$op" "$@" 2>/dev/null
+    ' "$op" "$@" 2>/dev/null || rc=$?
+    # perl's own statuses, 255 where it died among them, never get out.
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 7 ] || rc=1
+    return "$rc"
 }
 
 # 7 is a number, or a container holding one, that perl would respell; see

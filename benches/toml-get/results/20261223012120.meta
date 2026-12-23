@@ -1,0 +1,7 @@
+case      twenty reads of one key of a manifest, floor, 5 runs per arm
+size      20
+repeats   5
+baseline  floor, command substitutions, cold
+bash      5.2.21(1)-release
+host      Linux x86_64
+taken     2026-12-23T01:21:20Z

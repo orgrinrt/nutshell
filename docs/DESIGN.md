@@ -72,7 +72,8 @@ Core: may use the two above
                 reader's tree between processes, under the user's cache
                 directory and only where nobody else can write it;
                 toml/write.sh edits in place, rows of an array of tables
-                included (uses string, fs), toml/json.sh converts to JSON with toml/emit.sh,
+                included, a link's target and not the link (uses string,
+                fs), toml/json.sh converts to JSON with toml/emit.sh,
                 and a file of 4 KB or more by toml/large.sh: the JSON kept
                 for its text, or taplo's own JSON where taplo is the
                 reader, else the bash reader. toml/find.sh names
@@ -388,7 +389,7 @@ This enables:
 before every script, about 230ms and 22 files, and a script that called
 `log_info` or `deps_has` with no `use` worked because of it. `prelude.nut` keeps
 that working: one row per module, the name a `use` writes and then the public
-functions that load put in reach, 170 of them. The table is read with `read`,
+functions that load put in reach, 171 of them. The table is read with `read`,
 before any module is loaded, so it needs no parser.
 
 For each function in it that is not already defined, the interpreter defines a

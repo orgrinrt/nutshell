@@ -116,7 +116,8 @@ it_answers_without_reading_the_whole_file() {
     assert_eq "$rc" "2" "the file is one the reader refuses"
     assert_eq "$(toml_row_get "$d/t.toml" t id a n)" "1"
     assert_ok toml_row_set "$d/t.toml" t id a n 7
-    assert_eq "$(cat "$d/t.toml")" $'[[t]]\nid = "a"\nn = 7\n[[t]]\nid = "b"\nn = 1\nn = 2'
+    _rk_bytes "$d/t.toml"
+    assert_eq "$_rk_b" $'[[t]]\nid = "a"\nn = 7\n[[t]]\nid = "b"\nn = 1\nn = 2\n'
     rm -rf "$d"
 }
 
@@ -166,12 +167,14 @@ it_reads_the_whole_file_where_the_lines_cannot_say_which_row_is_which() {
     toml_row_find r id p "$d/value.toml" || rc=$?
     toml_row_set "$d/apart.toml" r id p sub.k 3
     toml_row_set "$d/deep.toml" a.r id q n 5
-    local apart deep; apart="$(cat "$d/apart.toml")"; deep="$(cat "$d/deep.toml")"
+    local apart deep
+    _rk_bytes "$d/apart.toml"; apart="$_rk_b"
+    _rk_bytes "$d/deep.toml"; deep="$_rk_b"
     rm -rf "$d"
     assert_eq "$got" $'deep.toml\ta.r.1\nnested.toml\to.1.r.0\n2'
     assert_eq "$rc" "1"
-    assert_eq "$apart" $'[[r]]\nid = "p"\n[z]\nk = 1\n[r.sub]\nk = 3'
-    assert_eq "$deep" $'[a]\nx = 1\n[[a.r]]\nid = "p"\n[[a.r]]\nid = "q"\nn = 5'
+    assert_eq "$apart" $'[[r]]\nid = "p"\n[z]\nk = 1\n[r.sub]\nk = 3\n'
+    assert_eq "$deep" $'[a]\nx = 1\n[[a.r]]\nid = "p"\n[[a.r]]\nid = "q"\nn = 5\n'
 }
 
 #[test]
@@ -232,11 +235,11 @@ it_refuses_two_rows_that_hold_the_value_and_names_both() {
     local d rc=0 err; d="$(_rk_dir)"
     printf '[[r]]\nid = "a"\n[[r]]\nid = "b"\n[[r]]\nid = "a"\n' > "$d/t.toml"
     err="$(toml_row_set "$d/t.toml" r id a n 1 2>&1)" || rc=$?
-    local body; body="$(cat "$d/t.toml")"
+    _rk_bytes "$d/t.toml"; local body="$_rk_b"
     rm -rf "$d"
     assert_eq "$rc" "2"
     assert_contains "$err" "2 rows of [[r]] have id = a: 0 2"
-    assert_eq "$body" $'[[r]]\nid = "a"\n[[r]]\nid = "b"\n[[r]]\nid = "a"'
+    assert_eq "$body" $'[[r]]\nid = "a"\n[[r]]\nid = "b"\n[[r]]\nid = "a"\n'
 }
 
 #[test]
@@ -259,12 +262,10 @@ it_refuses_what_one_line_cannot_change_by_the_rows_place_in_the_file() {
 }
 
 #[test]
-it_refuses_a_value_that_would_leave_the_row_no_toml() {
-    # The writer takes a text in brackets for an array.
+it_sets_a_text_in_brackets_that_is_no_array_as_a_string() {
     _rk_set T-4 note '[x] done, see [y]'
-    assert_eq "$_RK_RC" "2"
-    assert_contains "$_RK_ERR" "cannot set task.3.note"
-    assert_eq "$_RK_IS" "$_RK_WAS"
+    assert_eq "$_RK_RC$_RK_ERR" "0"
+    assert_eq "$_RK_IS" "$(_rk_swapped 'note = "four"' 'note = "[x] done, see [y]"')"
 }
 
 #[test]
@@ -352,22 +353,17 @@ it_ends_the_line_above_a_last_key_it_takes_out_and_keeps_a_read_only_mode() {
 }
 
 #[test]
-it_refuses_a_value_that_is_no_toml_where_it_read_the_whole_file_too() {
-    local d body rc=0; d="$(_rk_dir)"
+it_sets_a_text_that_is_no_array_where_it_read_the_whole_file_too() {
+    local d n; d="$(_rk_dir)"
     printf '[[x.r]]\nid = "a"\nn = 1' > "$d/t.toml"
-    toml_row_set "$d/t.toml" x.r id a n '[oops]' 2> "$d/err" || rc=$?
-    _rk_bytes "$d/t.toml"; body="$_rk_b"
-    # The refused text is no tree a read of the file as it is would answer from.
-    local n; n="$(toml_row_set "$d/t.toml" x.r id a n '[oops]' 2>/dev/null; toml_get "$d/t.toml" x.r.0.n)"
-    toml_row_set "$d/t.toml" x.r id a n 2
+    # In one shell, so the tree the edit left is the one a read after it would take.
+    toml_row_set "$d/t.toml" x.r id a n '[oops]'
+    toml_get "$d/t.toml" x.r.0.n > "$d/n"
     _rk_bytes "$d/t.toml"
-    local err; err="$(cat "$d/err")"
+    n="$(cat "$d/n")"
     rm -rf "$d"
-    assert_eq "$rc" "2"
-    assert_contains "$err" "cannot set x.r.0.n"
-    assert_eq "$body" $'[[x.r]]\nid = "a"\nn = 1'
-    assert_eq "$n" "1"
-    assert_eq "$_rk_b" $'[[x.r]]\nid = "a"\nn = 2'
+    assert_eq "$n" "[oops]"
+    assert_eq "$_rk_b" $'[[x.r]]\nid = "a"\nn = "[oops]"'
 }
 
 #[test]
@@ -411,4 +407,18 @@ it_keeps_the_mark_at_the_head_of_a_file_whose_first_key_goes() {
 #[test]
 it_writes_for_a_caller_that_lets_no_redirection_overwrite_a_file() {
     assert_eq "$(_rk_strict 'set -o noclobber; toml_set c.toml id z; cat c.toml')" $'id = "z"\nend'
+}
+
+#[test]
+it_matches_no_row_by_a_key_with_a_separator_in_it() {
+    # The separator joins the steps of a path, so `q\x1fs` read as `s` of the
+    # table `q` under the row, and the row was written.
+    local d rc=0 file; d="$(_rk_dir)"
+    for file in '[[p.r]]\nid = 1\n[p.r.q]\ns = 2\n' '[[r]]\nid = 1\n[r.q]\ns = 2\n'; do
+        printf "$file" > "$d/t.toml"; cp "$d/t.toml" "$d/was"
+        rc=0; toml_row_set "$d/t.toml" "$([[ "$file" == *p.r* ]] && echo p.r || echo r)" $'q\x1fs' 2 id 9 || rc=$?
+        assert_eq "$rc" "1"
+        assert_ok cmp "$d/t.toml" "$d/was"
+    done
+    rm -rf "$d"
 }

@@ -79,3 +79,26 @@ it_sizes_and_dates_a_file_whose_name_begins_with_a_dash_with_each_stat() {
     assert_eq "$out" "3" "the size, by perl"
     rm -rf "$d"
 }
+
+#[test]
+it_follows_a_path_to_the_file_its_links_end_at() {
+    local d _fsl; d="$(_fo_in)"
+    mkdir "$d/a" "$d/b"
+    printf x > "$d/a/f"
+    ln -s ../a/f "$d/b/one"
+    ln -s "$d/b/one" "$d/two"
+    ln -s gone "$d/a/dangling"
+    ln -s a "$d/dir"
+    ln -s $'nl\n' "$d/-nl"
+    fs_follow "$d/a/f";        assert_eq "$_fsl" "$d/a/f" "no link"
+    fs_follow "$d/two";        assert_eq "$_fsl" "$d/b/../a/f" "a link to a link"
+    fs_follow "$d/dir/f";      assert_eq "$_fsl" "$d/dir/f" "a directory that is a link is left to the system"
+    fs_follow "$d/a/dangling"; assert_eq "$_fsl" "$d/a/gone" "a file that is not there"
+    cd "$d" || return 1
+    fs_follow b/one;           assert_eq "$_fsl" "./b/../a/f" "a relative path"
+    fs_follow -nl;             assert_eq "$_fsl" $'./nl\n' "a name that ends in a line end"
+    fs_follow none;            assert_eq "$_fsl" "./none" "a path with nothing at it"
+    ln -s y x; ln -s x y
+    assert_fails fs_follow x
+    cd / && rm -rf "$d"
+}

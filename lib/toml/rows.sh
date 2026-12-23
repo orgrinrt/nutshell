@@ -202,7 +202,9 @@ _trw_rows() {
 }
 
 # _trw_holds <row's node> <key> <value> -> whether that key of the row reads so
+# One with a separator in it, which no file holds, would name a key further down.
 _trw_holds() {
+    [[ "$2" != *["$_TOML_US$_TOML_RS"]* ]] || return 1
     [[ -n "${_TOML_T[$1$_TOML_US$2]-}" ]] && _toml_text "$1$_TOML_US$2" && [[ "$_tx_out" == "$3" ]]
 }
 
@@ -272,8 +274,8 @@ toml_row_get() {
 # The row is named as for `toml_row_get`, and the field and the value are as
 # `toml_set` takes them: a field that is there keeps its place, its spelling and
 # its comment, and one that is not goes after the row's last key. The row is read
-# again before the file is written, so a value that would leave it no TOML, an
-# array that is none, is refused and the file is as it was.
+# again before the file is written, and an edit that would leave it no TOML is
+# refused with the file as it was.
 # Usage: toml_row_set "tasks.toml" task id T-4 status done -> returns 1 when no row matches, 2 when two do or one line cannot change it
 toml_row_set() {
     local file="${1:-}" key verb=set from rest text _tw_rows_before=0 IFS=$' \t\n'

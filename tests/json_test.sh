@@ -296,7 +296,7 @@ it_escapes_a_value_before_putting_it_in_an_object() {
 }
 
 #[test]
-# The same for an array, which carries its own copy of the escaping.
+# The same for an array.
 it_escapes_a_value_before_putting_it_in_an_array() {
     local v; v="$(printf 'x"y\\z')"
     local got; got="$(json_array "$v")"
@@ -312,6 +312,25 @@ it_escapes_a_lone_backslash_exactly_once() {
 }
 
 # -----------------------------------------------------------------------------
+#[test]
+# What a builder writes is what every reader takes, and to the byte what a tool
+# writes of it. A key was put in as it stood, so one with a quote in it was no
+# JSON, and a control character came out raw.
+it_builds_the_text_every_backend_writes() {
+    local v doc backend n=0
+    for v in $'\x7f' $'a\x01b\x1f' $'\t\n\r\b\f' '"\/' '\n' '1' é $'\xee\x80\x80' ''; do
+        for doc in "$(json_object "$v" "$v")" "$(json_array "$v" x "$v")"; do
+            for backend in jq python perl; do
+                _has_impl "$backend" || continue
+                n=$((n + 1))
+                assert_eq "$(json_detect; _JSON_IMPL="$backend"; json_compact "$doc")" "$doc" "$backend"
+            done
+        done
+        assert_eq "$(json_get "$(json_array "$v")" 0; echo .)" "$v"$'\n.' "read back"
+    done
+    [ "$n" -gt 0 ] || skip "no jq, python or perl on this machine"
+}
+
 # json_set creates a missing parent, the way jq does
 # -----------------------------------------------------------------------------
 #

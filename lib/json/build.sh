@@ -28,6 +28,34 @@ fi
 
 # -----------------------------------------------------------------------------
 
+# _json_quote <text> -> `_json_q`, the text as a JSON string with its quotes: the
+# spelling every reader and writer here gives it. Backslash first, since any other
+# order escapes the backslashes it adds. The other control characters are looked
+# for one by one, and only in a text that has one.
+_json_quote() {
+    local n ch
+    _json_q="$1"
+    str_replace "$_json_q" '\' '\\' _json_q
+    str_replace "$_json_q" '"' '\"' _json_q
+    str_replace "$_json_q" "$_JSON_NL" '\n' _json_q
+    str_replace "$_json_q" "$_JSON_TAB" '\t' _json_q
+    case "$_json_q" in *[[:cntrl:]]*)
+        for n in 001 002 003 004 005 006 007 010 013 014 015 016 017 020 021 022 \
+            023 024 025 026 027 030 031 032 033 034 035 036 037 177; do
+            ch="$(printf "\\$n")"
+            case "$_json_q" in *"$ch"*) ;; *) continue ;; esac
+            case "$n" in
+                010) n='\b' ;;
+                014) n='\f' ;;
+                015) n='\r' ;;
+                *)   n="$(printf '\\u%04x' "0$n")" ;;
+            esac
+            str_replace "$_json_q" "$ch" "$n" _json_q
+        done ;;
+    esac
+    _json_q="\"$_json_q\""
+}
+
 # What `json_object` in `lib/json.sh` prints, where its documentation is.
 # Usage: _json_object_build "key1" "value1" ... -> the object
 #[pub(super)]
@@ -43,18 +71,12 @@ _json_object_build() {
         [ "$first" -eq 0 ] && result="${result},"
         first=0
 
-        # Escape special characters in value
-        # Backslash first. Any other order escapes the backslashes it adds.
-        str_replace "$value" '\' '\\' value
-        str_replace "$value" '"' '\"' value
-        str_replace "$value" "$_JSON_NL" '\n' value
-        str_replace "$value" "$_JSON_TAB" '\t' value
-
-        result="${result}""\"${key}\":\"${value}\""
+        _json_quote "$key"; result="${result}${_json_q}:"
+        _json_quote "$value"; result="${result}${_json_q}"
     done
 
-    result="${result}""}"
-    echo "$result"
+    result="${result}}"
+    printf '%s\n' "$result"
 }
 
 # What `json_array` in `lib/json.sh` prints.
@@ -62,23 +84,16 @@ _json_object_build() {
 #[pub(super)]
 _json_array_build() {
     local result="["
-    local first=1
+    local first=1 value
 
     for value in "$@"; do
         [ "$first" -eq 0 ] && result="${result},"
         first=0
 
-        # Escape special characters
-        # Backslash first. Any other order escapes the backslashes it adds.
-        str_replace "$value" '\' '\\' value
-        str_replace "$value" '"' '\"' value
-        str_replace "$value" "$_JSON_NL" '\n' value
-        str_replace "$value" "$_JSON_TAB" '\t' value
-
-        result="${result}""\"${value}\""
+        _json_quote "$value"; result="${result}${_json_q}"
     done
 
-    result="${result}""]"
-    echo "$result"
+    result="${result}]"
+    printf '%s\n' "$result"
 }
 

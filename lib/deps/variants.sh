@@ -31,6 +31,7 @@ _deps_set_variant() {
         find) _deps_set VARIANT "$1" "$(_deps_detect_find_variant "$2")" ;;
         yq)    _deps_set VARIANT "$1" "$(_deps_detect_yq_variant "$2")" ;;
         taplo) _deps_set VARIANT "$1" "$(_deps_detect_taplo_variant "$2")" ;;
+        timeout) _deps_set VARIANT "$1" "$(_deps_detect_timeout_variant "$2")" ;;
         *)    _deps_set VARIANT "$1" standard ;;
     esac
 }
@@ -153,3 +154,13 @@ _deps_detect_taplo_variant() {
     esac
 }
 
+
+# The `timeout` of coreutils, GNU's or the one written in Rust, ends the group
+# the command runs in and answers 124. Another of the name, busybox's among them,
+# differs in its options, its answer or what it ends.
+_deps_detect_timeout_variant() {
+    case "$("$1" --version </dev/null 2>/dev/null)" in
+        *coreutils*) echo "gnu" ;;
+        *)           echo "unknown" ;;
+    esac
+}

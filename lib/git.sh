@@ -34,7 +34,7 @@
 [ -n "${_NUTSHELL_GIT_SH:-}" ] && return 0
 _NUTSHELL_GIT_SH=1
 
-use log
+use log proc
 
 # -----------------------------------------------------------------------------
 # Words handed to git
@@ -132,8 +132,9 @@ git_branch() {
 # preferred branch the remote has (`dev main` where none is named). The
 # remote is `origin` unless `=<name>` says otherwise, and it is read from the
 # remote-tracking refs the clone already has;
-# `--live` asks the remote itself, which needs the network, and gives up on a
-# stalled one after `NUT_GIT_LIVE_TIMEOUT` seconds (see `_git_ls_remote`).
+# `--live` asks the remote itself, which needs the network, and gives up on one
+# that has not answered after `NUT_GIT_LIVE_TIMEOUT` seconds (see
+# `_git_ls_remote`).
 # Fails where there is no such remote or it has none of the preferred branches;
 # `--or-head` instead answers the branch the remote's HEAD names then.
 #[pub]
@@ -333,21 +334,18 @@ git_tracked() {
 
 # _git_ls_remote <dir> <ls-remote args...>
 #
-# `git ls-remote` that cannot sit on a prompt or on a stalled connection for
-# good. `NUT_GIT_LIVE_TIMEOUT` (seconds, 20 where unset or not a number) bounds
-# a transfer that stalls (http, below 1000 bytes a second) and the connect of an
-# ssh remote. It does not bound a TCP connect to an http host that drops its
-# packets; that needs a process timeout, which nutshell has no module for yet.
+# `git ls-remote` that cannot sit on a prompt, nor on a connection for good. The
+# whole of it has `NUT_GIT_LIVE_TIMEOUT` seconds, 20 where that is unset or no
+# whole number over 0, a connect nobody answers included, and is stopped then.
+# An ssh remote is asked with no prompt unless the caller names its own ssh.
 _git_ls_remote() {
     local dir=$1 secs="${NUT_GIT_LIVE_TIMEOUT:-20}"; shift
-    case "$secs" in ''|*[!0-9]*) secs=20 ;; esac
+    case "$secs" in ''|0*|*[!0-9]*) secs=20 ;; esac
     if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ]; then
-        GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME="$secs" \
-            GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=$secs" \
+        proc_bounded "$secs" env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
             git -C "$dir" ls-remote "$@" 2>/dev/null
     else
-        GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME="$secs" \
-            git -C "$dir" ls-remote "$@" 2>/dev/null
+        proc_bounded "$secs" env GIT_TERMINAL_PROMPT=0 git -C "$dir" ls-remote "$@" 2>/dev/null
     fi
 }
 

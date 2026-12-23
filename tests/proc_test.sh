@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# Tests for a command run for at most so long.
+#
+# Two ways do it, `timeout` where `deps` finds the one that ends a whole group
+# and a run beside a timer where it does not, and both answer the same. A hang
+# is a command that never ends by itself, `tail -f /dev/null`, and where the
+# timer is ours its seconds are a `sleep` that returns at once, so no test
+# waits on the clock to see a limit reached.
+
+use proc test
+
+_PR_HANG="tail -f /dev/null"
+
+# _pr_begin -> `_PRT`, a scratch directory whose `bin` has a `sleep` that takes no time
+_pr_begin() {
+    _PRT="$(mktemp -d)"; mkdir "$_PRT/bin"
+    printf '#!/bin/sh\nexit 0\n' > "$_PRT/bin/sleep"; chmod +x "$_PRT/bin/sleep"
+}
+_pr_end() { rm -rf "$_PRT"; }
+
+# _pr_gone <pid> -> nothing runs under that pid any more: there is no such process,
+# or it is one that has ended and waits for its parent to ask how
+_pr_gone() {
+    case "$(ps -o stat= -p "$1" 2>/dev/null)" in ''|Z*) return 0 ;; esac
+    return 1
+}
+
+# _pr_each <expected> <body> -> the body in this shell prints the expected both ways
+_pr_each() {
+    local want="$1" body="$2" got
+    got="$(eval "$body" 2>&1)"
+    assert_eq "$got" "$want" "with what deps finds"
+    got="$(deps_hide timeout; eval "$body" 2>&1)"
+    assert_eq "$got" "$want" "with timeout hidden"
+}
+
+#[test]
+it_gives_back_the_commands_status_and_output() {
+    _pr_each "out:7" 'proc_bounded 30 sh -c "printf out; exit 7"; printf ":%s" "$?"'
+    _pr_each ":0" 'proc_bounded 30 true; printf ":%s" "$?"'
+}
+
+#[test]
+it_hands_over_every_word_as_it_was_given() {
+    _pr_each "[a b][][*][-x]" 'proc_bounded 30 printf "[%s]" "a b" "" "*" -x'
+}
+
+#[test]
+it_says_a_command_is_not_there_as_a_shell_does() {
+    _pr_each "127" 'proc_bounded 30 no-such-command-xyzzy 2>/dev/null; printf "%s" "$?"'
+}
+
+#[test]
+it_gives_the_command_no_input() {
+    _pr_each "got[]" 'printf "typed" | { proc_bounded 30 sh -c "printf \"got[%s]\" \"\$(cat)\""; }'
+}
+
+#[test]
+it_runs_a_function_of_the_caller() {
+    _pr_each "from here:3" '_pr_fn() { printf "from %s" "$1"; return 3; }; proc_bounded 30 _pr_fn here; printf ":%s" "$?"'
+}
+
+#[test]
+it_keeps_the_status_of_a_command_that_a_signal_ended() {
+    # Killed by somebody else well inside the limit, so it was not stopped here.
+    _pr_each "137" 'proc_bounded 30 sh -c "kill -9 \$\$"; printf "%s" "$?"'
+    _pr_each "143" 'proc_bounded 30 sh -c "kill -15 \$\$"; printf "%s" "$?"'
+}
+
+#[test]
+it_answers_124_for_a_command_that_is_stopped() {
+    _pr_begin
+    local rc=0
+    deps_hide timeout
+    PATH="$_PRT/bin:$PATH" proc_bounded 50 $_PR_HANG || rc=$?
+    assert_eq "$rc" "124"
+    _pr_end
+}
+
+#[test]
+it_answers_124_through_timeout_as_well() {
+    # A second of the clock, the shortest limit there is, once.
+    deps_has timeout || { skip "no timeout on this machine"; return 0; }
+    local rc=0
+    proc_bounded 1 $_PR_HANG || rc=$?
+    assert_eq "$rc" "124"
+}
+
+#[test]
+it_answers_124_where_timeout_had_to_kill() {
+    # `timeout` answers 137 then, which a command killed by another answers too;
+    # which of the two it was is told by whether the limit had passed.
+    _pr_begin
+    printf '#!/bin/sh\n[ "$1" = --version ] && { echo "timeout (GNU coreutils) 9.4"; exit 0; }\nprintf "%%s|" "$@" > "%s/args"\nexit 137\n' "$_PRT" > "$_PRT/bin/timeout"
+    # A clock that moves a minute a look.
+    printf '#!/bin/sh\nn=$(cat "%s/n" 2>/dev/null || echo 0); n=$((n + 60)); echo "$n" > "%s/n"; echo "$n"\n' "$_PRT" "$_PRT" > "$_PRT/bin/date"
+    chmod +x "$_PRT/bin/timeout" "$_PRT/bin/date"
+    local out
+    out="$(PATH="$_PRT/bin:$PATH" bash -c '. "$1/init"; use proc; unset EPOCHSECONDS; proc_bounded 20 some-tool a "b c"; printf "%s;" "$?"; proc_bounded 90 some-tool; printf "%s" "$?"' _ "$NUTSHELL_ROOT" 2>/dev/null)"
+    # `some-tool` is no command, so it is made one for `timeout` to be asked at all.
+    assert_eq "$out" "127;127"
+    printf '#!/bin/sh\n' > "$_PRT/bin/some-tool"; chmod +x "$_PRT/bin/some-tool"
+    out="$(PATH="$_PRT/bin:$PATH" bash -c '. "$1/init"; use proc; unset EPOCHSECONDS; proc_bounded 20 some-tool a "b c"; printf "%s;" "$?"; proc_bounded 90 some-tool; printf "%s" "$?"' _ "$NUTSHELL_ROOT" 2>/dev/null)"
+    assert_eq "$out" "124;137"
+    assert_contains "$(cat "$_PRT/args")" "|90|some-tool|"
+    _pr_end
+}
+
+#[test]
+it_stops_one_that_does_not_heed_being_asked() {
+    _pr_begin
+    deps_hide timeout
+    local rc=0
+    PATH="$_PRT/bin:$PATH" proc_bounded 5 bash -c 'trap "" TERM; while :; do :; done' || rc=$?
+    assert_eq "$rc" "124"
+    _pr_end
+}
+
+# _pr_child <how> -> runs a command that starts a child and hangs, through a pipe
+# the child holds; what is left running is in `_PRT/child`
+_pr_child() {
+    PATH="$_PRT/bin:$PATH" proc_bounded "$1" sh -c 'tail -f /dev/null & echo $! > "$0/child"; echo started; wait' "$_PRT"
+}
+
+#[test]
+it_ends_what_the_command_started_so_a_reader_does_not_wait_on_it() {
+    _pr_begin
+    local out child
+    deps_hide timeout
+    # Read to its end: a child left holding the pipe would keep this here for good.
+    out="$(_pr_child 5)"
+    assert_eq "$out" "started"
+    child="$(cat "$_PRT/child")"
+    assert_ne "$child" ""
+    assert_fails _pr_gone "$BASHPID" "the control"
+    assert_ok _pr_gone "$child"
+    _pr_end
+}
+
+#[test]
+it_ends_what_the_command_started_through_timeout_too() {
+    deps_has timeout || { skip "no timeout on this machine"; return 0; }
+    _pr_begin
+    rm "$_PRT/bin/sleep"
+    local out; out="$(_pr_child 1)"
+    assert_eq "$out" "started"
+    assert_ok _pr_gone "$(cat "$_PRT/child")"
+    _pr_end
+}
+
+#[test]
+it_refuses_a_limit_that_is_no_whole_number_of_seconds() {
+    local v out rc
+    for v in "" 0 -1 1.5 x "1 2" 0x5; do
+        rc=0; out="$(proc_bounded "$v" printf ran 2>&1)" || rc=$?
+        assert_eq "$rc" "2" "[$v]"
+        assert_not_contains "$out" "ran" "[$v]"
+        assert_contains "$out" "proc_bounded" "[$v]"
+    done
+    rc=0; proc_bounded 5 2>/dev/null || rc=$?
+    assert_eq "$rc" "2" "no command"
+}
+
+#[test]
+it_holds_under_set_e_and_a_changed_ifs() {
+    local out
+    out="$(bash -c '. "$1/init"; use proc; set -eu; IFS=:; deps_hide timeout; proc_bounded 30 printf "%s." a:b c; proc_bounded 30 false || printf "rc%s" "$?"; printf " on [%s]" "$IFS"' _ "$NUTSHELL_ROOT" 2>&1)"
+    assert_eq "$out" "a:b.c.rc1 on [:]"
+}
+
+#[test]
+it_runs_the_floor_under_a_posix_shell() {
+    command -v dash >/dev/null 2>&1 || { skip "no dash on this machine"; return 0; }
+    _pr_begin
+    local out
+    out="$(PATH="$_PRT/bin:$PATH" dash -c '. "$1/lib/shell.sh"
+        _nut_bounded 30 sh -c "printf out; exit 7"; printf ":%s " "$?"
+        IFS=:; _nut_bounded 5 sh -c "tail -f /dev/null & echo \$! > \"\$0/child\"; wait" "$2"; printf "%s" "$?"' _ "$NUTSHELL_ROOT" "$_PRT" 2>&1)"
+    assert_eq "$out" "out:7 124"
+    assert_ok _pr_gone "$(cat "$_PRT/child")"
+    _pr_end
+}
+
+#[test]
+it_leaves_no_timer_behind_a_command_that_ended() {
+    # The timer's own process is gone once the run is; the second it was asleep
+    # in ends by itself.
+    deps_hide timeout
+    local before after
+    proc_bounded 600 true
+    after="$(ps -A -o ppid= 2>/dev/null)" || { skip "no ps on this machine"; return 0; }
+    before="$BASHPID"
+    # Only `ps` and the capture around it are this shell's children now.
+    assert_ok test "$(printf '%s\n' "$after" | awk -v p="$before" '$1 == p' | wc -l)" -le 1
+}
+
+# --- the two callers ----------------------------------------------------------
+
+#[test]
+it_gives_up_on_a_live_remote_that_never_answers() {
+    # The stand-in is a git whose `ls-remote` connects and hears nothing: it has
+    # a child of its own on the pipe, as git has for http.
+    _pr_begin
+    printf '#!/bin/sh\ncase "$*" in *ls-remote*) tail -f /dev/null & echo $! > "%s/child"; wait ;; *) exec "%s" "$@" ;; esac\n' \
+        "$_PRT" "$(command -v git)" > "$_PRT/bin/git"
+    chmod +x "$_PRT/bin/git"
+    local out
+    out="$(PATH="$_PRT/bin:$PATH" bash -c '. "$1/init"; use git; deps_hide timeout; git_trunk --remote --live dev; printf "rc%s" "$?"' _ "$NUTSHELL_ROOT" 2>&1)"
+    assert_eq "$out" "rc1"
+    assert_ok _pr_gone "$(cat "$_PRT/child")"
+    _pr_end
+}
+
+#[test]
+it_ends_the_child_of_a_shell_that_hangs_when_it_is_asked() {
+    _pr_begin
+    printf '#!/bin/sh\ntail -f /dev/null & echo $! > "%s/child"; wait\n' "$_PRT" > "$_PRT/hung"; chmod +x "$_PRT/hung"
+    PATH="$_PRT/bin:$PATH" NUT_SHELL_PROBE_S=3 bash -c '. "$1/lib/shell.sh"; nut_shell_ok "$2/hung"' _ "$NUTSHELL_ROOT" "$_PRT"
+    assert_eq "$?" "1"
+    assert_ok _pr_gone "$(cat "$_PRT/child")"
+    assert_ok nut_shell_ok "$BASH"
+    _pr_end
+}

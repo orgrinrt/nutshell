@@ -139,6 +139,9 @@ _nut_resolve() {
         priv)
             { printf '%s' "$_nr_root/lib/priv.sh"; return 0; }
             ;;
+        proc)
+            { printf '%s' "$_nr_root/lib/proc.sh"; return 0; }
+            ;;
         prompt)
             _nut_gate 'shell(bash4)' && _nut_gate 'feature(bash)' && { printf '%s' "$_nr_root/lib/prompt.sh"; return 0; }
             ;;

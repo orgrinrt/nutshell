@@ -70,42 +70,110 @@ nut_shell_ok() {
     [ -n "${1:-}" ] && [ -f "$1" ] && [ -x "$1" ] || return 1
     # The answer is the first line through a pipe, and the asking side ends
     # that line itself once the candidate has answered or been stopped, so the
-    # read never waits on a child the candidate left holding the pipe. No
-    # temporary file, so nothing here fails where none can be made, and no
-    # tool beyond `sleep` and `kill` is run.
+    # read never waits on a child the candidate left holding the pipe, one that
+    # got away from being stopped with it included. No temporary file, so
+    # nothing here fails where none can be made, and no tool is needed beyond
+    # `sleep`.
     _nso_out="$(_nut_shell_ask "$1" | { IFS= read -r _nso_l || :; printf '%s' "$_nso_l"; })" || :
     [ "$_nso_out" = "$_NUT_SHELL_TOKEN" ]
 }
 
 # The candidate run on the probe, its answer on standard output and then a
-# newline, and a timer beside it that stops the candidate when the time is up.
-# The timer counts whole seconds, one `sleep 1` at a time, so when it is
-# stopped once the candidate has answered, what it leaves running ends within
-# the second. A candidate still there a second after TERM is sent KILL, which
-# it cannot take no notice of. A plain `sleep` takes whole seconds only, and
-# macOS has no `timeout`. The timer is stopped before the newline is
-# written: once the reader has its line, a write here may end this side on a
-# closed pipe.
+# newline, once it has answered or been stopped.
 _nut_shell_ask() {
-    "$1" -c "$_NUT_SHELL_PROBE" </dev/null 2>/dev/null &
-    _nsa_p=$!
     case "${NUT_SHELL_PROBE_S:-}" in ""|*[!0-9]*) _nsa_n=5 ;; *) _nsa_n="$NUT_SHELL_PROBE_S" ;; esac
-    (
-        _nsa_i=0
-        while [ "$_nsa_i" -lt "$_nsa_n" ]; do
-            sleep 1
-            _nsa_i=$((_nsa_i + 1))
-        done
-        kill "$_nsa_p" 2>/dev/null || exit 0
-        sleep 1
-        kill -s KILL "$_nsa_p" 2>/dev/null
-    ) >/dev/null 2>&1 </dev/null &
-    _nsa_w=$!
-    wait "$_nsa_p" 2>/dev/null
-    kill "$_nsa_w" 2>/dev/null
-    wait "$_nsa_w" 2>/dev/null
+    _nut_bounded "$_nsa_n" "$1" -c "$_NUT_SHELL_PROBE" 2>/dev/null
+    # Once the reader has its line, a write here may end this side on a closed
+    # pipe; by now there is nothing left to do.
     printf '\n' 2>/dev/null || :
     return 0
+}
+
+# A command run for at most so many whole seconds, with a timer beside it that
+# stops it, and what it started, when the time is up: TERM, and KILL a second
+# later for what is still there, which cannot take no notice of that. It is
+# here and not in `proc`, whose floor it is, because the finder needs it before
+# there is a shell that can load a module.
+#
+# The timer counts one `sleep 1` at a time, a plain `sleep` taking whole seconds
+# only and macOS having no `timeout`, so what it leaves running when it is
+# stopped ends within the second. What it was doing when it was stopped is its
+# own exit status, so nothing is written anywhere to tell. The command reads
+# nothing: one in the background that reads the terminal is stopped by it.
+# Usage: _nut_bounded <seconds> <command> [args...] -> the command's status, 124 where it was stopped
+#[pub(lib)]
+_nut_bounded() {
+    _nb_n="$1"; shift
+    "$@" </dev/null &
+    _nb_p=$!
+    (
+        # The loops below split on blanks, whatever the caller holds.
+        unset IFS
+        trap 'exit 0' TERM
+        _nb_i=0
+        while [ "$_nb_i" -lt "$_nb_n" ]; do
+            # Waited for, since a trap runs at once in a `wait` and only after a
+            # command that is run in front.
+            sleep 1 & wait "$!"
+            _nb_i=$((_nb_i + 1))
+        done
+        trap : TERM
+        _nb_all="$(_nut_started_by "$_nb_p")"
+        kill -s TERM "$_nb_p" 2>/dev/null || exit 0
+        for _nb_c in $_nb_all; do kill -s TERM "$_nb_c" 2>/dev/null; done
+        # Until the command is gone, which ends this `wait`, or for the second.
+        sleep 1 & wait "$!"
+        _nb_all="$_nb_all $(_nut_started_by "$_nb_p")" _nb_left=""
+        for _nb_c in $_nb_p $_nb_all; do kill -0 "$_nb_c" 2>/dev/null && _nb_left=1; done
+        if [ -n "$_nb_left" ]; then
+            sleep 1
+            for _nb_c in $_nb_p $_nb_all; do kill -s KILL "$_nb_c" 2>/dev/null; done
+        fi
+        exit 124
+    ) >/dev/null 2>&1 </dev/null &
+    _nb_w=$!
+    _nut_wait_for "$_nb_p"; _nb_rc="$_nwf_rc"
+    kill "$_nb_w" 2>/dev/null
+    _nut_wait_for "$_nb_w"
+    [ "$_nwf_rc" != 124 ] || return 124
+    return "$_nb_rc"
+}
+
+# Waits until a process of this shell is gone, and leaves its status in
+# `_nwf_rc`. A signal this shell has a trap for ends a `wait` early, with a
+# status over 128 and the process still there, so it is waited for again.
+# Usage: _nut_wait_for <pid>
+#[pub(lib)]
+_nut_wait_for() {
+    while :; do
+        _nwf_rc=0; wait "$1" 2>/dev/null || _nwf_rc=$?
+        [ "$_nwf_rc" -gt 128 ] && kill -0 "$1" 2>/dev/null || return 0
+    done
+}
+
+# Every process a process started that is still there, and what those started,
+# on one line. Nothing where there is no `ps`, and the process itself is then
+# all that is stopped.
+_nut_started_by() {
+    _nst_all="$(ps -A -o pid= -o ppid= 2>/dev/null || ps -o pid,ppid 2>/dev/null)" || :
+    _nst_have=" $1 " _nst_was=""
+    while [ "$_nst_have" != "$_nst_was" ]; do
+        _nst_was="$_nst_have"
+        # shellcheck disable=SC2086
+        _nut_started_pass $_nst_all
+    done
+    printf '%s' "${_nst_have#" $1 "}"
+}
+
+# One pass over pairs of a process and its parent, adding to `_nst_have`.
+_nut_started_pass() {
+    while [ "$#" -gt 1 ]; do
+        case "$_nst_have" in
+            *" $1 "*) ;;
+            *" $2 "*) _nst_have="$_nst_have$1 " ;;
+        esac
+        shift 2
+    done
 }
 
 # The places looked in after PATH, one line of directories.

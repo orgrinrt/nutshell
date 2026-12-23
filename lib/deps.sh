@@ -158,10 +158,10 @@ deps_has() {
     if _deps_find_tool "$tool" "$_DEPS_CONFIG"; then
         path="$_DEPS_FOUND"
         _deps_set PATH "$tool" "$path"
-        # Seven tools come in variants worth a probe, and the probes are loaded
+        # Some tools come in variants worth a probe, and the probes are loaded
         # for those alone.
         case "$tool" in
-            sed|awk|grep|stat|find|yq|taplo)
+            sed|awk|grep|stat|find|yq|taplo|timeout)
                 use super::deps::variants && _deps_set_variant "$tool" "$path" ;;
             *)  _deps_set VARIANT "$tool" standard ;;
         esac

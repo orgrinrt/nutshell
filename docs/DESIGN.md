@@ -65,6 +65,7 @@ Core: may use the two above
   text.sh     - Text file processing (uses deps, fs; text/impl/ per tool, each
                 of which uses fs)
   priv.sh     - Elevation, and handing a file back (uses log, deps, fs)
+  proc.sh     - A command run for at most so long (uses deps, shell)
   toml.sh     - TOML reading (uses key; deps on its first pick of a reader,
                 validate for `toml_is_true`). taplo or
                 mikefarah yq where deps finds one, else the bash reader in

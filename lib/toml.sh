@@ -226,7 +226,9 @@ _toml_open_values() {
     [[ "$c" =~ $_TOML_RE_WIDE ]] && { _TOML_FROM=bash; _toml_open "$f"; return; }
     _TOML_ID=""
     local body="$c"; _toml_bom_cut body
-    if _toml_tool_json "$body" && use super::toml::impl::from_json super::toml::impl::left_out \
+    # A NUL escape is one the floor refuses and the parser of the tool's JSON
+    # cannot hold, so a JSON with one in it is the floor's to answer.
+    if _toml_tool_json "$body" && [[ "$_tt_json" != *'\u0000'* ]] && use super::toml::impl::from_json super::toml::impl::left_out \
         && _toml_json_tree "$f" "$_tt_json" && { [[ -n "${_TOML_K[R]}" ]] || ! _toml_left_all "$f" "$body"; }; then
         # Set again: the pick may have had deps read its pins through the floor.
         _TOML_ID="json$_TOML_US$f" _TOML_SRC="$c" _TOML_RC=0 _TOML_FROM=json

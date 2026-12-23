@@ -301,3 +301,33 @@ it_reads_a_file_after_standard_input_without_a_stale_tree() {
     assert_eq "$first" '{"a":1}'
     assert_eq "$got" '{"file":1}'
 }
+
+#[test]
+it_refuses_a_nul_escape_whatever_the_size_and_whoever_reads() {
+    # A shell value holds no NUL, and a tool's JSON has one as an escape, so the
+    # value came back with it gone and nothing said.
+    local d hide pad rc out err; d="$(_tj)"
+    for hide in "" taplo "taplo yq"; do
+        for pad in 1 5000; do
+            { printf 'a = "x\\u0000y"\nb = 1\n# '; printf '%*s\n' "$pad" ""; } > "$d/t.toml"
+            rc=0
+            out="$(XDG_CACHE_HOME="$d/cache"; use deps; [[ -z "$hide" ]] || deps_hide $hide; toml_to_json "$d/t.toml" 2> "$d/err")" || rc=$?
+            err="$(cat "$d/err")"
+            assert_eq "$rc$out" "2" "to JSON, ${pad} bytes, without [${hide}]"
+            assert_contains "$err" "is a NUL"
+            rc=0
+            out="$(XDG_CACHE_HOME="$d/cache"; use deps; [[ -z "$hide" ]] || deps_hide $hide; toml_get "$d/t.toml" a 2>/dev/null)" || rc=$?
+            assert_eq "$rc$out" "2" "one key, ${pad} bytes, without [${hide}]"
+        done
+    done
+    rm -rf "$d"
+}
+
+#[test]
+it_still_converts_a_backslash_before_the_letters_of_a_nul_escape() {
+    local d got; d="$(_tj)"
+    printf 'a = "x\\\\u0000y"\n' > "$d/t.toml"
+    got="$(toml_to_json "$d/t.toml")"
+    rm -rf "$d"
+    assert_eq "$got" '{"a":"x\\u0000y"}'
+}

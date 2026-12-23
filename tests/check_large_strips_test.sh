@@ -33,6 +33,13 @@ it_names_a_strip_of_what_was_read_whole() {
     printf "%s" "${a##*/}" "${b%/*}"
 }')" "5" "one line is named once for each"
     assert_eq "$(_cls_named 'f() {
+    local c e
+    IFS= read -rd "" c < "$1"
+    e="$( cat "$1" )"
+    printf "%s" "${c#x}"
+    printf "%s" "${e%x}"
+}')" "5 6" "however the read is spelled"
+    assert_eq "$(_cls_named 'f() {
     local n
     while IFS= read -r -d "" n; do printf "%s" "${n#./}"; done < "$1"
 }')" "" "an item of many is no file"

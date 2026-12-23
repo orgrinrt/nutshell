@@ -120,12 +120,12 @@ FNR == 1 { fn = FILENAME; allow = 0; mark = "" }
     allow = 0
 
     # What is read whole. A loop of reads takes one item of many at a time.
-    if (line !~ /(^|[ \t;])(while|until)[ \t]/ && match(line, /read[ \t][^<|;]*-d (\047\047|"")[^<|;)]*/)) {
+    if (line !~ /(^|[ \t;])(while|until)[ \t]/ && match(line, /read[ \t][^<|;]*-[A-Za-z]*d (\047\047|"")[^<|;)]*/)) {
         n = split(substr(line, RSTART, RLENGTH), R, /[ \t]+/)
         for (i = 2; i <= n; i++) if (R[i] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) large(key(fn, R[i]))
     }
     rest = line
-    while (match(rest, /[A-Za-z_][A-Za-z0-9_]*="?\$\((cat[ \t]|<)/)) {
+    while (match(rest, /[A-Za-z_][A-Za-z0-9_]*="?\$\([ \t]*(cat[ \t]|<)/)) {
         name = substr(rest, RSTART, RLENGTH); sub(/=.*/, "", name); large(key(fn, name))
         rest = substr(rest, RSTART + RLENGTH)
     }

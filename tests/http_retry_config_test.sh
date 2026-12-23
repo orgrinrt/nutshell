@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Tests for the settings a retry is made by, and for the clock and the wait that
-# http_retry_test.sh puts its own in the place of. No server and no time in them:
-# the readings the clock is made from are set, and `sleep` says what it was asked.
+# http_retry_test.sh puts its own in the place of. The readings the clock is made
+# from are set, and `sleep` says what it was asked; the last test alone runs on
+# time, and holds nothing to how much.
 
-use http test
+use http deps test
+source "${BASH_SOURCE[0]%/*}/fixtures/http_server.sh"
+
+unset NUT_HTTP_RETRIES NUT_HTTP_RETRY_DELAY NUT_HTTP_DEADLINE
 
 #[test]
 it_reads_a_delay_in_seconds_and_parts_of_one() {
@@ -14,7 +18,6 @@ it_reads_a_delay_in_seconds_and_parts_of_one() {
         NUT_HTTP_RETRY_DELAY="$d" _http_retry_config
         assert_eq "$_HTTP_RETRY_MS" "$want" "NUT_HTTP_RETRY_DELAY=$d"
     done
-    unset NUT_HTTP_RETRY_DELAY
     _http_retry_config
     assert_eq "$_HTTP_RETRY_MS" "1000" "unset"
 }
@@ -79,11 +82,23 @@ it_caps_the_retries_at_ten() {
 
 #[test]
 it_reads_the_deadline_in_seconds_with_two_minutes_where_unset() {
-    unset NUT_HTTP_DEADLINE
     _http_retry_config
     assert_eq "$_HTTP_RETRY_DEADLINE_MS" "120000"
     NUT_HTTP_DEADLINE=7 _http_retry_config
     assert_eq "$_HTTP_RETRY_DEADLINE_MS" "7000"
     NUT_HTTP_DEADLINE=soon _http_retry_config
     assert_eq "$_HTTP_RETRY_DEADLINE_MS" "120000" "a value that is no number is taken as unset"
+}
+
+#[test]
+it_tries_again_by_the_clock_and_the_wait_it_has() {
+    srv_available || { skip "nc is not on this machine, so there is no loopback server"; return 0; }
+    local port dir
+    port="$(srv_port)"; dir="$(mktemp -d)"
+    srv_start "$port" "$dir" 503 "200:done"
+    # Tries enough that a server slow to listen again is met by one of them.
+    NUT_HTTP_RETRIES=10 NUT_HTTP_RETRY_DELAY=0.1 http_get "http://127.0.0.1:$port/x"
+    assert_eq "$(http_body)" "done"
+    assert_eq "$(srv_requests "$dir")" "2"
+    srv_stop; rm -rf "$dir"
 }

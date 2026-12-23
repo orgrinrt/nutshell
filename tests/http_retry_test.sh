@@ -14,13 +14,18 @@ source "${BASH_SOURCE[0]%/*}/fixtures/hide_tools.sh"
 source "${BASH_SOURCE[0]%/*}/fixtures/http_server.sh"
 
 HTTP_TIMEOUT=5
+# What is unset is the default, whoever runs this has set.
+unset NUT_HTTP_RETRIES NUT_HTTP_RETRY_DELAY NUT_HTTP_DEADLINE
 
 # The clock the tries are timed by, moved by the test and by nothing else, so a
 # loaded machine counts the same tries. A wait takes no time: it is noted, moves
 # the clock by what was asked, and holds the next try until the server for it
 # listens. Every reading of the clock moves it by `_TRY_MS`, for tries that take
-# time. The module's own two are tested in http_retry_config_test.sh.
-_CLOCK=0 _TRY_MS=0 _WAITS="" _ON_WAIT="" _TRIES=0
+# time. It starts where a real one stands and not at nothing, so what is taken for
+# time gone by has to be a difference. The module's own two are tested in
+# http_retry_config_test.sh.
+_EPOCH=1700000000123
+_CLOCK="$_EPOCH" _TRY_MS=0 _WAITS="" _ON_WAIT="" _TRIES=0
 _http_now_ms() { _CLOCK=$(( _CLOCK + _TRY_MS )); _HTTP_NOW="$_CLOCK"; }
 _http_backoff() {
     _CLOCK=$(( _CLOCK + $1 ))
@@ -48,7 +53,7 @@ _want() {
 # _begin <behaviour...> -> PORT and DIR set, the server up
 _begin() {
     PORT="$(srv_port)"; DIR="$(mktemp -d)"
-    _CLOCK=0 _TRY_MS=0 _WAITS="" _ON_WAIT="" _TRIES=0
+    _CLOCK="$_EPOCH" _TRY_MS=0 _WAITS="" _ON_WAIT="" _TRIES=0
     srv_start "$PORT" "$DIR" "$@"
 }
 
@@ -188,7 +193,6 @@ it_gives_up_after_the_configured_retries_and_keeps_the_last_answer() {
 it_makes_three_retries_when_nothing_is_configured() {
     _want curl || return 0
     _begin 503 503 503 503 503 503; OUT="$(mktemp)"
-    unset NUT_HTTP_RETRIES
     http_get "http://127.0.0.1:$PORT/x"
     assert_eq "$(http_status)" "503"
     assert_eq "$(srv_requests "$DIR")" "4"
@@ -347,7 +351,7 @@ _arrive() {
 
 _refused_then_there() {
     PORT="$(srv_port)"; DIR="$(mktemp -d)"
-    _CLOCK=0 _TRY_MS=0 _WAITS="" _ON_WAIT=_arrive _TRIES=0
+    _CLOCK="$_EPOCH" _TRY_MS=0 _WAITS="" _ON_WAIT=_arrive _TRIES=0
     _SRV_PORT="$PORT"; printf 'over' > "$DIR/up"
     http_post "http://127.0.0.1:$PORT/pay" "charge=100"
     assert_eq "$(http_body)" "arrived"

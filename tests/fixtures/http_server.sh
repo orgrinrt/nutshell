@@ -96,6 +96,8 @@ _srv_until_read() {
 srv_start() {
     local port="$1" dir="$2"; shift 2
     mkdir -p "$dir"
+    # One that was here before said how far it had come.
+    rm -f "$dir/up"
     (
         local i=0 b
         for b in "$@"; do

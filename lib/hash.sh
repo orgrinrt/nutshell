@@ -82,28 +82,32 @@ _hash_is_digest() {
 #
 # **Three outcomes and three exit codes, because a caller has to tell them
 # apart.** 0 with the digest on stdout; 2 when there is nothing here that can
-# hash, which is a fact about the machine; 1 when the file cannot be read,
-# which is a fact about the argument. Collapsing the last two is how "I could
-# not check" gets reported as "it did not match".
+# hash, a tool that gives no digest included, which is a fact about the machine;
+# 1 when the file cannot be read, which is a fact about the argument. Collapsing
+# the last two is how "I could not check" gets reported as "it did not match".
 # Usage: hash_sha256 <path> -> a lowercase hex digest
 hash_sha256() {
-    local path="${1:-}" impl out
+    local path="${1:-}" impl out rc=0
     [ -n "$path" ] || return 1
+    # `-` is standard input to the tools, after a `--` as well.
+    [ "$path" != - ] || path=./-
     [ -r "$path" ] || { log_error "hash: nothing readable at ${path}"; return 1; }
 
     impl="$(hash_impl)"
     case "$impl" in
-        sha256sum) out="$(deps_run sha256sum -- "$path" 2>/dev/null)" ;;
-        shasum)    out="$(deps_run shasum -a 256 -- "$path" 2>/dev/null)" ;;
-        openssl)   out="$(deps_run openssl dgst -sha256 -- "$path" 2>/dev/null)"
+        sha256sum) out="$(deps_run sha256sum -- "$path" 2>/dev/null)" || rc=$? ;;
+        shasum)    out="$(deps_run shasum -a 256 -- "$path" 2>/dev/null)" || rc=$? ;;
+        openssl)   out="$(deps_run openssl dgst -sha256 -- "$path" 2>/dev/null)" || rc=$?
                    # `openssl dgst` writes `SHA256(path)= <digest>`, so the
                    # digest is the last field rather than the first.
                    out="${out##* }" ;;
         *) log_warn "hash: no sha256sum, shasum or openssl here"; return 2 ;;
     esac
 
+    [ "$rc" -eq 0 ] || { log_error "hash: ${impl} could not hash ${path}"; return 1; }
     _hash_line "$out"
-    [ -n "$_hl_digest" ] || { log_error "hash: ${impl} produced nothing for ${path}"; return 1; }
+    # As `hash_blake3` has it: a tool that ran and gave none is no tool.
+    _hash_is_digest "$_hl_digest" || { log_warn "hash: ${impl} gave no digest for ${path}"; return 2; }
     printf '%s' "$_hl_digest"
 }
 
@@ -117,12 +121,12 @@ hash_sha256() {
 # machine, and 1 when the file cannot be read or `b3sum` refuses it.
 # Usage: hash_blake3 <path> -> a lowercase hex digest
 hash_blake3() {
-    local path="${1:-}" out
+    local path="${1:-}" out rc=0
     [ -n "$path" ] || return 1
+    [ "$path" != - ] || path=./-
     [ -r "$path" ] || { log_error "hash: nothing readable at ${path}"; return 1; }
     deps_has b3sum || { log_warn "hash: no b3sum here, so no BLAKE3 digest"; return 2; }
 
-    local rc=0
     out="$(deps_run b3sum -- "$path" 2>/dev/null)" || rc=$?
     # b3sum refusing the input, a directory say, is a fact about the input.
     [ "$rc" -eq 0 ] || { log_error "hash: b3sum could not hash ${path}"; return 1; }
@@ -138,17 +142,17 @@ hash_blake3() {
 # starts one each.
 #
 # A line a file, in the order they were given, and the path as it was given. One
-# that cannot be read is left out and named on stderr, and so are a path with a
-# line end in it, which has no line of its own, and `-`, which is no file to the
-# tools.
+# that cannot be read is left out and named on stderr, and so is a path with a
+# line end in it, which has no line of its own. One space stands between the two and
+# nothing is escaped, so it is no sums file to `hash_sums_get`.
 # Usage: hash_sha256_files <path>... -> `<digest> <path>` lines; returns 1 where any was left out, 2 where nothing here can hash
 hash_sha256_files() {
     local impl
     impl="$(hash_impl)"
     case "$impl" in
-        sha256sum) _hash_files sha256sum -- "$@" ;;
-        shasum)    _hash_files shasum -a 256 -- "$@" ;;
-        openssl)   _hash_files openssl dgst -sha256 -- "$@" ;;
+        sha256sum) _hash_files hash_sha256 sha256sum -- "$@" ;;
+        shasum)    _hash_files hash_sha256 shasum -a 256 -- "$@" ;;
+        openssl)   _hash_files hash_sha256 openssl dgst -sha256 -- "$@" ;;
         *) log_warn "hash: no sha256sum, shasum or openssl here"; return 2 ;;
     esac
 }
@@ -159,81 +163,87 @@ hash_sha256_files() {
 # Usage: hash_blake3_files <path>... -> `<digest> <path>` lines; returns 1 where any was left out, 2 where there is no b3sum that gives one
 hash_blake3_files() {
     deps_has b3sum || { log_warn "hash: no b3sum here, so no BLAKE3 digest"; return 2; }
-    _hash_files b3sum -- "$@"
+    _hash_files hash_blake3 b3sum -- "$@"
 }
 
-# _hash_files <tool> [<its option>...] -- <path>... -> what the two above print
-# The names go in through `xargs`, which starts the tool again where one command
-# line cannot hold them all, and keeps their order.
+# _hash_files <call> <tool> [<its option>...] -- <path>... -> what the two above
+# print, <call> being the one that hashes a single file
+#
+# A line of the tool's is a file's by its place, never by the name in it: b3sum
+# writes a name that is not UTF-8 with another character for the byte. So the
+# lines are taken only where the tool refused nothing and gave one for each file.
+# Where it did not, each file is hashed by itself.
 _hash_files() {
-    local tool="$1" words="" path out rc=0 left=0 paired=0 nl='
+    local call="$1" tool="$2" words="" path digest out line kept="" i=0 n=0 rc=0 left=0 alone="" nl='
 '
-    shift
+    shift 2
     while [ "$1" != -- ]; do words="$words $1"; shift; done
     shift
     for path in "$@"; do
-        case "$path" in -|*"$nl"*) left=1; break ;; esac
-    done
-    if [ "$left" -eq 1 ]; then
-        for path in "$@"; do
-            shift
-            case "$path" in
-                -) log_error "hash: - is standard input to the tools and is left out; a file of that name is ./-" ;;
-                *"$nl"*) log_error "hash: a path with a line end in it is left out: ${path}" ;;
-                *) set -- "$@" "$path" ;;
-            esac
-        done
-    fi
-    [ $# -gt 0 ] || return "$left"
-
-    # The tool's options are plain words, split on purpose.
-    # shellcheck disable=SC2086
-    if deps_has xargs; then
-        out="$(IFS=' '; printf '%s\0' "$@" | deps_run xargs -0 "$(deps_path "$tool")" $words -- 2>/dev/null)" || rc=$?
-    else
-        out="$(IFS=' '; deps_run "$tool" $words -- "$@" 2>/dev/null)" || rc=$?
-    fi
-    _hash_pair "$tool" "$out" "$@" || paired=$?
-    # One that ran, refused nothing and gave no digest is no tool, as for one file.
-    if [ "$paired" -eq 3 ]; then
-        [ "$rc" -ne 0 ] || { log_warn "hash: ${tool} gave no digest"; return 2; }
-        for path in "$@"; do log_error "hash: ${tool} could not hash ${path}"; done
-        paired=1
-    fi
-    return "$(( left | paired ))"
-}
-
-# _hash_pair <tool> <what it printed> <path>... -> a line for each path that has
-# one; rc 1 where some have none, each named on stderr, 3 where none has
-# Each line is of the next of the paths that it names, and those passed over on
-# the way to it are the ones the tool refused.
-_hash_pair() {
-    local tool="$1" out="$2" line path got=0 left=0
-    shift 2
-    while IFS= read -r line; do
-        if [ "$tool" = openssl ]; then
-            # `SHA2-256(path)= <digest>`
-            _hl_digest="${line##* }" _hl_name="${line#*\(}"
-            _hl_name="${_hl_name%")= $_hl_digest"}"
+        i=$((i + 1))
+        case "$path" in
+            *"$nl"*) log_error "hash: a path with a line end in it is left out: ${path}"; left=1; continue ;;
+            # Standard input to the tools, and a file to the one that hashes one.
+            -) alone=1 ;;
+        esac
+        if [ -r "$path" ] && [ ! -d "$path" ]; then
+            kept="$kept \"\${$i}\""
         else
-            _hash_line "$line"
+            log_error "hash: nothing readable at ${path}"; left=1
         fi
-        _hash_is_digest "$_hl_digest" || continue
-        while [ $# -gt 0 ]; do
-            path="$1"; shift
-            [ "$path" != "$_hl_name" ] || break
-            log_error "hash: ${tool} could not hash ${path}"; left=1
-            path=""
-        done
-        [ -n "$path" ] || break
-        printf '%s %s\n' "$_hl_digest" "$path"
-        got=1
-    done <<OUT
+    done
+    # Their places and nothing of what they are called, so nothing of it is run.
+    [ "$left" -eq 0 ] || eval "set -- $kept"
+    [ "$#" -gt 0 ] || return "$left"
+
+    if [ -z "$alone" ]; then
+        # The names go in through `xargs`, which starts the tool again where one
+        # command line cannot hold them all, and keeps their order. The options are
+        # plain words, split on purpose.
+        # shellcheck disable=SC2086
+        if deps_has xargs; then
+            out="$(IFS=' '; printf '%s\0' "$@" | deps_run xargs -0 "$(deps_path "$tool")" $words -- 2>/dev/null)" || rc=$?
+        else
+            out="$(IFS=' '; deps_run "$tool" $words -- "$@" 2>/dev/null)" || rc=$?
+        fi
+        [ "$rc" -ne 0 ] || out="$(_hash_digests "$tool" "$out")" || rc=1
+        # Each is 64 digits and a line end, so how long they are says how many.
+        if [ "$rc" -eq 0 ] && [ "$(( (${#out} + 1) / 65 ))" -eq "$#" ]; then
+            while IFS= read -r digest; do
+                printf '%s %s\n' "$digest" "$1"; shift
+            done <<OUT
 $out
 OUT
-    [ "$got" -eq 1 ] || [ "$left" -eq 1 ] || return 3
-    for path in "$@"; do log_error "hash: ${tool} could not hash ${path}"; left=1; done
+            return "$left"
+        fi
+    fi
+
+    n=0
+    for path in "$@"; do
+        rc=0; digest="$("$call" "$path")" || rc=$?
+        case "$rc" in
+            0) printf '%s %s\n' "$digest" "$path"; n=1 ;;
+            2) [ "$n" -eq 1 ] || return 2; left=1 ;;
+            *) left=1 ;;
+        esac
+    done
     return "$left"
+}
+
+# _hash_digests <tool> <what it printed> -> the digest of each line, one a line; rc 1
+# where a line has none
+_hash_digests() {
+    local line
+    while IFS= read -r line; do
+        # openssl writes `SHA2-256(path)= <digest>`, the others the digest first,
+        # behind a backslash where the name after it is escaped.
+        if [ "$1" = openssl ]; then line="${line##* }"
+        else line="${line#\\}"; line="${line%% *}"; fi
+        _hash_is_digest "$line" || return 1
+        printf '%s\n' "$line"
+    done <<OUT
+$2
+OUT
 }
 
 #[pub]

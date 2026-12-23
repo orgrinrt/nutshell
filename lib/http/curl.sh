@@ -39,8 +39,9 @@ _http_request_curl() {
     local url="${2:-}"
     local data="${3:-}"
 
-    local headf
-    headf="$(mktemp "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || {
+    # What curl says goes apart as well, so that nothing of it is in the body.
+    local apart
+    apart="$(mktemp -d "${TMPDIR:-/tmp}/nut-http.XXXXXX")" || {
         _HTTP_LAST_STATUS=""; _HTTP_LAST_HEADERS=""
         _HTTP_LAST_BODY="curl error: no temporary file"
         return 1
@@ -50,7 +51,7 @@ _http_request_curl() {
         -s                              # Silent
         -S                              # Show errors
         -w '\n%{http_code}'             # Append status code
-        -D "$headf"                     # Headers, apart from the body
+        -D "$apart/headers"             # Headers, apart from the body
         -X "$method"                    # HTTP method
         --max-time "$HTTP_TIMEOUT"      # Timeout
         -A "$HTTP_USER_AGENT"           # User agent
@@ -70,17 +71,17 @@ _http_request_curl() {
     curl_args+=("${_HTTP_X_ARGS[@]}" "${_HTTP_O_REST[@]}" "$url")
 
     # Execute and capture output
-    local output heads
-    output=$(_http_curl_run "${curl_args[@]}" 2>&1)
-    local exit_code=$?
-    heads="$(cat "$headf")"
-    rm -f "$headf"
+    local output heads="" said exit_code=0
+    output=$(_http_curl_run "${curl_args[@]}" 2>"$apart/said") || exit_code=$?
+    [[ ! -e "$apart/headers" ]] || heads="$(cat "$apart/headers")"
+    said="$(cat "$apart/said")"
+    rm -rf "$apart"
     _HTTP_TRY_RC=$exit_code
     _HTTP_LAST_STATUS=""
 
     if [[ $exit_code -ne 0 ]]; then
         _HTTP_LAST_HEADERS=""
-        _HTTP_LAST_BODY="curl error: $output"
+        _HTTP_LAST_BODY="curl error: $said"
         return 1
     fi
 

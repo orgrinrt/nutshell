@@ -348,18 +348,19 @@ http_get_json() {
 
 # One attempt at a download. Leaves the answer's status and headers where there
 # were any, so an error page is told from a network failure and a Retry-After
-# is read. The module's options only: `http_download` refuses the rest.
+# is read, and no body, not that of the call before it either. The module's options
+# only: `http_download` refuses the rest.
 _http_download_once() {
-    local url="$1" output="$2" rc raw
+    local url="$1" output="$2" rc=0 raw
     _HTTP_LAST_STATUS=""
+    _HTTP_LAST_BODY=""
     _HTTP_LAST_HEADERS=""
     if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then
         raw="$(_http_curl_run -fsS -L -D - -o "$output" -w '%{http_code}' \
             --max-time "$HTTP_TIMEOUT" \
             -A "$HTTP_USER_AGENT" \
             "${_HTTP_X_ARGS[@]}" \
-            "$url")"
-        rc=$?
+            "$url")" || rc=$?
         _http_headers_last "${raw%???}"
         raw="${raw: -3}"
         [[ "$raw" =~ ^[1-5][0-9][0-9]$ ]] && _HTTP_LAST_STATUS="$raw"
@@ -368,8 +369,7 @@ _http_download_once() {
             --timeout="$HTTP_TIMEOUT" \
             --user-agent="$HTTP_USER_AGENT" \
             "${_HTTP_X_ARGS[@]}" \
-            "$url" 2>&1 >/dev/null)"
-        rc=$?
+            "$url" 2>&1 >/dev/null)" || rc=$?
         _http_wget_parse_err "$raw"
     fi
     _HTTP_TRY_RC=$rc

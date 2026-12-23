@@ -155,3 +155,41 @@ it_says_that_it_has_nowhere_to_put_the_headers() {
     assert_eq "$(cat "$TMPDIR/said")" "1 curl error: no temporary file"
     rm -f "$TMPDIR/said"
 }
+
+_ha_errexit() {
+    # Under `set -e` the failed command ended the shell with its files still there,
+    # and what they hold is a server's headers.
+    local d; d="$(mktemp -d)"
+    _ha_begin 404:none
+    ( set -e; TMPDIR="$d"; http_get "http://127.0.0.1:$PORT/x"; http_get "http://127.0.0.1:1/" ) >/dev/null 2>&1
+    assert_empty "$(ls -A "$d")" "$1, left behind"
+    rm -rf "$d"
+    _ha_end
+}
+
+#[test]
+it_leaves_no_file_behind_a_call_that_ends_the_shell() { _ha_each _ha_errexit; }
+
+_ha_download_body() {
+    _ha_begin 200:before 404:none
+    http_get "http://127.0.0.1:$PORT/x"
+    assert_eq "$(http_body)" "before" "$1"
+    srv_ready "$DIR" 1
+    assert_fails http_download "http://127.0.0.1:$PORT/x" "$DIR/out"
+    assert_eq "$(http_status)|$(http_body)" "404|" "$1, not the body of the call before"
+    _ha_end
+}
+
+#[test]
+it_keeps_no_body_of_an_earlier_call_after_a_download() { _ha_each _ha_download_body; }
+
+#[test]
+it_keeps_what_curl_says_out_of_the_body() {
+    _ha_want_curl || return 0
+    _ha_begin 200:fine
+    http_get "http://127.0.0.1:$PORT/x" --verbose
+    assert_eq "$(http_status)|$(http_body)" "200|fine"
+    _ha_end
+    http_get "http://127.0.0.1:1/"
+    assert_contains "$(http_body)" "curl error: curl: (7)"
+}

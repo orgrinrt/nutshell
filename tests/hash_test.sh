@@ -244,9 +244,9 @@ it_does_not_invent_a_digest_from_a_shape_no_arm_knows() {
     # ran would also produce no digest, and an earlier draft of this test
     # passed that way while all three arms above were failing.
     assert_eq "$(hash_impl)" "openssl"
-    out="$(hash_sha256 "$HROOT/f" 2>/dev/null)"
-    assert_ne "$out" "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
-    assert_ne "${#out}" "64"
+    local rc=0
+    out="$(hash_sha256 "$HROOT/f" 2>/dev/null)" || rc=$?
+    assert_eq "$rc|$out" "2|" "a tool that gives none is no tool"
     PATH="$saved"; unset -f hash_impl; unset _H_STUB_IMPL; _h_end
 }
 
@@ -435,5 +435,79 @@ it_finds_a_name_a_sums_file_has_escaped() {
     assert_eq "$(hash_sums_get "$HROOT/sums" star)" "44"
     assert_eq "$(hash_sums_get "$HROOT/sums" '*text')" "55"
     assert_eq "$(hash_sums_pick 'a\b' < "$HROOT/sums")" "22"
+    _h_end
+}
+
+_h_no_utf8() {
+    # b3sum writes such a name with U+FFFD for the byte, which is the name of
+    # another file here: a line belongs to the file at its place.
+    local call="hash_$1_files" one two
+    _h_setup
+    printf 'one\n' > "$HROOT/a"$'\xff'; printf 'two\n' > "$HROOT/a"$'\xef\xbf\xbd'
+    one="$("hash_$1" "$HROOT/a"$'\xff')" two="$("hash_$1" "$HROOT/a"$'\xef\xbf\xbd')"
+    assert_ne "$one" "$two"
+    assert_eq "$("$call" "$HROOT/a"$'\xff' "$HROOT/a"$'\xef\xbf\xbd' "$HROOT/f" 2>&1)" \
+        "$one $HROOT/a"$'\xff\n'"$two $HROOT/a"$'\xef\xbf\xbd\n'"$("hash_$1" "$HROOT/f") $HROOT/f" "$2"
+    _h_end
+}
+
+#[test]
+it_puts_a_digest_beside_its_own_file_where_a_name_is_not_utf8() { _h_each _h_no_utf8; }
+
+_h_dash_name() {
+    local want
+    _h_setup
+    want="$("hash_$1" "$HROOT/f")"
+    cp "$HROOT/f" "$HROOT/-"
+    assert_eq "$(cd "$HROOT" && printf 'standard input\n' | "hash_$1" -)" "$want" "$2, one"
+    assert_eq "$(cd "$HROOT" && printf 'standard input\n' | "hash_$1_files" f - f)" \
+        "$want f"$'\n'"$want -"$'\n'"$want f" "$2, among others"
+    _h_end
+}
+
+#[test]
+it_hashes_a_file_called_as_standard_input_is() { _h_each _h_dash_name; }
+
+_h_fields() {
+    local want
+    _h_setup
+    want="$("hash_$1" "$HROOT/f")"
+    assert_eq "$(IFS=0123456789abcdef; "hash_$1_files" "$HROOT/f" "$HROOT/no" "$HROOT/f" 2>/dev/null)" \
+        "$want $HROOT/f"$'\n'"$want $HROOT/f" "$2"
+    _h_end
+}
+
+#[test]
+it_hashes_many_whatever_the_caller_splits_on() { _h_each _h_fields; }
+
+#[test]
+it_hashes_each_by_itself_where_the_tool_refuses_one() {
+    # Readable, so it is asked for, and refused all the same.
+    deps_has sha256sum || { skip "no sha256sum on this machine"; return 0; }
+    _h_setup
+    mkdir -p "$HROOT/bin"
+    printf '#!/bin/sh\nfor a in "$@"; do case "$a" in */bad) "%s" "%s/f"; exit 1 ;; esac; done\nexec "%s" "$@"\n' \
+        "$(deps_path sha256sum)" "$HROOT" "$(deps_path sha256sum)" > "$HROOT/bin/sha256sum"
+    chmod +x "$HROOT/bin/sha256sum"
+    printf 'x\n' > "$HROOT/bad"; printf 'other\n' > "$HROOT/g"
+    local out rc=0 f g
+    f="$(hash_sha256 "$HROOT/f")" g="$(hash_sha256 "$HROOT/g")"
+    out="$( PATH="$HROOT/bin:$PATH"; deps_forget; hash_sha256_files "$HROOT/g" "$HROOT/bad" "$HROOT/f" 2>/dev/null )" || rc=$?
+    assert_eq "$rc" "1"
+    assert_eq "$out" "$g $HROOT/g"$'\n'"$f $HROOT/f"
+    _h_end
+}
+
+#[test]
+it_hashes_under_a_shell_that_is_not_bash() {
+    command -v dash >/dev/null 2>&1 || { skip "no dash on this machine"; return 0; }
+    _h_setup
+    local want; want="$(hash_sha256 "$HROOT/f")"
+    printf 'hello\n' > "$HROOT/a\\b"
+    printf 'cd "$1"; hash_sha256 "a\\\\b"; echo; hash_sha256_files f "a\\\\b" no f 2>/dev/null; echo "rc$?"\n' > "$HROOT/body.sh"
+    { printf 'use hash\n'; cat "$HROOT/body.sh"; } > "$HROOT/s.sh"
+    "$NUTSHELL_ROOT/bin/nut-lower" "$HROOT/s.sh" --no-default-features -o "$HROOT/low.sh" >/dev/null 2>&1
+    assert_eq "$(dash -c 'set -eu; . "$1/low.sh"; set +e; . "$1/body.sh"' _ "$HROOT" 2>&1)" \
+        "$want"$'\n'"$want f"$'\n'"$want a\\b"$'\n'"$want f"$'\n'"rc1"
     _h_end
 }

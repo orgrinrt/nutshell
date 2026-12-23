@@ -84,8 +84,8 @@ _http_request_wget() {
         _HTTP_LAST_BODY="wget error: no temporary file"
         return 1
     }
-    body=$("$_HTTP_CALL_BIN" "${wget_args[@]}" 2>"$errf")
-    local exit_code=$?
+    local exit_code=0
+    body=$("$_HTTP_CALL_BIN" "${wget_args[@]}" 2>"$errf") || exit_code=$?
     _HTTP_TRY_RC=$exit_code
     errtxt="$(cat "$errf")"
     rm -f "$errf"

@@ -24,7 +24,7 @@
 #   - a JSON boolean is an object that stringifies to 1 and the empty string,
 #     so `true` came back as `1` and `false` as `0`
 #
-# One program, taking the operation and its arguments on argv.
+# One program, taking the operation, the path and the kind of a value on argv.
 # =============================================================================
 
 # A guard of its own rather than `nut_once`, which reads `BASH_SOURCE` and uses
@@ -37,14 +37,14 @@ _NUTSHELL_JSON_IMPL_PERL_SH=1
 
 use deps
 
-# _json_pl <operation> <document> <arguments...>
+# _json_pl <operation> <document> [<path> [<value> [<kind>]]]
 #
-# The document goes in on stdin: as an argument the kernel caps it at about
-# 128 KB, and a document past that came back as nothing.
+# The document and the value go in on stdin, a NUL between them, which no text of
+# a shell holds: as an argument the kernel caps either at about 128 KB, and one
+# past that came back as nothing.
 _json_pl() {
-    local op="$1" doc="$2" rc=0
-    shift 2
-    printf '%s' "$doc" | deps_run perl -MJSON::PP -e '
+    local rc=0
+    printf '%s\0%s' "$2" "${4:-}" | deps_run perl -MJSON::PP -e '
         use strict;
         use warnings;
         use B;
@@ -55,7 +55,7 @@ _json_pl() {
         binmode(STDOUT, ":utf8");
 
         # Two coders, because the two directions see different things. What
-        # arrives on argv is UTF-8 bytes, so the decoder is told so and hands
+        # arrives is UTF-8 bytes, so the decoder is told so and hands
         # back characters; the encoder then produces characters, which the
         # output layer encodes once. One coder for both double-encoded: `café`
         # came back as `cafÃ©`, the UTF-8 bytes read as latin-1 and encoded
@@ -63,11 +63,11 @@ _json_pl() {
         my $in    = JSON::PP->new->utf8->allow_nonref;
         my $coder = JSON::PP->new->canonical->allow_nonref;
 
-        my ($op, @args) = @ARGV;
+        my ($op, $path, $given_as) = @ARGV;
 
-        # The document, which comes on stdin, as the first argument.
+        # The document and the value given to a write.
         binmode(STDIN);
-        unshift @args, do { local $/; my $text = <STDIN>; defined $text ? $text : "" };
+        my @args = split /\0/, do { local $/; <STDIN> }, 2;
 
         # A document that is not UTF-8 is not JSON. The decoder below refuses
         # most of them and takes a surrogate half and what is past U+10FFFF.
@@ -176,7 +176,6 @@ _json_pl() {
         exit 1 unless defined $data || !$@;
         exit 1 if $@;
 
-        my $path = defined $args[1] ? $args[1] : "";
         # Keys came out of the decoder as characters, so the path has to be
         # characters too, or `é` on argv is two bytes that match no key.
         utf8::decode($path);
@@ -212,10 +211,10 @@ _json_pl() {
         } elsif ($op eq "set" || $op eq "delete") {
             my @parts = grep { $_ ne "" } split /\x1f/, $path;
             if ($op eq "set") {
-                my $raw = $args[2];
-                my $value = $args[3] eq "json" ? eval { $in->decode(mark($raw)) } : undef;
+                my $raw = $args[1];
+                my $value = $given_as eq "json" ? eval { $in->decode(mark($raw)) } : undef;
                 # Not JSON, so the text itself, as characters like the rest.
-                if ($args[3] ne "json" || $@) { utf8::decode($raw); $value = $raw; }
+                if ($given_as ne "json" || $@) { utf8::decode($raw); $value = $raw; }
                 # Make what is not there, the way jq does: a missing key or a
                 # null becomes an array when the next segment is a number and an
                 # object otherwise, and an array grows, padded with null. A
@@ -264,7 +263,7 @@ _json_pl() {
             exit 2;
         }
         exit 0;
-    ' "$op" "$@" 2>/dev/null || rc=$?
+    ' "$1" "${3:-}" "${5:-}" 2>/dev/null || rc=$?
     # perl's own statuses, 255 where it died among them, never get out.
     [ "$rc" -eq 0 ] || rc=1
     return "$rc"
@@ -278,5 +277,5 @@ _json_pretty_perl()  { _json_pl pretty "$1"; }
 _json_compact_perl() { _json_pl compact "$1"; }
 _json_type_perl()    { _json_pl type "$1" "${2:-}"; }
 _json_length_perl()  { _json_pl length "$1" "${2:-}"; }
-_json_merge_perl()   { _json_pl merge "$1" "$2"; }
+_json_merge_perl()   { _json_pl merge "$1" "" "$2"; }
 _json_delete_perl()  { _json_pl delete "$1" "$2"; }

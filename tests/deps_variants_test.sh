@@ -358,14 +358,16 @@ has_command nut_no_such_cmd_xyzzy && echo yes || echo no'
 
 #[test]
 it_makes_hash_use_the_sha256sum_deps_resolved() {
-    local t; t="$(mktemp -d)"
+    local t digest; t="$(mktemp -d)"
+    # As long as a digest is, since a shorter one is taken for none.
+    digest="$(printf 'feedface%.0s' 1 2 3 4 5 6 7 8)"
     printf 'x\n' > "$t/f"
-    printf '#!/bin/sh\necho "feedface  $2"\n' > "$t/sha256sum"; chmod +x "$t/sha256sum"
+    printf '#!/bin/sh\necho "%s  $2"\n' "$digest" > "$t/sha256sum"; chmod +x "$t/sha256sum"
     _dv_unit "$t/u" "sha256sum = \"$t/sha256sum\"" \
         "use hash
 hash_impl; echo
 hash_sha256 \"$t/f\"; echo"
-    assert_eq "$(_dv_out "$t/u/sub/s.sh")" "$(printf 'sha256sum\nfeedface')"
+    assert_eq "$(_dv_out "$t/u/sub/s.sh")" $'sha256sum\n'"$digest"
     rm -rf "$t"
 }
 

@@ -52,15 +52,27 @@ _fs_check() {
         _FS_ERROR="No stat tool available (need stat or perl)"
     fi
 }
-# Asked at load, as it always was; not on the load a reset makes, which waits.
-[ -n "${_FS_RESETTING:-}" ] || _fs_check
+# Asked at load, as it always was; after a reset it waits for the question.
+_fs_check
 
-# _fs_reset -> the module as it was at load: the stubs back where picks had
-# replaced them, the check made again
+# _fs_stubs -> the functions a pick binds, as they are before the pick: each
+# makes it at its first call
+_fs_stubs() {
+    _fs_size() {
+        _fs_size_pick "$@"
+    }
+    _fs_mtime() {
+        _fs_mtime_pick "$@"
+    }
+}
+_fs_stubs
+
+# _fs_reset -> the picks and the check forgotten. The guard refuses in a file that
+# `nut-lower` wrote, where the pick was made for good and nothing makes another.
 _fs_reset() {
-    _NUTSHELL_FS_SH="" _FS_RESETTING=1
-    source "${BASH_SOURCE[0]}"
-    _FS_RESETTING=""
+    _FS_READY=""
+    nut_lazy_guard _fs_size 2>/dev/null && _fs_stubs
+    return 0
 }
 deps_on_reset _fs_reset
 
@@ -225,6 +237,42 @@ fs_follow() {
 }
 
 #[pub]
+# A file to write in place of the one a path leads to, into `_fsd`: a copy of it
+# beside it, so it has its mode and a rename puts it there whole, writable even
+# where the file is not. Written, it goes to `fs_draft_put`; given up, `_fsd` is
+# the caller's to remove. `_fsl` and `_fsw` are the draft's as well, so a caller
+# has the three as locals of its own.
+# Usage: fs_draft "$path" && make_it >| "$_fsd" && fs_draft_put -> returns 1 where none can be made, and leaves nothing
+fs_draft() {
+    fs_follow "${1:-}" || return 1
+    _fsw=""
+    if deps_has mktemp; then
+        _fsd="$(deps_run mktemp "$_fsl.XXXXXX")" || return 1
+    else
+        # Made only where the name is free.
+        _fsd="$_fsl.$$.${RANDOM:-0}"
+        (set -C; umask 077; : > "$_fsd") 2>/dev/null || return 1
+    fi
+    if cp -p "$_fsl" "$_fsd"; then
+        [ ! -w "$_fsd" ] || return 0
+        chmod u+w "$_fsd" && { _fsw=1; return 0; }
+    fi
+    rm -f "$_fsd"
+    return 1
+}
+
+#[pub]
+# Put the file `fs_draft` made in place of the one it was made for, so a reader
+# sees the old one or the new one and never half of either, and a link to it
+# still leads to it.
+# Usage: fs_draft_put -> returns 1 where it could not, the file as it was and the draft gone
+fs_draft_put() {
+    if { [ -z "$_fsw" ] || chmod u-w "$_fsd"; } && mv -f "$_fsd" "$_fsl"; then return 0; fi
+    rm -f "$_fsd"
+    return 1
+}
+
+#[pub]
 # Get absolute path, every link among its directories resolved. A file that is a
 # link itself keeps its name; `fs_follow` goes to the file it leads to.
 # Usage: fs_realpath "relative/path" -> "/absolute/path"
@@ -326,13 +374,19 @@ fs_basename_no_ext() {
 # Get file size in bytes
 # Usage: fs_size "/path/to/file" -> "12345"
 fs_size() {
-    nut_lazy_guard fs_size || return 1
-    local _NUT_LAZY_fs_size=1
+    _deps_follow
+    _fs_size "$@"
+}
+
+# _fs_size_pick -> picks what `_fs_size` is, binds it, and calls it
+_fs_size_pick() {
+    nut_lazy_guard _fs_size || return 1
+    local _NUT_LAZY__fs_size=1
     # First call: decide which implementation to use
     local impl=""
     
     if deps_has "stat"; then
-        local variant="${_TOOL_VARIANT_stat:-unknown}"
+        local variant; variant="$(deps_variant stat)"
         case "$variant" in
             gnu)     impl="stat_gnu" ;;
             bsd)     impl="stat_bsd" ;;
@@ -375,27 +429,33 @@ fs_size() {
     esac
 
     if [ -z "$impl" ]; then
-        fs_size() {
+        _fs_size() {
             echo "[ERROR] fs_size: no stat tool available" >&2
             return 1
         }
     fi
     
     # Call the now-replaced function
-    fs_size "$@"
+    _fs_size "$@"
 }
 
 #[pub]
 # Get file modification time (epoch seconds)
 # Usage: fs_mtime "/path/to/file" -> "1234567890"
 fs_mtime() {
-    nut_lazy_guard fs_mtime || return 1
-    local _NUT_LAZY_fs_mtime=1
+    _deps_follow
+    _fs_mtime "$@"
+}
+
+# _fs_mtime_pick -> picks what `_fs_mtime` is, binds it, and calls it
+_fs_mtime_pick() {
+    nut_lazy_guard _fs_mtime || return 1
+    local _NUT_LAZY__fs_mtime=1
     # First call: decide which implementation to use
     local impl=""
     
     if deps_has "stat"; then
-        local variant="${_TOOL_VARIANT_stat:-unknown}"
+        local variant; variant="$(deps_variant stat)"
         case "$variant" in
             gnu)     impl="stat_gnu" ;;
             bsd)     impl="stat_bsd" ;;
@@ -436,14 +496,14 @@ fs_mtime() {
     esac
 
     if [ -z "$impl" ]; then
-        fs_mtime() {
+        _fs_mtime() {
             echo "[ERROR] fs_mtime: no stat tool available" >&2
             return 1
         }
     fi
     
     # Call the now-replaced function
-    fs_mtime "$@"
+    _fs_mtime "$@"
 }
 
 # -----------------------------------------------------------------------------
@@ -457,7 +517,7 @@ fs_temp_file() {
     local prefix="${1:-tmp}"
     
     if deps_has "mktemp"; then
-        "${_TOOL_PATH_mktemp}" "${TMPDIR:-/tmp}/${prefix}.XXXXXX"
+        deps_run mktemp "${TMPDIR:-/tmp}/${prefix}.XXXXXX"
     else
         # Fallback using $$ and RANDOM
         local path="${TMPDIR:-/tmp}/${prefix}.${$}.${RANDOM}"
@@ -472,7 +532,7 @@ fs_temp_dir() {
     local prefix="${1:-tmp}"
     
     if deps_has "mktemp"; then
-        "${_TOOL_PATH_mktemp}" -d "${TMPDIR:-/tmp}/${prefix}.XXXXXX"
+        deps_run mktemp -d "${TMPDIR:-/tmp}/${prefix}.XXXXXX"
     else
         # Fallback using $$ and RANDOM
         local path="${TMPDIR:-/tmp}/${prefix}.${$}.${RANDOM}"
@@ -488,6 +548,7 @@ fs_temp_dir() {
 # Check if fs module is ready to use
 # Usage: fs_ready -> returns 0 if ready, 1 if not
 fs_ready() {
+    _deps_follow
     _fs_check
     [ "$_FS_READY" = "1" ]
 }
@@ -496,6 +557,7 @@ fs_ready() {
 # Get fs module error message (if not ready)
 # Usage: fs_error -> prints error message
 fs_error() {
+    _deps_follow
     _fs_check
     echo "$_FS_ERROR"
 }

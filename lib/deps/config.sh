@@ -10,6 +10,48 @@
 [ -n "${_NUTSHELL_DEPS_CONFIG_SH:-}" ] && return 0
 _NUTSHELL_DEPS_CONFIG_SH=1
 
+# What this part stands on.
+use super::deps::state
+
+# The manifest follows the unit that is running, and the entry point is only
+# known once the interpreter has set it: a module loaded earlier than that sees
+# the working directory's answer. So the answer is kept with what it was derived
+# from, and looked for again when any of that changes.
+#
+# When the manifest turns out to be a different file, a tool whose answer was the
+# old one's pin, or that the new one pins, is forgotten and looked for when next
+# asked, so an entry in the script's own `[deps.paths]` takes effect whatever got
+# to the tool first, one of the unit left behind goes with it, and a pin that
+# names no file is said by the question that meets it. The modules that picked a
+# tool pick again then. Where neither pins a tool that was asked for, every
+# answer stands and so does every pick; only a miss is looked for again.
+# Usage: _deps_sync_config -> `_DEPS_CONFIG`, the manifest that applies
+#[pub(super)]
+_deps_sync_config() {
+    local IFS="$_DEPS_WS"
+    local old="$_DEPS_CONFIG" changed="" t rc
+    _DEPS_CONFIG_KEY="${_NUT_ASKING_FROM:-}|${NUTSHELL_SCRIPT_DIR:-}|${PWD}"
+    _DEPS_CONFIG=""; _deps_find_config && _DEPS_CONFIG="$_DEPS_FOUND_CONFIG"
+    [ "$_DEPS_CONFIG" != "$old" ] || return 0
+    _DEPS_PIN_SAID="" _DEPS_TXT_OF=""
+    for t in $_TOOLS_AVAILABLE $_TOOLS_ABSENT; do
+        case " $_DEPS_PINNED " in
+            *" $t "*) ;;
+            *)  [ -n "$_DEPS_CONFIG" ] || continue
+                rc=0; _deps_pin "$_DEPS_CONFIG" "$t" >/dev/null 2>&1 || rc=$?
+                [ "$rc" -eq 1 ] && continue ;;
+        esac
+        _deps_unlearn "$t"
+        changed=1
+    done
+    for t in $_TOOLS_ABSENT; do _deps_unlearn "$t"; done
+    # What was said above went nowhere, so the next question says it.
+    _DEPS_PIN_SAID=""
+    [ -n "$changed" ] || return 0
+    _deps_drop_caps
+    _deps_reset_modules
+}
+
 # Find nut.toml, walking up from the unit that is running, the way `extern`
 # finds a script's manifest: the asking file, the entry point, then the working
 # directory, each searched upward. A script's tool paths belong to the script,
@@ -59,17 +101,18 @@ _deps_find_config() {
 # running `which`: `deps_has` captured this, so each tool a process asked about
 # cost a fork and an exec, and the first one also loaded `deps::pins` and read
 # the manifest inside the capture, where all of it was thrown away.
-# Usage: _deps_find_tool <tool> <config file> -> `_DEPS_FOUND`, rc 1 when absent, rc 2 on a refused pin
+# Usage: _deps_find_tool <tool> <config file> -> `_DEPS_FOUND`, and `_DEPS_BY_PIN` where the manifest decided; rc 1 when absent, rc 2 on a refused pin
 #[pub(super)]
 _deps_find_tool() {
     local tool="$1"
     local config_file="$2"
-    _DEPS_FOUND=""
+    _DEPS_FOUND="" _DEPS_BY_PIN=""
 
     # 1. Check user config first
     if [ -n "$config_file" ]; then
         local user_path rc=0
         _deps_pin "$config_file" "$tool" || rc=$?
+        [ "$rc" -eq 1 ] || _DEPS_BY_PIN=1
         [ "$rc" -eq 2 ] && return 2
         if [ "$rc" -eq 0 ]; then
             user_path="$_DEPS_PIN"

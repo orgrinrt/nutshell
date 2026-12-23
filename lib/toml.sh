@@ -46,7 +46,8 @@
 # One path language for every function that takes one, the same as json's:
 # `a.b.0.c`, where a dot separates segments, a numeric segment indexes an
 # array or an array of tables, and `"quoted.key"` in double quotes is one
-# segment.
+# segment. A key holding a unit or a record separator is none of a file this
+# reads, so a path with one finds nothing.
 #
 # Return codes, everywhere: 0 found, 1 not there (no file, no such key), 2 the
 # file is not TOML this reader accepts, with the line and the construct on
@@ -155,9 +156,11 @@ _toml_tool_pick() {
     local _NUT_LAZY__toml_tool_json=1
     use deps || return 1
     deps_on_reset _toml_reset
-    # FIXME(63ac7b74f97a): the variant stands in for `deps_can toml_json_taplo`
-    # and `deps_can toml_read`, which scan every tool first, 200 ms on the first
-    # read; a tool that then fails on a file sends it to the floor all the same.
+    # By what the tool says it is and not by `deps_can toml_json_taplo` and
+    # `deps_can toml_read`, which try it on a line of TOML: a taplo that answers
+    # nothing would be passed over in silence there, and picked it is named on
+    # stderr at the first file it leaves something out of. It is also one run of
+    # the tool less in every process that reads.
     # `deps_has` first, in this shell, so deps reads its manifest here and not
     # in the subshell, where a fault in it would be said again.
     if deps_has taplo >/dev/null && [[ "$(deps_variant taplo)" == taplo ]]; then
@@ -193,6 +196,11 @@ _toml_taplo_compact() {
     [[ "$_TOML_BACKEND" == taplo ]] && _toml_tool_compact "$1"
 }
 
+# _toml_follow -> the pick dropped where `deps` reads another manifest than the
+# one it was made under, whose pins are other tools. Asked before a pick is used,
+# since once it is made nothing here asks `deps` again.
+_toml_follow() { [[ -z "$_TOML_BACKEND" || -n "${_TOML_FLOOR_ONLY:-}" ]] || _deps_follow; }
+
 # _toml_reset -> the backend dropped, picked again at the next read through one
 _toml_reset() {
     _toml_tool_json() { _toml_tool_pick "$@"; }
@@ -214,6 +222,9 @@ _toml_reset() {
 _toml_open_values() {
     local f="$1" c=""
     [[ -f "$f" && -r "$f" ]] || return 1
+    # Before anything of the read is set, since `deps` may read its pins through
+    # the floor here.
+    _toml_follow
     _TOML_FROM=bash
     [[ -z "${_TOML_FLOOR_ONLY:-}" ]] || { _toml_open "$f"; return; }
     IFS= read -r -d '' c < "$f" && { _toml_open "$f"; return; }
@@ -482,7 +493,7 @@ toml_array() {
 # Usage: toml_inline_get '{ a = "1", b = "2" }' b -> prints 2
 toml_inline_get() {
     local table="${1:-}" want="${2:-}" node
-    [[ -n "$want" ]] || return 1
+    [[ -n "$want" && "$want" != *["$_TOML_US$_TOML_RS"]* ]] || return 1
     _toml_trim_into table "$table"
     [[ "$table" == "$_TOML_LB"* ]] || return 1
     _TOML_ID=""

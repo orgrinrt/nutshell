@@ -147,10 +147,17 @@ extern_locked() {
 # generated, it is small, and a rewrite cannot corrupt a neighbouring entry the
 # way a targeted edit can.
 extern_lock_write() {
-    local name="$1" commit="$2" lock existing tmp
+    local name="$1" commit="$2" lock existing tmp _fsl _fsd _fsw
     lock="$(_extern_lock_path)" || return 1
-
-    tmp="${lock}.tmp.$$"
+    # One that is there is written through a draft, which keeps its mode and a link
+    # to it. A new one goes where a link leads as well.
+    if [ -e "$lock" ]; then
+        fs_draft "$lock" || return 1
+    else
+        fs_follow "$lock" || return 1
+        _fsd="${_fsl}.tmp.$$" _fsw=""
+    fi
+    lock="$_fsl" tmp="$_fsd"
     {
         printf '# nut.lock - what each dependency resolved to. Generated; commit it.\n'
         printf '#\n'
@@ -172,9 +179,9 @@ EOF
         fi
 
         printf '\n[deps.%s]\ncommit = "%s"\n' "$name" "$commit"
-    } > "$tmp" || return 1
+    } >| "$tmp" || { rm -f "$tmp"; return 1; }
 
-    mv -f "$tmp" "$lock"
+    fs_draft_put
 }
 
 #[pub]
@@ -206,7 +213,15 @@ extern_declared() {
     fi
     # A ref left out is the default branch, and a read of one says nothing.
     ref="$(toml_get "$manifest" "deps.${name}.ref")" || ref=""
+    _extern_words_ok "$url" "$ref" " of '${name}' in ${manifest}" || return 1
     printf '%s %s' "$url" "${ref:-HEAD}"
+}
+
+# _extern_words_ok <url> <ref> [<whose>] -> 0 when git can be given both; the
+# one it would read as an option is refused by name, before git is asked anything
+_extern_words_ok() {
+    use git || return 1
+    git_word_ok "the url${3:-}" "$1" && git_word_ok "the ref${3:-}" "$2"
 }
 
 # Resolved paths, by name, for the life of this process.
@@ -323,6 +338,7 @@ _extern_checkout() {
 # Usage: extern_path_url <url> [<ref>] -> prints the checkout, fetching it once
 extern_path_url() {
     local url="$1" ref="${2:-HEAD}" name mirror commit out kind="" resolved=""
+    _extern_words_ok "$url" "$ref" || return 1
     name="${url##*/}"; name="${name%.git}"
     [ -n "$name" ] || name="library"
 
@@ -670,6 +686,7 @@ _extern_remember_resolution() {
 # Usage: extern_resolve_ref <url> <ref> -> prints "moving <sha>" or "fixed <sha>"
 extern_resolve_ref() {
     local url="$1" ref="$2" out kind sha f
+    _extern_words_ok "$url" "$ref" || return 1
 
     # A revision is itself, and asking a remote about it tells nobody anything.
     # Forty hex digits and nothing else. There is no `=~` here, so the length

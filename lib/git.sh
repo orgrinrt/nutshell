@@ -5,7 +5,8 @@
 # Part of nutshell - Everything you need, in a nutshell.
 # https://github.com/orgrinrt/nutshell
 #
-# Layer 0: shells out to git and nothing else.
+# Layer 0: shells out to git, 2.24 or newer, and nothing else: an older one does
+# not know `--end-of-options`, and what asks for it finds nothing there.
 #
 # Reading, never writing. A module that could commit or push is a module
 # somebody eventually calls by accident from a check script, and the blast
@@ -34,7 +35,29 @@
 [ -n "${_NUTSHELL_GIT_SH:-}" ] && return 0
 _NUTSHELL_GIT_SH=1
 
-use log
+use log proc
+
+# -----------------------------------------------------------------------------
+# Words handed to git
+# -----------------------------------------------------------------------------
+
+#[pub]
+# Whether a word a caller or a manifest gave can go to git as a url, a remote, a
+# ref or a range. One that begins with `-` is an option to git, and some of its
+# options run a command or write a file, so it is refused and named before git
+# is started. Every call here ends git's options before such a word as well.
+# Usage: git_word_ok "the url of shebang" "$url" -> returns 0, or says which word it refuses and returns 1
+git_word_ok() {
+    case "${2:-}" in
+        -*) log_error "$1 begins with '-', which git reads as an option: $2"; return 1 ;;
+    esac
+}
+
+# _git_ends_ok <base> -> both ends of a range are words git can be given: the
+# caller's, and the head it is measured from
+_git_ends_ok() {
+    git_word_ok "the base" "$1" && git_word_ok "NUT_GIT_HEAD" "${NUT_GIT_HEAD:-}"
+}
 
 # -----------------------------------------------------------------------------
 # Where are we
@@ -110,8 +133,9 @@ git_branch() {
 # preferred branch the remote has (`dev main` where none is named). The
 # remote is `origin` unless `=<name>` says otherwise, and it is read from the
 # remote-tracking refs the clone already has;
-# `--live` asks the remote itself, which needs the network, and gives up on a
-# stalled one after `NUT_GIT_LIVE_TIMEOUT` seconds (see `_git_ls_remote`).
+# `--live` asks the remote itself, which needs the network, and gives up on one
+# that has not answered after `NUT_GIT_LIVE_TIMEOUT` seconds (see
+# `_git_ls_remote`). With `--or-head` it may have to ask twice.
 # Fails where there is no such remote or it has none of the preferred branches;
 # `--or-head` instead answers the branch the remote's HEAD names then.
 #[pub]
@@ -130,12 +154,14 @@ git_trunk() {
         esac
     done
     if [ -n "$remote" ]; then
+        git_word_ok "the remote" "$remote" || return 1
         [ $# -gt 0 ] || set -- dev main
         _git_trunk_remote "$dir" "$remote" "$live" "$or_head" "$@"
         return
     fi
     for candidate in "$@"; do
-        if git -C "$dir" rev-parse --verify "$candidate" >/dev/null 2>&1; then
+        git_word_ok "the branch" "$candidate" || return 1
+        if git -C "$dir" rev-parse --verify --end-of-options "$candidate" >/dev/null 2>&1; then
             printf '%s' "$candidate"
             return 0
         fi
@@ -171,7 +197,8 @@ git_trunk() {
 # Usage: git_changed_files dev [pathspec...] -> one path per line
 git_changed_files() {
     local base="$1"; shift
-    git diff --name-only "${base}...${NUT_GIT_HEAD:-HEAD}" -- "$@" 2>/dev/null
+    _git_ends_ok "$base" || return 1
+    git diff --name-only --end-of-options "${base}...${NUT_GIT_HEAD:-HEAD}" -- "$@" 2>/dev/null
 }
 
 # git_changed <base> <pathspec...>
@@ -194,7 +221,8 @@ git_changed() {
 # Usage: git_added_lines dev src -> the added side of the diff
 git_added_lines() {
     local base="$1" path="$2"
-    git diff "${base}...${NUT_GIT_HEAD:-HEAD}" -- "$path" 2>/dev/null | grep '^+' | grep -v '^+++'
+    _git_ends_ok "$base" || return 1
+    git diff --end-of-options "${base}...${NUT_GIT_HEAD:-HEAD}" -- "$path" 2>/dev/null | grep '^+' | grep -v '^+++'
 }
 
 # -----------------------------------------------------------------------------
@@ -211,8 +239,9 @@ git_added_lines() {
 git_file_age_days() {
     local path="$1"
     local file_at head_at
-    file_at=$(git log -1 --format=%ct "${NUT_GIT_HEAD:-HEAD}" -- "$path" 2>/dev/null)
-    head_at=$(git log -1 --format=%ct "${NUT_GIT_HEAD:-HEAD}" 2>/dev/null)
+    git_word_ok "NUT_GIT_HEAD" "${NUT_GIT_HEAD:-}" || return 1
+    file_at=$(git log -1 --format=%ct --end-of-options "${NUT_GIT_HEAD:-HEAD}" -- "$path" 2>/dev/null)
+    head_at=$(git log -1 --format=%ct --end-of-options "${NUT_GIT_HEAD:-HEAD}" -- 2>/dev/null)
     { [ -z "$file_at" ] || [ -z "$head_at" ]; } && { printf '0'; return 1; }
     printf '%d' $(( (head_at - file_at) / 86400 ))
 }
@@ -220,6 +249,17 @@ git_file_age_days() {
 # -----------------------------------------------------------------------------
 # Messages and identities
 # -----------------------------------------------------------------------------
+
+# _git_log_range <range or --all> <format> -> the log of it, one entry a commit
+# `--all` is what the two below read where no range is given, and the one option
+# a caller may give for one.
+_git_log_range() {
+    case "$1" in
+        --all) git log --all --format="$2" 2>/dev/null ;;
+        *)  git_word_ok "the range" "$1" || return 1
+            git log --format="$2" --end-of-options "$1" -- 2>/dev/null ;;
+    esac
+}
 
 # git_trailers [rev-range]
 #
@@ -231,8 +271,7 @@ git_file_age_days() {
 #[pub]
 # Usage: git_trailers [range] -> "<hash>\t<trailers>", one commit per line
 git_trailers() {
-    local range="${1:---all}"
-    git log "$range" --format='%H%x09%(trailers:only=true,unfold=true)' 2>/dev/null
+    _git_log_range "${1:---all}" '%H%x09%(trailers:only=true,unfold=true)'
 }
 
 # git_identities [rev-range]
@@ -242,8 +281,9 @@ git_trailers() {
 #[pub]
 # Usage: git_identities [range] -> every distinct author and committer
 git_identities() {
-    local range="${1:---all}"
-    git log "$range" --format='%an <%ae>%n%cn <%ce>' 2>/dev/null | sort -u
+    local out
+    out="$(_git_log_range "${1:---all}" '%an <%ae>%n%cn <%ce>')" || return 1
+    [ -z "$out" ] || printf '%s\n' "$out" | sort -u
 }
 
 # git_subjects <base>
@@ -254,7 +294,8 @@ git_identities() {
 # Usage: git_subjects dev -> "<short-hash>\t<subject>" per commit added
 git_subjects() {
     local base="$1"
-    git log "${base}..${NUT_GIT_HEAD:-HEAD}" --format='%h%x09%s' 2>/dev/null
+    _git_ends_ok "$base" || return 1
+    git log --format='%h%x09%s' --end-of-options "${base}..${NUT_GIT_HEAD:-HEAD}" -- 2>/dev/null
 }
 
 # git_tracked [pattern...]
@@ -266,11 +307,12 @@ git_subjects() {
 # Usage: git_tracked ['*.sh'] -> one tracked path per line
 git_tracked() {
     if [ -z "${NUT_GIT_HEAD:-}" ]; then
-        git ls-files "$@" 2>/dev/null
+        git ls-files -- "$@" 2>/dev/null
         return
     fi
+    git_word_ok "NUT_GIT_HEAD" "$NUT_GIT_HEAD" || return 1
     local f p
-    git ls-tree -r --name-only "$NUT_GIT_HEAD" 2>/dev/null | while IFS= read -r f; do
+    git ls-tree -r --name-only --end-of-options "$NUT_GIT_HEAD" 2>/dev/null | while IFS= read -r f; do
         if [ $# -eq 0 ]; then
             printf '%s\n' "$f"
             continue
@@ -293,21 +335,18 @@ git_tracked() {
 
 # _git_ls_remote <dir> <ls-remote args...>
 #
-# `git ls-remote` that cannot sit on a prompt or on a stalled connection for
-# good. `NUT_GIT_LIVE_TIMEOUT` (seconds, 20 where unset or not a number) bounds
-# a transfer that stalls (http, below 1000 bytes a second) and the connect of an
-# ssh remote. It does not bound a TCP connect to an http host that drops its
-# packets; that needs a process timeout, which nutshell has no module for yet.
+# `git ls-remote` that cannot sit on a prompt, nor on a connection for good. The
+# whole of it has `NUT_GIT_LIVE_TIMEOUT` seconds, 20 where that is unset or no
+# whole number over 0, a connect nobody answers included, and is stopped then.
+# Nothing it runs can ask a person anything, by an ssh the caller names either.
 _git_ls_remote() {
     local dir=$1 secs="${NUT_GIT_LIVE_TIMEOUT:-20}"; shift
-    case "$secs" in ''|*[!0-9]*) secs=20 ;; esac
+    case "$secs" in ''|0*|*[!0-9]*) secs=20 ;; esac
     if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ]; then
-        GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME="$secs" \
-            GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=$secs" \
+        proc_bounded "$secs" env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
             git -C "$dir" ls-remote "$@" 2>/dev/null
     else
-        GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME="$secs" \
-            git -C "$dir" ls-remote "$@" 2>/dev/null
+        proc_bounded "$secs" env GIT_TERMINAL_PROMPT=0 git -C "$dir" ls-remote "$@" 2>/dev/null
     fi
 }
 
@@ -319,14 +358,14 @@ _git_ls_remote() {
 _git_remote_branches() {
     local dir=$1 remote=$2 live=$3 out line ref
     if [ "$live" = 1 ]; then
-        out="$(_git_ls_remote "$dir" --heads "$remote")" || return 1
+        out="$(_git_ls_remote "$dir" --heads -- "$remote")" || return 1
         printf '%s\n' "$out" | while IFS= read -r line; do
             ref="${line#*[[:space:]]}"
             case "$ref" in refs/heads/*) printf '%s\n' "${ref#refs/heads/}" ;; esac
         done
         return 0
     fi
-    git -C "$dir" remote get-url "$remote" >/dev/null 2>&1 || return 1
+    git -C "$dir" remote get-url -- "$remote" >/dev/null 2>&1 || return 1
     git -C "$dir" for-each-ref --format='%(refname)' "refs/remotes/${remote}/" 2>/dev/null |
         while IFS= read -r ref; do
             ref="${ref#"refs/remotes/${remote}/"}"
@@ -341,7 +380,7 @@ _git_remote_branches() {
 _git_remote_head() {
     local dir=$1 remote=$2 live=$3 out line
     if [ "$live" = 1 ]; then
-        out="$(_git_ls_remote "$dir" --symref "$remote" HEAD)" || return 0
+        out="$(_git_ls_remote "$dir" --symref -- "$remote" HEAD)" || return 0
         printf '%s\n' "$out" | while IFS= read -r line; do
             case "$line" in
                 "ref: refs/heads/"*)

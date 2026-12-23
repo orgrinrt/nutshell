@@ -17,9 +17,9 @@ use super::deps::state
 #
 # Which flavour of a tool this is, recorded where the dispatchers look. It was
 # inline in the eager scan and is a function because `deps_has` resolves a tool
-# too, and a tool resolved that way had no variant at all: `fs.sh` reads
-# `${_TOOL_VARIANT_stat:-unknown}` and takes a `uname` guess when it is empty,
-# so a lazily resolved `stat` silently took the fallback path.
+# too, and a tool resolved that way had no variant at all: `fs.sh` takes a `uname`
+# guess for a `stat` of no known variant, so a lazily resolved one silently took
+# the fallback path.
 # Usage: _deps_set_variant <tool> <path> -> records which variant of the tool it is
 #[pub(super)]
 _deps_set_variant() {
@@ -31,6 +31,7 @@ _deps_set_variant() {
         find) _deps_set VARIANT "$1" "$(_deps_detect_find_variant "$2")" ;;
         yq)    _deps_set VARIANT "$1" "$(_deps_detect_yq_variant "$2")" ;;
         taplo) _deps_set VARIANT "$1" "$(_deps_detect_taplo_variant "$2")" ;;
+        timeout) _deps_set VARIANT "$1" "$(_deps_detect_timeout_variant "$2")" ;;
         *)    _deps_set VARIANT "$1" standard ;;
     esac
 }
@@ -153,3 +154,13 @@ _deps_detect_taplo_variant() {
     esac
 }
 
+
+# The `timeout` of coreutils, GNU's or the one written in Rust, ends the group
+# the command runs in and answers 124. Another of the name, busybox's among them,
+# differs in its options, its answer or what it ends.
+_deps_detect_timeout_variant() {
+    case "$("$1" --version </dev/null 2>/dev/null)" in
+        *coreutils*) echo "gnu" ;;
+        *)           echo "unknown" ;;
+    esac
+}

@@ -179,3 +179,83 @@ it_counts_both_of_this_process_pids_as_itself() {
     [ -n "$root" ] || { xdg_set_app_name nutshell; root="$(xdg_app_data)/.inuse"; }
     rm -rf "$root/$k" "$d"
 }
+
+# --- the trap it adds to ------------------------------------------------------
+
+# _iu_run <body> -> the body in a bash of its own with `inuse` loaded, `$D` a
+# directory to hold and `$M` where its marks are
+_iu_run() {
+    local d out; d="$(mktemp -d)"; mkdir "$d/held" "$d/other"
+    out="$(NUTSHELL_INUSE_ROOT="$d/marks" bash -c '. "$1/init"; use inuse; D="$2/held" O="$2/other" M="$2/marks"; eval "$3"' _ "$NUTSHELL_ROOT" "$d" "$1" 2>&1)"
+    rm -rf "$d"
+    printf '%s' "$out"
+}
+
+#[test]
+it_runs_none_of_the_parents_trap_when_a_subshell_that_held_ends() {
+    local out
+    out="$(_iu_run 'trap "echo cleaned up" EXIT; ( inuse_hold "$D"; echo in ); echo still here')"
+    assert_eq "$out" $'in\nstill here\ncleaned up'
+    out="$(_iu_run 'trap "echo cleaned up" EXIT; x="$(inuse_hold "$D"; echo in)"; echo "$x, still here"')"
+    assert_eq "$out" $'in, still here\ncleaned up' "in a capture"
+}
+
+#[test]
+it_runs_a_trap_of_the_same_shell_after_the_release() {
+    # The trap looks at the marks, so it says whether they were gone by then.
+    assert_eq "$(_iu_run 'trap "find \"\$M\" -type f | grep -c [0-9]\$" EXIT; inuse_hold "$D"; find "$M" -type f | grep -c "[0-9]$"')" $'1\n0'
+    assert_eq "$(_iu_run '( trap "echo own" EXIT; inuse_hold "$D" ); echo after')" $'own\nafter' "a subshell's own"
+}
+
+#[test]
+it_puts_a_trap_back_as_it_was_written() {
+    assert_eq "$(_iu_run "trap 'echo \"it'\\''s\" \"a  b\"; echo '\\''\$HOME'\\'' # the end' EXIT; inuse_hold \"\$D\"")" $'it\'s a  b\n$HOME'
+    assert_eq "$(_iu_run $'trap \'echo one\necho two\' EXIT; inuse_hold "$D"')" $'one\ntwo' "two lines"
+}
+
+#[test]
+it_leaves_the_exit_status_to_the_trap() {
+    # A trap that reads `$?` first is the ordinary one, and the release before it
+    # answered 0 whatever the script ended with.
+    assert_eq "$(_iu_run 'trap "echo \"ended with \$?\"" EXIT; inuse_hold "$D"; exit 7')" "ended with 7"
+    assert_eq "$(_iu_run 'trap "echo \"ended with \$?\"" EXIT; inuse_hold "$D"; set -e; false; echo not here')" "ended with 1"
+    local rc=0
+    bash -c '. "$1/init"; use inuse; NUTSHELL_INUSE_ROOT="$2"; inuse_hold /tmp; exit 5' _ "$NUTSHELL_ROOT" "$(_iu_dir rc)" || rc=$?
+    rm -rf "$(_iu_dir rc)"
+    assert_eq "$rc" "5"
+}
+
+#[test]
+it_releases_what_a_subshell_held_and_not_what_its_parent_holds() {
+    local out
+    out="$(_iu_run 'n() { find "$M" -type f | grep -c "/[0-9]*$"; }
+        inuse_hold "$D"; n; ( inuse_hold "$O"; n ); n')"
+    # One, then two while the subshell holds the other, then the parent's alone:
+    # its own trap was armed already, and the subshell arms its own all the same.
+    assert_eq "$out" $'1\n2\n1'
+}
+
+#[test]
+it_adds_to_the_trap_once() {
+    assert_eq "$(_iu_run 'trap "echo once" EXIT; inuse_hold "$D"; inuse_hold "$O"; inuse_release "$D"; inuse_hold "$D"')" "once"
+}
+
+#[test]
+it_holds_under_set_eu() {
+    assert_eq "$(_iu_run 'set -eu; inuse_hold "$D"; echo held; ( inuse_hold "$O"; echo inner ); echo on')" $'held\ninner\non'
+}
+
+#[test]
+it_adds_nothing_to_a_shell_in_posix_mode_with_no_trap() {
+    # `trap -p` prints `trap -- - EXIT` there where nothing is trapped.
+    assert_eq "$(_iu_run 'set -o posix; set -e; inuse_hold "$D"; echo ok; echo "$(trap -p EXIT | grep -c -- "^-")"')" $'ok\n0'
+    assert_eq "$(_iu_run 'set -o posix; trap "echo mine" EXIT; inuse_hold "$D"; echo ok')" $'ok\nmine'
+}
+
+#[test]
+it_runs_the_trap_where_the_marks_were_wiped() {
+    # A mark lost in a wipe is harmless, and its release fails under `set -e`.
+    local out
+    out="$(_iu_run 'trap "echo cleanup \$?" EXIT; set -e; inuse_hold "$D"; rm -rf "$M"; exit 3' | grep -v 'No such file')"
+    assert_eq "$out" "cleanup 3"
+}

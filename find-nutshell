@@ -249,6 +249,19 @@ _nutshell_branch_prune() {
     return 0
 }
 
+# Where nutshell is fetched from. A word that begins with `-` is an option to git,
+# one of which runs a command, so it is refused before git is started. `git.sh`
+# owns that check and is not here yet: this file runs before nutshell exists.
+# Usage: _nutshell_remote -> a url
+_nutshell_remote() {
+    local r="${NUTSHELL_REMOTE:-https://github.com/orgrinrt/nutshell.git}"
+    case "$r" in
+        -*) printf "nutshell: NUTSHELL_REMOTE begins with '-', which git reads as an option: %s\n" "$r" >&2
+            return 1 ;;
+    esac
+    printf '%s' "$r"
+}
+
 # The head of a branch, as a checkout in the store, refreshed when it moves.
 #
 # Kept under `branches/` so it cannot collide with the version directories,
@@ -272,7 +285,7 @@ _nutshell_branch() {
     _nutshell_safe_name "$ref" || return 1
     base="$(nutshell_toolchain_dir)/branches/${ref}"
     stamp="${base}/.checked"
-    remote="${NUTSHELL_REMOTE:-https://github.com/orgrinrt/nutshell.git}"
+    remote="$(_nutshell_remote)" || return 1
 
     now="$(date +%s 2>/dev/null)" || now=0
     last=0
@@ -295,7 +308,7 @@ _nutshell_branch() {
         return 1
     }
 
-    head="$(git ls-remote "$remote" "refs/heads/${ref}" 2>/dev/null)"
+    head="$(git ls-remote -- "$remote" "refs/heads/${ref}" 2>/dev/null)"
     head="${head%%[[:space:]]*}"
     if [[ ! "$head" =~ ^[0-9a-f]{7,40}$ ]]; then
         # Offline, or no such branch. What is already here is better than
@@ -324,7 +337,7 @@ _nutshell_branch() {
     local tmp="${base}/.fetching.$$"
     rm -rf "$tmp"
     printf 'nutshell: %s moved, fetching\n' "$ref" >&2
-    if ! git clone --quiet --depth 1 --branch "$ref" "$remote" "$tmp" 2>/dev/null; then
+    if ! git clone --quiet --depth 1 --branch "$ref" -- "$remote" "$tmp" 2>/dev/null; then
         rm -rf "$tmp"
         [[ -n "$known" ]] && [[ -f "${base}/${known}/init" ]] \
             && { printf '%s' "${base}/${known}/init"; return 0; }
@@ -463,12 +476,13 @@ _nutshell_in_store() {
 #
 # Everything under the store is named by something a caller supplied, and the
 # store is then written to and removed from. A ref carrying a slash or a dot
-# pair is not a directory name here, whatever git thinks of it.
+# pair is not a directory name here, whatever git thinks of it, and one that
+# begins with a dash is an option to git.
 _nutshell_safe_name() {
     local n="${1:-}"
     [[ -n "$n" ]] || return 1
     case "$n" in
-        */*|*..*|.*|*[[:space:]]*) return 1 ;;
+        -*|*/*|*..*|.*|*[[:space:]]*) return 1 ;;
     esac
     return 0
 }
@@ -520,7 +534,7 @@ _nutshell_fetch() {
     }
     store="$(nutshell_toolchain_dir)"
     dir="${store}/${want}"
-    remote="${NUTSHELL_REMOTE:-https://github.com/orgrinrt/nutshell.git}"
+    remote="$(_nutshell_remote)" || return 1
 
     command -v git >/dev/null 2>&1 || {
         printf 'nutshell: %s is not on this machine and there is no git to fetch it with\n' \
@@ -536,7 +550,7 @@ _nutshell_fetch() {
     local tmp="${dir}.fetching.$$"
     rm -rf "$tmp"
     printf 'nutshell: fetching %s\n' "$want" >&2
-    if ! git clone --quiet --depth 1 --branch "$want" "$remote" "$tmp" 2>/dev/null; then
+    if ! git clone --quiet --depth 1 --branch "$want" -- "$remote" "$tmp" 2>/dev/null; then
         rm -rf "$tmp"
         printf 'nutshell: could not fetch %s from %s\n' "$want" "$remote" >&2
         _nutshell_remember_failure "$want"

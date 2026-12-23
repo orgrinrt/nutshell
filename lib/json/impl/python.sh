@@ -39,13 +39,7 @@ _NUTSHELL_JSON_IMPL_PYTHON_SH=1
 use deps
 
 # Get python command (python3 preferred)
-_json_python_cmd() {
-    if deps_has "python3"; then
-        echo "${_TOOL_PATH_python3}"
-    else
-        echo "${_TOOL_PATH_python}"
-    fi
-}
+_json_python_cmd() { deps_path python3 || deps_path python; }
 
 # _json_py <operation> <arguments...>
 #

@@ -72,9 +72,8 @@ it_refuses_an_absent_tool_through_every_door() {
 #[test]
 it_encodes_a_name_that_is_not_a_variable_name() {
     # The tool tables are one variable per entry, so the name is part of a
-    # variable name. A name that already is one is used as itself, which is
-    # what keeps `${_TOOL_PATH_jq}` a plain expansion in the sixteen modules
-    # that read these literally.
+    # variable name. A name that already is one is used as itself, so the
+    # variable of `jq` reads as what it is.
     _deps_key sed;        assert_eq "$_dk" "sed"
     _deps_key grep_pcre;  assert_eq "$_dk" "grep_pcre"
     _deps_key _x;         assert_eq "$_dk" "_x"
@@ -194,9 +193,8 @@ it_does_not_execute_what_a_caller_puts_in_a_tool_name() {
 
 #[test]
 it_answers_the_same_through_the_accessor_and_the_variable() {
-    # A literal read outside this module expands `${_TOOL_PATH_sed}` directly
-    # and never calls the accessor. The two have to agree or every consumer
-    # sees something different from what `deps_path` reports.
+    # What `deps_path` reports and what `deps_run` runs are one entry of the
+    # table, and this is it.
     deps_has sed || return 0
     local viafn viavar
     viafn="$(deps_path sed)"

@@ -428,23 +428,15 @@ it_ignores_a_path_that_is_not_there() {
 # three different ways of handing arguments to them, which is where it can be
 # wrong, so the three are stubbed and asked what they were given.
 
-# `deps` finds a tool on PATH and then in the usual places, and remembers what
-# it found, so a stub directory as the whole of PATH no longer hides the host's
-# own `sudo`. The lookup is narrowed to PATH while the stubs are in place, and
-# everything deps knew is forgotten on the way in and on the way out.
-_PRIV_FIND_SRC=""
-_priv_only_path() {
-    _PRIV_FIND_SRC="$(declare -f _deps_find_tool)"
-    _deps_find_tool() {
-        local d i="$IFS"; IFS=:
-        for d in $PATH; do
-            if [ -x "$d/$1" ]; then IFS="$i"; _DEPS_FOUND="$d/$1"; return 0; fi
-        done
-        IFS="$i"; return 1
-    }
+# `deps` finds a tool on PATH and then in the usual places, so a stub directory as
+# the whole of PATH does not hide the host's own `sudo`. Every command `priv` may
+# reach that has no stub is hidden instead, and all of it is forgotten after.
+_PRIV_TOOLS="runuser sudo doas su getent dscl"
+_priv_only_stubs() {
+    local t
     deps_forget
+    for t in $_PRIV_TOOLS; do [ -x "$_PRIV_STUB_DIR/$t" ] || deps_hide "$t"; done
 }
-_priv_all_paths() { [ -z "$_PRIV_FIND_SRC" ] || eval "$_PRIV_FIND_SRC"; deps_forget; }
 
 # A directory holding stubs for the step-down commands, first on PATH. Each one
 # records that it ran and repeats its arguments one per line, so a test can see
@@ -467,7 +459,7 @@ _priv_stubs() {
     # out, so the two tests about falling past `sudo` would have been answered
     # by the host's own sudo failing rather than by the fallback working.
     export PATH="$_PRIV_STUB_DIR"
-    _priv_only_path
+    _priv_only_stubs
 }
 # Write one stub, from lines of bash handed in as arguments. `printf` is a
 # builtin and the interpreter and `chmod` are absolute, so this works with the
@@ -482,7 +474,7 @@ _priv_stub_put() {
 
 _priv_stubs_end() {
     export PATH="${_PRIV_PATH_KEEP:-$PATH}"
-    _priv_all_paths
+    deps_forget
     [[ -n "${_PRIV_STUB_DIR:-}" ]] && rm -rf "$_PRIV_STUB_DIR"
     unset _PRIV_STUB_DIR _PRIV_PATH_KEEP
 }
@@ -532,20 +524,15 @@ it_carries_the_status_of_the_step_back_out() {
 it_runs_the_runuser_deps_resolved_and_not_the_bare_name() {
     # A `[deps.paths]` pin decides what runs, not only whether it is there.
     # The pinned one is outside PATH, so running by bare name finds nothing.
+    local pinned; pinned="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-pin.XXXXXX")"
     _priv_as_root
     _priv_stubs sudo su
-    local pinned; pinned="$(mktemp -d "${TMPDIR:-/tmp}/nutshell-pin.XXXXXX")"
     printf '#!%s\nprintf "pinned\\n"\n' "$_PRIV_STUB_BASH" > "$pinned/runuser"
     "$_PRIV_STUB_CHMOD" +x "$pinned/runuser"
-    local only; only="$(declare -f _deps_find_tool)"
-    eval "_deps_find_only_path${only#_deps_find_tool}"
-    _deps_find_tool() {
-        [ "$1" = runuser ] && { _DEPS_FOUND="$_PIN_DIR/runuser"; return 0; }
-        _deps_find_only_path "$@"
-    }
-    _PIN_DIR="$pinned"; deps_forget
+    printf '[deps.paths]\nrunuser = "%s"\n' "$pinned/runuser" > "$pinned/nut.toml"
+    local NUTSHELL_SCRIPT_DIR="$pinned" _NUT_ASKING_FROM=""
+    deps_forget runuser
     local out; out="$(priv_as_user "reading" git status)"
-    eval "$only"; unset -f _deps_find_only_path; unset _PIN_DIR
     _priv_stubs_end; _priv_as_root_end
     rm -rf "$pinned"
     assert_eq "$out" "pinned"

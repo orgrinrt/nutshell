@@ -315,7 +315,7 @@ _nut_age() {
 _nut_advance_mirror() {
     use log
     local dir="$1" ref="$2"
-    git -C "$dir" fetch --quiet --depth 1 origin "$ref" 2>/dev/null || return 0
+    git -C "$dir" fetch --quiet --depth 1 -- origin "$ref" 2>/dev/null || return 0
     git -C "$dir" reset --quiet --hard FETCH_HEAD 2>/dev/null ||
         log_warn "nutshell: pinned mirror could not advance to ${ref}"
     return 0

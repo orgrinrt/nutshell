@@ -7,7 +7,6 @@
 #
 # This file provides the perl-based implementation of text_grep and text_contains.
 # When sourced, it REPLACES the stubs in text.sh with the real functions.
-# Can also be executed directly for standalone use/testing.
 #
 # Perl is useful when PCRE features are needed that grep -P doesn't support,
 # or when perl is available but grep isn't (rare).
@@ -61,14 +60,17 @@ _text_count_matches_perl_impl() {
 # whether that was so, which is a question with one answer and a bad
 # substitution under a POSIX shell, where there is no `BASH_SOURCE` to
 # subscript.
-text_grep() {
+#[pub(super)]
+_text_grep() {
     _text_grep_perl_impl "$@"
 }
 
-text_contains() {
+#[pub(super)]
+_text_contains() {
     _text_contains_perl_impl "$@"
 }
 
-text_count_matches() {
+#[pub(super)]
+_text_count_matches() {
     _text_count_matches_perl_impl "$@"
 }

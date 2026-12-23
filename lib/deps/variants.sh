@@ -17,9 +17,9 @@ use super::deps::state
 #
 # Which flavour of a tool this is, recorded where the dispatchers look. It was
 # inline in the eager scan and is a function because `deps_has` resolves a tool
-# too, and a tool resolved that way had no variant at all: `fs.sh` reads
-# `${_TOOL_VARIANT_stat:-unknown}` and takes a `uname` guess when it is empty,
-# so a lazily resolved `stat` silently took the fallback path.
+# too, and a tool resolved that way had no variant at all: `fs.sh` takes a `uname`
+# guess for a `stat` of no known variant, so a lazily resolved one silently took
+# the fallback path.
 # Usage: _deps_set_variant <tool> <path> -> records which variant of the tool it is
 #[pub(super)]
 _deps_set_variant() {

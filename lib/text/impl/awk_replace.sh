@@ -7,7 +7,6 @@
 #
 # This file provides the awk-based implementation of text_replace.
 # When sourced, it REPLACES the stub in text.sh with the real function.
-# Can also be executed directly for standalone use/testing.
 #
 # Note: awk is a fallback when sed and perl aren't available.
 # It requires writing to a temp file and moving it back.
@@ -51,6 +50,7 @@ _text_replace_awk_impl() {
 # whether that was so, which is a question with one answer and a bad
 # substitution under a POSIX shell, where there is no `BASH_SOURCE` to
 # subscript.
-text_replace() {
+#[pub(super)]
+_text_replace() {
     _text_replace_awk_impl "$@"
 }

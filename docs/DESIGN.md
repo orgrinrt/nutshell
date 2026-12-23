@@ -16,7 +16,7 @@ nutshell is a minimal bash utility library providing core primitives for shell s
 
 ### 2. Efficiency Through Lazy Initialization
 
-- Public functions start as stubs that, on first call, determine the best implementation, source it, and redefine themselves.
+- A public function follows the manifest and calls a private one of its name, which, on first call, determines the best implementation and loads it, and is bound to it from then on.
 - After first call, functions execute directly with no switch/case or delegation.
 - Impl files are sourced lazily, not eagerly.
 
@@ -251,45 +251,37 @@ text_replace() {
 }
 ```
 
-### Solution: Self-Replacing Stubs
+### Solution: A Function the First Call Binds
 
-Public functions start as stubs that:
+A public function follows the manifest and calls a private one of its name. The
+private one starts as a pick:
 1. On first call, examine the environment info
 2. Decide which implementation to use
-3. Source only that implementation
-4. The impl file overwrites the stub with the real function
-5. Call the now-real function
+3. Load only that implementation, which binds the private name to its own
+4. Call it again, now the implementation
 
 ```bash
-# text.sh - initial stub
+# text.sh
 
 text_replace() {
-    # First call: decide, source, delegate
-    local tool
-    
+    _deps_follow          # another unit's manifest may pin other tools
+    _text_replace "$@"
+}
+
+# What `_text_replace` is until it is bound, and again after a reset
+_text_replace_pick() {
+    nut_lazy_guard _text_replace || return 1
+    local _NUT_LAZY__text_replace=1
+
     # Module-specific decision logic
-    if deps_has sed; then
-        if deps_is_gnu sed; then
-            tool="sed"
-        elif deps_has perl; then
-            tool="perl"  # Prefer perl over BSD sed
-        else
-            tool="sed"   # BSD sed; impl handles quirks
-        fi
-    elif deps_has perl; then
-        tool="perl"
-    elif deps_has awk; then
-        tool="awk"
-    else
-        log_error "No tool available for text_replace"
-        return 1
+    if deps_has_all grep sed; then
+        nut_reload super::text::impl::combo::grep_sed
+    elif deps_has sed; then
+        nut_reload super::text::impl::sed_replace
+    # ...
     fi
-    
-    # Source impl - it OVERWRITES this function
-    source "${_TEXT_IMPL_DIR}/${tool}_replace.sh"
-    
-    # Call the now-replaced function
-    text_replace "$@"
+
+    _text_replace "$@"
 }
 ```
 
@@ -298,19 +290,17 @@ text_replace() {
 ```bash
 # text/impl/sed_replace.sh
 
-# This REPLACES the stub when sourced
-text_replace() {
-    local pattern="$1"
-    local replacement="$2"
-    local file="$3"
-    
-    # Use environment info to handle variants
-    if deps_is_gnu sed; then
-        deps_run sed -i "s/${pattern}/${replacement}/g" "$file"
-    else
-        # BSD sed requires '' after -i
-        deps_run sed -i '' "s/${pattern}/${replacement}/g" "$file"
-    fi
+use deps fs
+
+_text_replace_sed_impl() {
+    local pattern="${1:-}" replacement="${2:-}" file="${3:-}"
+    # ...
+    deps_sed_inplace "s/${pattern}/${replacement}/g" "$file"
+}
+
+# Binds the private name the pick left open
+_text_replace() {
+    _text_replace_sed_impl "$@"
 }
 ```
 
@@ -319,61 +309,31 @@ text_replace() {
 ```
 First call:  text_replace "foo" "bar" file.txt
              |
-             Stub executes
+             Pick examines environment, picks "sed", loads sed_replace.sh
              |
-             Examines environment, picks "sed"
-             |
-             Sources sed_replace.sh
-             |
-             sed_replace.sh defines text_replace() - OVERWRITES stub
-             |
-             Stub calls text_replace "$@" (now the real function)
+             sed_replace.sh binds _text_replace()
              |
              sed executes
 
 Second call: text_replace "x" "y" other.txt
              |
-             Directly calls real text_replace (stub is gone)
+             _text_replace() is sed_replace.sh's
              |
              sed executes
 ```
 
-No overhead after first call.
+After the first call a run asks `deps` two things it already knows: whether the
+manifest is still the one it was, and where the tool is. Together they are a few
+percent of starting the tool.
 
-### Impl Files as Standalone Scripts
+### Dropping a Pick
 
-Impl files can work both when sourced AND when executed directly:
-
-```bash
-# text/impl/sed_replace.sh
-
-_sed_replace_impl() {
-    local pattern="$1"
-    local replacement="$2"
-    local file="$3"
-    
-    if deps_is_gnu sed; then
-        deps_run sed -i "s/${pattern}/${replacement}/g" "$file"
-    else
-        deps_run sed -i '' "s/${pattern}/${replacement}/g" "$file"
-    fi
-}
-
-# When sourced: define public function
-if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
-    text_replace() { _sed_replace_impl "$@"; }
-fi
-
-# When executed directly: run with args
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    _sed_replace_impl "$@"
-fi
-```
-
-This enables:
-- Direct testing of impl files
-- Use as standalone scripts if needed
-- Normal sourced operation
+A pick holds for as long as the tools it was made from do. The module registers
+a hook with `deps_on_reset`, which puts the picks back; `deps` runs it after
+`deps_hide` and `deps_forget`, and where a script moves to a unit whose manifest
+pins a tool already asked for, or leaves one that did. The public function
+follows before it uses the pick, so the first call in the new unit is made its
+way already and not the old way with the new tool.
 
 ## The Interpreter's Prelude Stubs
 
@@ -447,24 +407,17 @@ _operation_tool_impl() {
     # ... implementation using deps_run and deps_variant
 }
 
-# 2. When sourced: redefine the public function
-if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
-    public_function() {
-        _operation_tool_impl "$@"
-    }
-}
-
-# 3. When executed directly: standalone mode
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+# 2. The private name the module's pick left open
+_public_function() {
     _operation_tool_impl "$@"
-fi
+}
 ```
 
 ### Rules
 
 1. **Naming**: File named `tool_operation.sh` (e.g., `sed_replace.sh`, `grep_match.sh`)
 2. **Internal function**: Named `_operation_tool_impl` (e.g., `_text_replace_sed_impl`)
-3. **Public function**: Must match the stub function name exactly
+3. **Bound function**: `_` and the public function's name, as the module's pick calls it. The public function itself is the module's and stays
 4. **Tools through `deps`**: Run a tool with `deps_run`, and ask `deps_variant` or `deps_is_gnu` where the spelling differs. No table of `deps` is read from outside it: a path read there may be of a tool since forgotten, hidden or pinned elsewhere, and what `deps` has found it answers without looking again
 5. **Declared**: The impl file says `use deps`, as any module that calls it does
 
@@ -479,11 +432,9 @@ _text_grep_grep_impl() { ... }
 _text_contains_grep_impl() { ... }
 _text_count_matches_grep_impl() { ... }
 
-if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
-    text_grep() { _text_grep_grep_impl "$@"; }
-    text_contains() { _text_contains_grep_impl "$@"; }
-    text_count_matches() { _text_count_matches_grep_impl "$@"; }
-fi
+_text_grep() { _text_grep_grep_impl "$@"; }
+_text_contains() { _text_contains_grep_impl "$@"; }
+_text_count_matches() { _text_count_matches_grep_impl "$@"; }
 ```
 
 ## Tool Combos
@@ -496,22 +447,22 @@ by preferring combo implementations when multiple tools are available.
 ```bash
 # text.sh - stub prefers combo when both tools available
 
-text_replace() {
+_text_replace_pick() {
     # Prefer combo when both grep and sed are available
     # The combo checks if pattern exists before invoking sed (optimization)
     if deps_has_all "grep" "sed"; then
-        source "${_TEXT_COMBO_DIR}/grep_sed.sh"
+        nut_reload super::text::impl::combo::grep_sed
         _TEXT_REPLACE_IMPL="grep_sed"
     elif deps_has "sed"; then
-        source "${_TEXT_IMPL_DIR}/sed_replace.sh"
+        nut_reload super::text::impl::sed_replace
         _TEXT_REPLACE_IMPL="sed"
     elif deps_has "perl"; then
-        source "${_TEXT_IMPL_DIR}/perl_replace.sh"
+        nut_reload super::text::impl::perl_replace
         _TEXT_REPLACE_IMPL="perl"
     # ...
     fi
     
-    text_replace "$@"
+    _text_replace "$@"
 }
 ```
 
@@ -537,12 +488,10 @@ _text_replace_grep_sed_impl() {
     deps_sed_inplace "s/${pattern}/${replacement}/g" "$file"
 }
 
-# When sourced: replace the stub
-if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
-    text_replace() {
-        _text_replace_grep_sed_impl "$@"
-    }
-fi
+# Binds the private name
+_text_replace() {
+    _text_replace_grep_sed_impl "$@"
+}
 ```
 
 ### Combo-Only Functions
@@ -715,7 +664,7 @@ the-whole-shebang is "when you need the whole shebang" - full toolkit.
 
 ### Memoization
 
-The stub pattern is memoization; after first call, the decision is "cached" in the function definition itself. No lookup, no switch, just the implementation.
+The pattern is memoization; after first call, the decision is "cached" in the function definition itself, until the tools it was made from change.
 
 ## QA Test Output
 

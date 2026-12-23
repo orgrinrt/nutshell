@@ -177,6 +177,8 @@ _json_reset() { _JSON_PICKED=0; }
 # _json_now -> `_JSON_NOW`, the backend this call goes to, loaded; rc 1 where
 # there is none
 _json_now() {
+    # No pick, no `deps` yet, and nothing kept that another manifest would change.
+    [ "$_JSON_PICKED" != "1" ] || _deps_follow
     [ "$_JSON_PICKED" = "1" ] || json_detect
     _JSON_NOW="${_JSON_IMPL:-$_JSON_TOOL}"
     case "$_JSON_NOW" in

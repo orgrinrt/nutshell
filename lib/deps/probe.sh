@@ -64,6 +64,7 @@ _deps_caps_of() {
     _deps_get _p PATH "$1"
     _deps_get _v VARIANT "$1"
     [ -n "$_p" ] || return 0
+    _DEPS_PROBED="${_DEPS_PROBED} $1"
     case "$1" in
         sed)
             # In place is `-i 'cmd' file` for GNU and `-i '' 'cmd' file` for BSD.

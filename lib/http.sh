@@ -686,6 +686,7 @@ http_url() {
 # on stderr.
 # Usage: http_ready -> returns 0 if ready, 1 if not
 http_ready() {
+    _deps_follow
     [[ "$_HTTP_READY" == "1" ]] && return 0
     echo "$_HTTP_ERROR" >&2
     return 1
@@ -695,6 +696,7 @@ http_ready() {
 # Get HTTP module error (if not ready)
 # Usage: http_error -> prints error message
 http_error() {
+    _deps_follow
     echo "$_HTTP_ERROR"
 }
 
@@ -702,5 +704,6 @@ http_error() {
 # Get which HTTP implementation is being used
 # Usage: http_impl -> "curl" | "wget" | ""
 http_impl() {
+    _deps_follow
     echo "$_HTTP_IMPL"
 }

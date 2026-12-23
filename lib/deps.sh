@@ -46,50 +46,10 @@ _DEPS_ENV_HIDE="${NUT_DEPS_HIDE:-}"
 # about a millisecond before the file has run a line.
 use key super::deps::state super::deps::config
 
-# The manifest follows the unit that is running, and the entry point is only
-# known once the interpreter has set it: a module loaded earlier than that sees
-# the working directory's answer. So the answer is kept with what it was derived
-# from, and looked for again when any of that changes.
-#
-# When the manifest turns out to be a different file, a tool either of the two
-# pins is looked for again and misses are forgotten, so an entry in the script's
-# own `[deps.paths]` takes effect whatever got to the tool first, and one of the
-# unit left behind goes with it. The modules that picked a tool pick again then,
-# since the pick was made from what the old manifest gave.
-_deps_sync_config() {
-    local IFS="$_DEPS_WS"
-    local old="$_DEPS_CONFIG" asked="$_DEPS_CONFIG_KEY" was="" t _k _rc
-    _DEPS_CONFIG_KEY="${_NUT_ASKING_FROM:-}|${NUTSHELL_SCRIPT_DIR:-}|${PWD}"
-    _DEPS_CONFIG=""; _deps_find_config && _DEPS_CONFIG="$_DEPS_FOUND_CONFIG"
-    [ "$_DEPS_CONFIG" != "$old" ] || return 0
-    # The old one first, while its text is still the one held.
-    [ -z "$old" ] || for t in $_TOOLS_AVAILABLE; do
-        _rc=0; _deps_pin "$old" "$t" >/dev/null 2>&1 || _rc=$?
-        [ "$_rc" -eq 1 ] || was="${was} ${t}"
-    done
-    for _k in $_DEPS_SEEN; do eval "unset _TOOL_MISSING_${_k}"; done
-    _DEPS_PIN_SAID="" _DEPS_TXT_OF=""
-    for t in $_TOOLS_AVAILABLE; do
-        case " $was " in
-            *" $t "*) ;;
-            *)  [ -n "$_DEPS_CONFIG" ] || continue
-                _rc=0; _deps_pin "$_DEPS_CONFIG" "$t" >/dev/null 2>&1 || _rc=$?
-                [ "$_rc" -eq 1 ] && continue ;;
-        esac
-        _deps_unlearn "$t"
-        deps_has "$t" >/dev/null 2>&1 || true
-    done
-    # Nothing was picked before the first question, nor since a forget.
-    [ -n "$asked" ] || return 0
-    _deps_drop_caps
-    _deps_reset_modules
-}
-
 #[pub(lib)]
 # What is known of the tools, brought to the manifest that applies now. Every
-# question here does it first; a module that keeps a pick and asks nothing more
-# calls it before it uses the pick, and its reset hook has run where another
-# manifest took over.
+# question of `deps` does it first; a module that keeps a pick calls it before it
+# uses the pick, and its reset hook has run where the tools are other ones.
 # Usage: _deps_follow -> prints nothing
 _deps_follow() {
     [ "${_NUT_ASKING_FROM:-}|${NUTSHELL_SCRIPT_DIR:-}|${PWD}" = "$_DEPS_CONFIG_KEY" ] || _deps_sync_config
@@ -108,6 +68,8 @@ _deps_probe_cap() {
         toml_json_taplo)  deps_has taplo >/dev/null 2>&1 || true
                           _deps_probe_toml "toml_json_taplo" taplo "get -o json" "" ;;
         sed_* | grep_* | awk_* | stat_* | perl_* | find_*)
+            # Once a tool, or a name it has no capability of asks it every time.
+            case " $_DEPS_PROBED " in *" ${1%%_*} "*) return 0 ;; esac
             deps_has "${1%%_*}" >/dev/null 2>&1 && _deps_caps_of "${1%%_*}" ;;
     esac
     return 0
@@ -167,11 +129,14 @@ deps_has() {
         esac
         _TOOLS_AVAILABLE="${_TOOLS_AVAILABLE} ${tool}"
         _DEPS_AT="$path"
+        [ -z "$_DEPS_BY_PIN" ] || _DEPS_PINNED="${_DEPS_PINNED} ${tool}"
         return 0
     fi
     # Remembered like any miss, so a bad manifest entry is said once and not on
     # every question.
     _deps_set MISSING "$tool" 1
+    _TOOLS_ABSENT="${_TOOLS_ABSENT} ${tool}"
+    [ -z "$_DEPS_BY_PIN" ] || _DEPS_PINNED="${_DEPS_PINNED} ${tool}"
     return 1
 }
 
@@ -195,8 +160,8 @@ deps_hide() {
 }
 
 #[pub]
-# Have a function run after every `deps_hide` and `deps_forget`, and where another
-# manifest took over, for a module that keeps the pick of a tool and has to drop
+# Have a function run after every `deps_hide` and `deps_forget`, and where a
+# manifest that took over changes a tool already asked for, for a module that keeps the pick of a tool and has to drop
 # it. Said once is enough.
 # Usage: deps_on_reset _json_reset
 deps_on_reset() {
@@ -218,8 +183,7 @@ deps_forget() {
         for _k in $_DEPS_SEEN; do
             eval "unset _TOOL_PATH_${_k} _TOOL_VARIANT_${_k} _TOOL_MISSING_${_k}"
         done
-        _DEPS_SEEN=""
-        _TOOLS_AVAILABLE=""
+        _DEPS_SEEN="" _TOOLS_AVAILABLE="" _TOOLS_ABSENT="" _DEPS_PINNED=""
         if [ -n "$_DEPS_ENV_HIDE" ]; then NUT_DEPS_HIDE="$_DEPS_ENV_HIDE"; export NUT_DEPS_HIDE; else unset NUT_DEPS_HIDE; fi
     else
         for _t in "$@"; do _deps_unlearn "$_t" || true; done

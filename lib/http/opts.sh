@@ -165,6 +165,7 @@ _http_opts_parse() {
 # _http_opts_pick -> _HTTP_CALL_IMPL and _HTTP_CALL_BIN for this call, or status 2
 # Curl for a call with a secret header even where the module sits on wget.
 _http_opts_pick() {
+    _deps_follow
     _HTTP_CALL_IMPL="$_HTTP_IMPL"
     if [[ "$_HTTP_O_HAS_SECRET" == "1" && "$_HTTP_CALL_IMPL" != "curl" ]] && deps_has curl; then
         _HTTP_CALL_IMPL="curl"

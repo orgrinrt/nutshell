@@ -54,16 +54,49 @@ _text_check() {
     if deps_has_any "sed" "perl" "awk"; then _TEXT_READY=1
     else _TEXT_READY=0 _TEXT_ERROR="No text processing tool available (need sed, perl, or awk)"; fi
 }
-# Asked at load, as it always was; not on the load a reset makes, which waits.
-[ -n "${_TEXT_RESETTING:-}" ] || _text_check
+# Asked at load, as it always was; after a reset it waits for the question.
+_text_check
 
 # Track which impl was loaded (useful for debugging/testing)
 _TEXT_REPLACE_IMPL=""
 _TEXT_MATCH_IMPL=""
 
-# _text_reset -> the module as it was at load: the stubs back where picks had
-# replaced them, the picks forgotten, the check made again
-_text_reset() { _NUTSHELL_TEXT_SH="" _TEXT_RESETTING=1; source "${BASH_SOURCE[0]}"; _TEXT_RESETTING=""; }
+# _text_stubs -> the functions a pick binds, as they are before the pick: each
+# makes it at its first call
+_text_stubs() {
+    _text_grep() {
+        _text_grep_pick "$@"
+    }
+    _text_contains() {
+        _text_contains_pick "$@"
+    }
+    _text_count_matches() {
+        _text_count_matches_pick "$@"
+    }
+    _text_replace() {
+        _text_replace_pick "$@"
+    }
+    _text_filtered_replace() {
+        _text_filtered_replace_pick "$@"
+    }
+    _text_extract_transform() {
+        _text_extract_transform_pick "$@"
+    }
+    _text_count_in_matches() {
+        _text_count_in_matches_pick "$@"
+    }
+}
+_text_stubs
+
+# _text_reset -> the picks and the check forgotten. The guard refuses in a file
+# that `nut-lower` wrote, where the pick was made for good and nothing makes
+# another.
+_text_reset() {
+    _TEXT_READY=""
+    nut_lazy_guard _text_grep 2>/dev/null || return 0
+    _TEXT_REPLACE_IMPL="" _TEXT_MATCH_IMPL=""
+    _text_stubs
+}
 deps_on_reset _text_reset
 
 # -----------------------------------------------------------------------------
@@ -176,8 +209,14 @@ text_lines() {
 # Find lines matching pattern
 # Usage: text_grep "pattern" "file" -> prints matching lines
 text_grep() {
-    nut_lazy_guard text_grep || return 1
-    local _NUT_LAZY_text_grep=1
+    _deps_follow
+    _text_grep "$@"
+}
+
+# _text_grep_pick -> picks what `_text_grep` is, binds it, and calls it
+_text_grep_pick() {
+    nut_lazy_guard _text_grep || return 1
+    local _NUT_LAZY__text_grep=1
     # First call: decide which implementation to use
     if deps_has "grep"; then
         nut_reload super::text::impl::grep_match
@@ -187,7 +226,7 @@ text_grep() {
         _TEXT_MATCH_IMPL="perl"
     else
         # No tool available; define a failing function
-        text_grep() {
+        _text_grep() {
             echo "[ERROR] text_grep: no matching tool available (need grep or perl)" >&2
             return 1
         }
@@ -195,15 +234,21 @@ text_grep() {
     fi
     
     # Call the now-replaced function
-    text_grep "$@"
+    _text_grep "$@"
 }
 
 #[pub]
 # Check if file contains pattern
 # Usage: text_contains "pattern" "file" -> returns 0 (true) or 1 (false)
 text_contains() {
-    nut_lazy_guard text_contains || return 1
-    local _NUT_LAZY_text_contains=1
+    _deps_follow
+    _text_contains "$@"
+}
+
+# _text_contains_pick -> picks what `_text_contains` is, binds it, and calls it
+_text_contains_pick() {
+    nut_lazy_guard _text_contains || return 1
+    local _NUT_LAZY__text_contains=1
     # First call: decide which implementation to use
     if deps_has "grep"; then
         nut_reload super::text::impl::grep_match
@@ -212,22 +257,28 @@ text_contains() {
         nut_reload super::text::impl::perl_match
         _TEXT_MATCH_IMPL="perl"
     else
-        text_contains() {
+        _text_contains() {
             echo "[ERROR] text_contains: no matching tool available" >&2
             return 1
         }
         _TEXT_MATCH_IMPL="none"
     fi
     
-    text_contains "$@"
+    _text_contains "$@"
 }
 
 #[pub]
 # Count occurrences of pattern in file
 # Usage: text_count_matches "pattern" "file" -> "5"
 text_count_matches() {
-    nut_lazy_guard text_count_matches || return 1
-    local _NUT_LAZY_text_count_matches=1
+    _deps_follow
+    _text_count_matches "$@"
+}
+
+# _text_count_matches_pick -> picks what `_text_count_matches` is, binds it, and calls it
+_text_count_matches_pick() {
+    nut_lazy_guard _text_count_matches || return 1
+    local _NUT_LAZY__text_count_matches=1
     # First call: decide which implementation to use
     if deps_has "grep"; then
         nut_reload super::text::impl::grep_match
@@ -236,14 +287,14 @@ text_count_matches() {
         nut_reload super::text::impl::perl_match
         _TEXT_MATCH_IMPL="perl"
     else
-        text_count_matches() {
+        _text_count_matches() {
             echo "0"
             return 1
         }
         _TEXT_MATCH_IMPL="none"
     fi
     
-    text_count_matches "$@"
+    _text_count_matches "$@"
 }
 
 # -----------------------------------------------------------------------------
@@ -260,8 +311,14 @@ text_count_matches() {
 #   3. perl
 #   4. awk (slowest, uses temp file)
 text_replace() {
-    nut_lazy_guard text_replace || return 1
-    local _NUT_LAZY_text_replace=1
+    _deps_follow
+    _text_replace "$@"
+}
+
+# _text_replace_pick -> picks what `_text_replace` is, binds it, and calls it
+_text_replace_pick() {
+    nut_lazy_guard _text_replace || return 1
+    local _NUT_LAZY__text_replace=1
     # First call: decide which implementation to use based on available tools
     local impl=""
     
@@ -281,7 +338,7 @@ text_replace() {
         _TEXT_REPLACE_IMPL="awk"
     else
         # No tool available
-        text_replace() {
+        _text_replace() {
             echo "[ERROR] text_replace: no tool available (need sed, perl, or awk)" >&2
             return 1
         }
@@ -289,7 +346,7 @@ text_replace() {
     fi
     
     # Call the now-replaced function
-    text_replace "$@"
+    _text_replace "$@"
 }
 
 # -----------------------------------------------------------------------------
@@ -304,14 +361,20 @@ text_replace() {
 # More efficient than sed alone when only a subset of lines need changes.
 # Falls back to sed-only if grep is not available.
 text_filtered_replace() {
-    nut_lazy_guard text_filtered_replace || return 1
-    local _NUT_LAZY_text_filtered_replace=1
+    _deps_follow
+    _text_filtered_replace "$@"
+}
+
+# _text_filtered_replace_pick -> picks what `_text_filtered_replace` is, binds it, and calls it
+_text_filtered_replace_pick() {
+    nut_lazy_guard _text_filtered_replace || return 1
+    local _NUT_LAZY__text_filtered_replace=1
     if deps_has_all "grep" "sed"; then
         nut_reload super::text::impl::combo::grep_sed
     else
         # Fallback: just do a regular replace (filter is ignored)
         # This is less efficient but still works
-        text_filtered_replace() {
+        _text_filtered_replace() {
             local filter="${1:-}"
             local search="${2:-}"
             local replace="${3:-}"
@@ -321,7 +384,7 @@ text_filtered_replace() {
         }
     fi
     
-    text_filtered_replace "$@"
+    _text_filtered_replace "$@"
 }
 
 #[pub]
@@ -330,13 +393,19 @@ text_filtered_replace() {
 # 
 # Useful for extracting and reformatting specific lines without modifying the file.
 text_extract_transform() {
-    nut_lazy_guard text_extract_transform || return 1
-    local _NUT_LAZY_text_extract_transform=1
+    _deps_follow
+    _text_extract_transform "$@"
+}
+
+# _text_extract_transform_pick -> picks what `_text_extract_transform` is, binds it, and calls it
+_text_extract_transform_pick() {
+    nut_lazy_guard _text_extract_transform || return 1
+    local _NUT_LAZY__text_extract_transform=1
     if deps_has_all "grep" "sed"; then
         nut_reload super::text::impl::combo::grep_sed
     else
         # Fallback using separate grep and sed calls
-        text_extract_transform() {
+        _text_extract_transform() {
             local pattern="${1:-}"
             local search="${2:-}"
             local replace="${3:-}"
@@ -357,7 +426,7 @@ text_extract_transform() {
         }
     fi
     
-    text_extract_transform "$@"
+    _text_extract_transform "$@"
 }
 
 #[pub]
@@ -366,13 +435,19 @@ text_extract_transform() {
 # 
 # Useful for scoped counting, e.g., count TODOs only in comment lines.
 text_count_in_matches() {
-    nut_lazy_guard text_count_in_matches || return 1
-    local _NUT_LAZY_text_count_in_matches=1
+    _deps_follow
+    _text_count_in_matches "$@"
+}
+
+# _text_count_in_matches_pick -> picks what `_text_count_in_matches` is, binds it, and calls it
+_text_count_in_matches_pick() {
+    nut_lazy_guard _text_count_in_matches || return 1
+    local _NUT_LAZY__text_count_in_matches=1
     if deps_has_all "grep" "sed"; then
         nut_reload super::text::impl::combo::grep_sed
     else
         # Fallback
-        text_count_in_matches() {
+        _text_count_in_matches() {
             local filter="${1:-}"
             local count_pattern="${2:-}"
             local file="${3:-}"
@@ -390,7 +465,7 @@ text_count_in_matches() {
         }
     fi
     
-    text_count_in_matches "$@"
+    _text_count_in_matches "$@"
 }
 
 # -----------------------------------------------------------------------------
@@ -499,12 +574,12 @@ text_remove_comments() {
 #[pub]
 # Check if text module is ready to use
 # Usage: text_ready -> returns 0 if ready, 1 if not
-text_ready() { _text_check; [ "$_TEXT_READY" = "1" ]; }
+text_ready() { _deps_follow; _text_check; [ "$_TEXT_READY" = "1" ]; }
 
 #[pub]
 # Get text module error message (if not ready)
 # Usage: text_error -> prints error message
-text_error() { _text_check; echo "$_TEXT_ERROR"; }
+text_error() { _deps_follow; _text_check; echo "$_TEXT_ERROR"; }
 
 # Get which implementation was selected for text_replace
 # Usage: text_replace_impl -> "grep_sed" | "sed" | "perl" | "awk" | "none" | ""

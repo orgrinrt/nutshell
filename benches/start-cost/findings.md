@@ -199,7 +199,8 @@ warm in every arm but the cold one, tools as this container has them.
 `deps_can` and `deps_cap` looked for all eighteen tools of the whole table, and
 probed each, before they answered for one. A capability is learned from its own
 tool now, and only `deps_caps` and `deps_available` look at the rest. The same
-arm on the commit before and after, 5 starts, best of 7:
+arm on the commit before (`20261223054232`) and after (`20261223054253`), 5
+starts, best of 7:
 
 | arm | before | after |
 |---|---|---|
@@ -208,6 +209,9 @@ arm on the commit before and after, 5 starts, best of 7:
 
 What is left is two runs of `taplo`, one for what it says it is and one on a
 line of TOML.
+
+The first `deps_has jq` missed its target of 14 in both, 17.2 before and 16.2
+after, on a machine that was running other work.
 
 **holds for:** this host only, bash 5.2.21, taplo 0.10, tools as this container
 has them.

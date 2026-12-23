@@ -7,7 +7,6 @@
 #
 # This file provides perl-based implementation of fs_size and fs_mtime.
 # When sourced, it REPLACES the stubs in fs.sh with the real functions.
-# Can also be executed directly for standalone use/testing.
 #
 # This is a fallback for when stat is unavailable or has unknown variant.
 # Perl's stat() is consistent across platforms.
@@ -40,10 +39,12 @@ _fs_mtime_perl_impl() {
 # whether that was so, which is a question with one answer and a bad
 # substitution under a POSIX shell, where there is no `BASH_SOURCE` to
 # subscript.
-fs_size() {
+#[pub(super)]
+_fs_size() {
     _fs_size_perl_impl "$@"
 }
 
-fs_mtime() {
+#[pub(super)]
+_fs_mtime() {
     _fs_mtime_perl_impl "$@"
 }

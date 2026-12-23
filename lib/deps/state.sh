@@ -15,8 +15,11 @@ _NUTSHELL_DEPS_STATE_SH=1
 # Global state
 # -----------------------------------------------------------------------------
 
-# Space-separated list of available tools.
+# Space-separated lists: the tools found, those looked for and not found, and
+# those of either whose answer is a manifest's pin and goes with the manifest.
 _TOOLS_AVAILABLE=""
+_TOOLS_ABSENT=""
+_DEPS_PINNED=""
 
 # One variable per entry rather than four associative arrays.
 #
@@ -35,6 +38,9 @@ _TOOLS_AVAILABLE=""
 # Capability names are kept in a list because `deps_caps` has to report what is
 # set, and there is no `${!table[@]}` to ask any more.
 _TOOL_CAN_NAMES=""
+
+# The tools whose capabilities have been learned.
+_DEPS_PROBED=""
 
 # The key encoder lives in `key.sh` now, because it was never about tools: it
 # turns any string into the tail of a variable name, and `use` needs the same
@@ -109,16 +115,21 @@ _DEPS_CONFIG_KEY=""
 #[pub(super)]
 _deps_unlearn() {
     local IFS="$_DEPS_WS"
-    local _t="$1" _k _w _new
-    _deps_key "$_t" || return 1
+    local _k _less
+    _deps_key "$1" || return 1
     _k="$_dk"
     eval "unset _TOOL_PATH_${_k} _TOOL_VARIANT_${_k} _TOOL_MISSING_${_k}"
-    _new=""
-    for _w in $_DEPS_SEEN; do [ "$_w" = "$_k" ] || _new="${_new} ${_w}"; done
-    _DEPS_SEEN="$_new"
-    _new=""
-    for _w in $_TOOLS_AVAILABLE; do [ "$_w" = "$_t" ] || _new="${_new} ${_w}"; done
-    _TOOLS_AVAILABLE="$_new"
+    _deps_less "$_k" $_DEPS_SEEN; _DEPS_SEEN="$_less"
+    _deps_less "$1" $_TOOLS_AVAILABLE; _TOOLS_AVAILABLE="$_less"
+    _deps_less "$1" $_TOOLS_ABSENT; _TOOLS_ABSENT="$_less"
+    _deps_less "$1" $_DEPS_PINNED; _DEPS_PINNED="$_less"
+}
+
+# _deps_less <word> <words...> -> `_less`, the words without that one
+_deps_less() {
+    local _w _no="$1"; shift
+    _less=""
+    for _w in "$@"; do [ "$_w" = "$_no" ] || _less="${_less} ${_w}"; done
 }
 
 # Capabilities are derived from the tools, so they go when a tool does and are
@@ -129,7 +140,7 @@ _deps_drop_caps() {
     local IFS="$_DEPS_WS"
     local _w
     for _w in $_TOOL_CAN_NAMES; do eval "unset _TOOL_CAN_${_w}"; done
-    _TOOL_CAN_NAMES=""
+    _TOOL_CAN_NAMES="" _DEPS_PROBED=""
     _DEPS_SCANNED=0
 }
 
@@ -152,8 +163,8 @@ _DEPS_WS='
 '
 
 # Modules that pick a tool once and keep the pick. Each registers a function
-# when it picks, and `deps_hide` and `deps_forget` run them all, so a module
-# does not reach into another's state and none is left answering with a tool
+# when it picks, and `deps_hide`, `deps_forget` and a manifest that takes over
+# with other pins (`_deps_follow`) run them all, so a module does not reach into another's state and none is left answering with a tool
 # `deps` no longer finds. A hook only drops what its module kept; the next call
 # picks again.
 _DEPS_RESET_HOOKS=""

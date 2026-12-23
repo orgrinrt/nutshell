@@ -158,7 +158,7 @@ it_reads_the_manifest_again_when_the_script_moves_under_any_ifs() {
         b=yes a=yes
         deps_has sh || b=no
         cd '$t/pinned' || exit 1
-        deps_has sh || a=no
+        deps_has sh 2>/dev/null || a=no
         printf 'before=%s after=%s;' \"\$b\" \"\$a\""
     local rc=$?
     rm -rf "$t"

@@ -189,14 +189,12 @@ it_hands_a_run_its_input_its_words_and_its_status() {
 
 #[test]
 it_downloads_after_everything_was_forgotten() {
-    # The path of curl was read out of the table, and a forget empties the table.
-    local out
-    out="$(_df_child 'use http; http_ready || { printf skip; exit 0; }; deps_forget
-        http_download "file://$2" "$2.out" 2>&1; http_download "http://127.0.0.1:9/x" "$2.out" 2>&1' "$BASH_SOURCE")"
-    [ "$out" != skip ] || { skip "no curl or wget"; return 0; }
-    rm -f "$BASH_SOURCE.out"
-    assert_not_contains "$out" "unbound"
-    assert_not_contains "$out" "_TOOL_"
+    # The control of the read below: the bytes arrive, asked for after a forget.
+    deps_has curl || { skip "no curl on this machine"; return 0; }
+    local d; d="$(mktemp -d)"; printf "some bytes" > "$d/from"
+    _df_child 'use http; http_impl >/dev/null; deps_forget; http_download "file://$2/from" "$2/to"' "$d" >/dev/null
+    assert_eq "$(cat "$d/to")" "some bytes"
+    rm -rf "$d"
 }
 
 #[test]
@@ -222,4 +220,32 @@ it_prints_what_it_knows_whatever_ifs_the_caller_holds() {
         got="$(_df_child 'IFS="$2"; deps_info' "$v")"
         assert_eq "$got" "$want" "IFS=[$v]" || return 1
     done
+}
+
+#[test]
+it_finds_a_tool_on_path_where_there_is_no_which() {
+    local d; d="$(mktemp -d)"
+    printf '#!/bin/sh\n' > "$d/nut-only-here"; chmod +x "$d/nut-only-here"
+    assert_eq "$(PATH="$d" "$BASH" -c '. "$1/init"; use deps; deps_has which || printf "no which;"; deps_path nut-only-here' _ "$NUTSHELL_ROOT" 2>&1)" \
+        "$(deps_has which && [ -x /usr/bin/which ] || printf 'no which;')$d/nut-only-here"
+    rm -rf "$d"
+}
+
+#[test]
+it_asks_a_tool_once_for_a_capability_it_has_no_word_of() {
+    assert_eq "$(_df_child '_n=0; deps_can grep_pcre; use deps::probe 2>/dev/null
+        eval "_real_$(declare -f _deps_caps_of)"; _deps_caps_of() { _n=$((_n + 1)); _real__deps_caps_of "$@"; }
+        deps_forget; deps_can grep_zz; deps_can grep_zz; deps_can grep_pcre; printf "%s" "$_n"')" "1"
+}
+
+#[test]
+it_scans_for_the_unit_it_is_in_and_not_the_one_before() {
+    _df_units
+    local out
+    out="$(_df_child 'cd "$2/a"; deps_available >/dev/null; deps_caps | grep sed_regex_r
+        mkdir -p "$2/c"; printf "#!/bin/sh\nexit 1\n" > "$2/c/sed"; chmod +x "$2/c/sed"
+        printf "[deps.paths]\nsed = \"%s\"\n" "$2/c/sed" > "$2/c/nut.toml"
+        cd "$2/c"; deps_caps | grep sed_regex_r' "$_DFT")"
+    assert_eq "$out" $'sed_regex_r=1\nsed_regex_r=0'
+    rm -rf "$_DFT"
 }

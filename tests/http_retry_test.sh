@@ -13,9 +13,23 @@ use http deps test
 source "${BASH_SOURCE[0]%/*}/fixtures/hide_tools.sh"
 source "${BASH_SOURCE[0]%/*}/fixtures/http_server.sh"
 
-# The wait between tries is shortened for every test; the default is whole seconds.
-export NUT_HTTP_RETRY_DELAY=0.2
 HTTP_TIMEOUT=5
+
+# The clock the tries are timed by, moved by the test and by nothing else, so a
+# loaded machine counts the same tries. A wait takes no time: it is noted, moves
+# the clock by what was asked, and holds the next try until the server for it
+# listens. Every reading of the clock moves it by `_TRY_MS`, for tries that take
+# time. The module's own two are kept under other names and tested last.
+eval "$(declare -f _http_now_ms | sed '1s/^_http_now_ms/_real_now_ms/')"
+eval "$(declare -f _http_backoff | sed '1s/^_http_backoff/_real_backoff/')"
+_CLOCK=0 _TRY_MS=0 _WAITS="" _ON_WAIT=""
+_http_now_ms() { _CLOCK=$(( _CLOCK + _TRY_MS )); _HTTP_NOW="$_CLOCK"; }
+_http_backoff() {
+    _CLOCK=$(( _CLOCK + $1 ))
+    _WAITS+="${_WAITS:+ }$1"
+    [[ -z "$_ON_WAIT" ]] || "$_ON_WAIT"
+    srv_ready "$DIR"
+}
 
 # _want <curl|wget> -> 0 when the test can run with that tool, else skips it
 _want() {
@@ -35,6 +49,7 @@ _want() {
 # _begin <behaviour...> -> PORT and DIR set, the server up
 _begin() {
     PORT="$(srv_port)"; DIR="$(mktemp -d)"
+    _CLOCK=0 _TRY_MS=0 _WAITS="" _ON_WAIT=""
     srv_start "$PORT" "$DIR" "$@"
 }
 
@@ -201,11 +216,14 @@ it_retries_a_connection_closed_without_an_answer_on_wget() {
     _end
 }
 
+# Short for the try the server says nothing to, and as long as any after it.
+_patient() { HTTP_TIMEOUT=5; }
+
 #[test]
 it_retries_a_timeout_on_curl() {
     _want curl || return 0
-    _begin hang "200:after the wait"
-    HTTP_TIMEOUT=1 NUT_HTTP_RETRIES=6 http_get "http://127.0.0.1:$PORT/x"
+    _begin hang "200:after the wait"; HTTP_TIMEOUT=1 _ON_WAIT=_patient
+    http_get "http://127.0.0.1:$PORT/x"
     assert_eq "$(http_body)" "after the wait"
     _end
 }
@@ -213,8 +231,8 @@ it_retries_a_timeout_on_curl() {
 #[test]
 it_retries_a_timeout_on_wget() {
     _want wget || return 0
-    _begin hang "200:after the wait"; OUT="$(mktemp)"
-    HTTP_TIMEOUT=1 NUT_HTTP_RETRIES=6 assert_ok http_download "http://127.0.0.1:$PORT/x" "$OUT"
+    _begin hang "200:after the wait"; OUT="$(mktemp)"; HTTP_TIMEOUT=1 _ON_WAIT=_patient
+    assert_ok http_download "http://127.0.0.1:$PORT/x" "$OUT"
     assert_eq "$(cat "$OUT")" "after the wait"
     _end
 }
@@ -241,18 +259,17 @@ it_sends_a_post_once_when_the_connection_is_closed_without_an_answer_on_wget() {
     _end
 }
 
-# The server of `hang 200` listens again only after three seconds, so the tries
-# of a call that does retry reach the 200 at the third (one second of waiting,
-# then two), and the count says whether it did.
+# The 200 behind the `hang` listens before a second try would start, so one that
+# was made is one that is counted.
 #[test]
 it_sends_a_put_and_a_patch_once_after_a_timeout_on_curl() {
     _want curl || return 0
     _begin hang 200
-    NUT_HTTP_RETRY_DELAY=1 HTTP_TIMEOUT=1 http_put "http://127.0.0.1:$PORT/x" "v=1"
+    HTTP_TIMEOUT=1 http_put "http://127.0.0.1:$PORT/x" "v=1"
     assert_eq "$(srv_requests "$DIR")" "1" "PUT"
     _end
     _begin hang 200
-    NUT_HTTP_RETRY_DELAY=1 HTTP_TIMEOUT=1 http_patch "http://127.0.0.1:$PORT/x" "v=1"
+    HTTP_TIMEOUT=1 http_patch "http://127.0.0.1:$PORT/x" "v=1"
     assert_eq "$(srv_requests "$DIR")" "1" "PATCH"
     _end
 }
@@ -261,7 +278,7 @@ it_sends_a_put_and_a_patch_once_after_a_timeout_on_curl() {
 it_sends_a_put_once_after_a_timeout_on_wget() {
     _want wget || return 0
     _begin hang 200
-    NUT_HTTP_RETRY_DELAY=1 HTTP_TIMEOUT=1 http_put "http://127.0.0.1:$PORT/x" "v=1"
+    HTTP_TIMEOUT=1 http_put "http://127.0.0.1:$PORT/x" "v=1"
     assert_eq "$(srv_requests "$DIR")" "1"
     _end
 }
@@ -318,34 +335,30 @@ it_still_retries_a_delete_after_a_reset_on_curl() {
 }
 
 # A server that is not there yet is a connection never made, so even a POST
-# is tried again until it is.
-_serve_late() {
-    local port="$1" dir="$2"; shift 2
-    mkdir -p "$dir"
-    ( sleep 0.5; srv_start "$port" "$dir" "$@" ) &
-    _SRV_PID=$!; _SRV_PORT="$port"
+# is tried again until it is. It comes up in the second wait.
+_arrive() { [[ "$_WAITS" != *" "* ]] || [[ -n "$_SRV_PID" ]] || srv_start "$PORT" "$DIR" "200:arrived"; }
+
+_refused_then_there() {
+    PORT="$(srv_port)"; DIR="$(mktemp -d)"
+    _CLOCK=0 _TRY_MS=0 _WAITS="" _ON_WAIT=_arrive
+    _SRV_PORT="$PORT"; printf 'over' > "$DIR/up"
+    http_post "http://127.0.0.1:$PORT/pay" "charge=100"
+    assert_eq "$(http_body)" "arrived"
+    assert_eq "$(srv_requests "$DIR")" "1"
+    assert_eq "$_WAITS" "1000 2000" "two tries were refused"
+    _end
 }
 
 #[test]
 it_retries_a_post_while_the_connection_is_refused_on_curl() {
     _want curl || return 0
-    PORT="$(srv_port)"; DIR="$(mktemp -d)"
-    _serve_late "$PORT" "$DIR" "200:arrived"
-    NUT_HTTP_RETRIES=5 http_post "http://127.0.0.1:$PORT/pay" "charge=100"
-    assert_eq "$(http_body)" "arrived"
-    assert_eq "$(srv_requests "$DIR")" "1"
-    _end
+    _refused_then_there
 }
 
 #[test]
 it_retries_a_post_while_the_connection_is_refused_on_wget() {
     _want wget || return 0
-    PORT="$(srv_port)"; DIR="$(mktemp -d)"
-    _serve_late "$PORT" "$DIR" "200:arrived"
-    NUT_HTTP_RETRIES=5 http_post "http://127.0.0.1:$PORT/pay" "charge=100"
-    assert_eq "$(http_body)" "arrived"
-    assert_eq "$(srv_requests "$DIR")" "1"
-    _end
+    _refused_then_there
 }
 
 # What `_http_transient` makes of a status, with the method fixed: the codes
@@ -378,83 +391,95 @@ it_tells_by_curl_status_whether_a_get_may_be_sent_again() {
 # -----------------------------------------------------------------------------
 # Retry-After, the overall deadline and the cap on the count
 
-# _seconds_of <command...> -> whole seconds the command took, in ELAPSED
-_seconds_of() {
-    local t0=$SECONDS
-    "$@"
-    ELAPSED=$((SECONDS - t0))
+# _waits_out <curl|wget> -> a 429 that asks for two seconds is given two, on a
+# get and on a download, and one the delay already covers changes nothing
+_waits_out() {
+    _begin after:2:429 "200:done"
+    http_get "http://127.0.0.1:$PORT/x"
+    assert_eq "$(http_body)" "done"
+    assert_eq "$_WAITS" "2000"
+    _end
+    _begin after:2:429 "200:the payload"; OUT="$(mktemp)"
+    http_download "http://127.0.0.1:$PORT/f" "$OUT"
+    assert_eq "$(cat "$OUT")" "the payload"
+    assert_eq "$_WAITS" "2000" "a download"
+    _end
+    _begin after:2:429 "200:done"
+    NUT_HTTP_RETRY_DELAY=3 http_get "http://127.0.0.1:$PORT/x"
+    assert_eq "$(http_body)" "done"
+    assert_eq "$_WAITS" "3000" "a delay longer than was asked for"
+    _end
 }
 
 #[test]
 it_waits_for_a_429s_retry_after_on_curl() {
     _want curl || return 0
-    _begin after:2:429 "200:done"
-    _seconds_of http_get "http://127.0.0.1:$PORT/x"
-    assert_eq "$(http_body)" "done"
-    assert_ok test "$ELAPSED" -ge 2
-    _end
+    _waits_out
 }
 
 #[test]
 it_waits_for_a_429s_retry_after_on_wget() {
     _want wget || return 0
-    _begin after:2:429 "200:done"
-    _seconds_of http_get "http://127.0.0.1:$PORT/x"
-    assert_eq "$(http_body)" "done"
-    assert_ok test "$ELAPSED" -ge 2
-    _end
-}
-
-#[test]
-it_waits_for_a_429s_retry_after_on_a_download_on_curl() {
-    _want curl || return 0
-    _begin after:2:429 "200:the payload"; OUT="$(mktemp)"
-    _seconds_of http_download "http://127.0.0.1:$PORT/f" "$OUT"
-    assert_eq "$(cat "$OUT")" "the payload"
-    assert_ok test "$ELAPSED" -ge 2
-    _end
-}
-
-#[test]
-it_waits_for_a_429s_retry_after_on_a_download_on_wget() {
-    _want wget || return 0
-    _begin after:2:429 "200:the payload"; OUT="$(mktemp)"
-    _seconds_of http_download "http://127.0.0.1:$PORT/f" "$OUT"
-    assert_eq "$(cat "$OUT")" "the payload"
-    assert_ok test "$ELAPSED" -ge 2
-    _end
+    _waits_out
 }
 
 #[test]
 it_does_not_wait_for_a_retry_after_that_passes_the_deadline() {
     _want curl || return 0
     _begin after:100:429 "200:too late"
-    NUT_HTTP_DEADLINE=3 _seconds_of http_get "http://127.0.0.1:$PORT/x"
+    NUT_HTTP_DEADLINE=3 http_get "http://127.0.0.1:$PORT/x"
     assert_eq "$(http_status)" "429"
     assert_eq "$(srv_requests "$DIR")" "1"
-    assert_ok test "$ELAPSED" -lt 4
+    assert_eq "$_WAITS" "" "nothing was waited for"
     _end
+}
+
+# _stops_at_the_deadline -> tries begin at 0, 1, 3 and 7 seconds where a try takes
+# none, and the fourth is past 4; where each takes 0.6 the third would begin at
+# 4.2, so two are made, and with a second more of deadline three
+_stops_at_the_deadline() {
+    local row cost deadline want waits
+    for row in "0 4 3 1000 2000" "600 4 2 1000" "600 5 3 1000 2000" "0 1 1" "0 0 1"; do
+        read -r cost deadline want waits <<<"$row"
+        _begin 503 503 503 503 503 503; _TRY_MS="$cost"
+        NUT_HTTP_RETRIES=10 NUT_HTTP_DEADLINE="$deadline" http_get "http://127.0.0.1:$PORT/x"
+        assert_eq "$(http_status)" "503"
+        assert_eq "$(srv_requests "$DIR")" "$want" "a try takes $cost ms, the deadline is $deadline s"
+        assert_eq "$_WAITS" "$waits" "a try takes $cost ms, the deadline is $deadline s"
+        _end
+    done
 }
 
 #[test]
 it_starts_no_attempt_after_the_deadline_on_curl() {
     _want curl || return 0
-    _begin 503 503 503 503 503 503
-    # tries would begin at 0, 1, 3 and 7 seconds; the fourth is past 4
-    NUT_HTTP_RETRY_DELAY=1 NUT_HTTP_RETRIES=10 NUT_HTTP_DEADLINE=4 http_get "http://127.0.0.1:$PORT/x"
-    assert_eq "$(http_status)" "503"
-    assert_eq "$(srv_requests "$DIR")" "3"
-    _end
+    _stops_at_the_deadline
 }
 
 #[test]
 it_starts_no_attempt_after_the_deadline_on_wget() {
     _want wget || return 0
-    _begin 503 503 503 503 503 503
-    NUT_HTTP_RETRY_DELAY=1 NUT_HTTP_RETRIES=10 NUT_HTTP_DEADLINE=4 http_get "http://127.0.0.1:$PORT/x"
-    assert_eq "$(http_status)" "503"
-    assert_eq "$(srv_requests "$DIR")" "3"
+    _stops_at_the_deadline
+}
+
+#[test]
+it_doubles_the_wait_up_to_thirty_seconds() {
+    _want curl || return 0
+    _begin 503 503 503 503 503 503 503 503
+    NUT_HTTP_RETRIES=7 http_get "http://127.0.0.1:$PORT/x"
+    assert_eq "$_WAITS" "1000 2000 4000 8000 16000 30000 30000"
     _end
+}
+
+#[test]
+it_waits_at_least_what_it_is_told_by_the_clock_it_reads() {
+    # The module's own wait and clock, which every test above has replaced. Never
+    # less is all a busy machine can be held to.
+    local t0
+    _real_now_ms; t0="$_HTTP_NOW"
+    _real_backoff 250
+    _real_now_ms
+    assert_ok test "$(( _HTTP_NOW - t0 ))" -ge 250
 }
 
 #[test]

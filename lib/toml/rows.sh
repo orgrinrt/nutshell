@@ -304,13 +304,13 @@ toml_row_append() {
     [[ -n "$file" && -n "$array" ]] || return 1
     shift 2
     _tw_fields "$@" || return 2
-    while (( rc == 3 )); do rc=0; _trw_append || rc=$?; done
+    while (( rc == 3 )); do rc=0; _trw_put_row || rc=$?; done
     return "$rc"
 }
 
-# _trw_append -> one time through `toml_row_append`, its `file`, `array` and
+# _trw_put_row -> one time through `toml_row_append`, its `file`, `array` and
 # `_twf_out`; rc 3 where another wrote to the file meanwhile
-_trw_append() {
+_trw_put_row() {
     local e i n _twk_out _ts_out
     if [[ -f "$file" && -r "$file" ]] && _toml_path_split "$array" && (( ${#_tp_pseg[@]} == 1 )) \
         && ! IFS= read -r -d '' _trw_text < "$file"; then
@@ -351,13 +351,13 @@ _trw_append() {
 toml_row_set() {
     local file="${1:-}" rc=3 IFS=$' \t\n'
     [[ -n "$file" && -n "${2:-}" && -n "${3:-}" && -n "${5:-}" ]] || return 1
-    while (( rc == 3 )); do rc=0; _trw_set "$@" || rc=$?; done
+    while (( rc == 3 )); do rc=0; _trw_put_field "$@" || rc=$?; done
     return "$rc"
 }
 
-# _trw_set <file> <array> <key> <value> <field> <new value> -> one time through
+# _trw_put_field <file> <array> <key> <value> <field> <new value> -> one time through
 # `toml_row_set`; rc 3 where another wrote to the file meanwhile
-_trw_set() {
+_trw_put_field() {
     local file="$1" key verb=set from rest text _tw_rows_before=0
     _trw_one "$file" "$2" "$3" "$4" || return $?
     key="$2.$_trw_at.$5"

@@ -20,6 +20,22 @@
 #                               goes to curl, or is refused with status 2.
 #   --body-file <f>             the request body, from a file, for POST and PUT
 #   --content-type <t>          the Content-Type of that body
+#   --body-to <f>               the answer's body, whatever its status, to a file and
+#                               not to a variable, which holds no NUL: what a call
+#                               that needs the bytes and the status takes, where
+#                               `http_download` is for a file or a failure. The file
+#                               is written once the answer is whole, and `http_body`
+#                               is empty then
+#   --compressed                the answer may come compressed, and is given plain.
+#                               curl asks for all it knows and wget for gzip
+#   --body-to <f>               the answer's body, whatever its status, to a file and
+#                               not to a variable, which holds no NUL: what a call
+#                               that needs the bytes and the status takes, where
+#                               `http_download` is for a file or a failure. The file
+#                               is written once the answer is whole, and `http_body`
+#                               is empty then
+#   --compressed                the answer may come compressed, and is given plain.
+#                               curl asks for all it knows and wget for gzip
 #   --insecure                  TLS is not verified, for this call alone. It is
 #                               a test-only escape, for a local self-signed host.
 #
@@ -38,7 +54,12 @@ _HTTP_O_HAS_SECRET=0
 _HTTP_O_BODY_FILE=""
 _HTTP_O_CTYPE=""
 _HTTP_O_INSECURE=0
+_HTTP_O_COMPRESSED=0
+_HTTP_O_BODY_TO=""
 _HTTP_O_REST=()
+
+# The file this call's body goes to, where it goes to one.
+_HTTP_BODY_AT=""
 
 # What `_http_opts_args` made of it for the tool this call uses.
 _HTTP_X_ARGS=()
@@ -63,6 +84,7 @@ _http_is_option() {
     case "$1" in
         --header|--header=*|-H|--headers-from|--headers-from=*) return 0 ;;
         --body-file|--body-file=*|--content-type|--content-type=*|--insecure) return 0 ;;
+        --body-to|--body-to=*|--compressed) return 0 ;;
     esac
     return 1
 }
@@ -85,6 +107,14 @@ _http_text_of() {
     # The `.` put there on the line above.
     #[allow(large_strip)]
     _http_text="${_http_text%.}"
+}
+
+# Before each try: nothing of the try before it left where the body goes, since a
+# tool writes no file for a body with nothing in it.
+# Usage: _http_body_begin -> empties the file, where the body goes to one
+#[pub(super)]
+_http_body_begin() {
+    [[ ! -f "$_HTTP_BODY_AT" ]] || : >| "$_HTTP_BODY_AT"
 }
 
 # Whether the caller was tracing, for `_http_xtrace_restore`.
@@ -151,23 +181,28 @@ _http_opts_take() {
             _http_header_ok "Content-Type: $v" && [[ -n "$v" ]] \
                 || { _http_opts_fail "--content-type wants a media type"; return 2; }
             _HTTP_O_CTYPE="$v" ;;
+        --body-to)
+            [[ -n "$v" ]] || { _http_opts_fail "--body-to wants a file"; return 2; }
+            _HTTP_O_BODY_TO="$v" ;;
     esac
 }
 
 # _http_opts_parse <args...> -> the module's options taken, the rest in _HTTP_O_REST
 _http_opts_parse() {
     _HTTP_O_HEADERS=""; _HTTP_O_SECRET=""; _HTTP_O_HAS_SECRET=0; _HTTP_O_BODY_FILE=""
-    _HTTP_O_CTYPE=""; _HTTP_O_INSECURE=0; _HTTP_O_REST=()
+    _HTTP_O_CTYPE=""; _HTTP_O_INSECURE=0; _HTTP_O_COMPRESSED=0; _HTTP_O_BODY_TO=""; _HTTP_O_REST=()
+    _HTTP_BODY_AT=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --header|-H|--headers-from|--body-file|--content-type)
+            --header|-H|--headers-from|--body-file|--content-type|--body-to)
                 [[ $# -ge 2 ]] || { _http_opts_fail "$1 needs a value"; return 2; }
                 _http_opts_take "$1" "$2" || return 2
                 shift 2 ;;
-            --header=*|--headers-from=*|--body-file=*|--content-type=*)
+            --header=*|--headers-from=*|--body-file=*|--content-type=*|--body-to=*)
                 _http_opts_take "${1%%=*}" "${1#*=}" || return 2
                 shift ;;
             --insecure) _HTTP_O_INSECURE=1; shift ;;
+            --compressed) _HTTP_O_COMPRESSED=1; shift ;;
             *) _HTTP_O_REST+=("$1"); shift ;;
         esac
     done
@@ -212,6 +247,9 @@ _http_opts_args() {
         else
             _HTTP_X_ARGS+=("--body-file=$_HTTP_O_BODY_FILE")
         fi
+    fi
+    if [[ "$_HTTP_O_COMPRESSED" == "1" ]]; then
+        if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then _HTTP_X_ARGS+=(--compressed); else _HTTP_X_ARGS+=(--compression=auto); fi
     fi
     if [[ "$_HTTP_O_INSECURE" == "1" ]]; then
         if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then _HTTP_X_ARGS+=(-k); else _HTTP_X_ARGS+=(--no-check-certificate); fi

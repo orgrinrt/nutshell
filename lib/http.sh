@@ -127,6 +127,12 @@ _http_call() {
     if [[ "$method" == "HEAD" && "$_HTTP_CALL_IMPL" == "curl" ]]; then
         _HTTP_O_REST=(-I "${_HTTP_O_REST[@]}")
     fi
+    if [[ -n "$_HTTP_O_BODY_TO" ]]; then
+        [[ "$method" != "HEAD" ]] || { _http_opts_fail "--body-to is for a body, and a HEAD has none"; return 2; }
+        use super::http::download || return 1
+        _http_to_file "$_HTTP_O_BODY_TO" _http_retrying _http_request "$method" "$url" "$data"
+        return $?
+    fi
     _http_retrying _http_request "$method" "$url" "$data"
 }
 
@@ -155,8 +161,8 @@ _http_with_body() {
 # -----------------------------------------------------------------------------
 #
 # After the url, and after the data where there is one, come the options in
-# `http/opts.sh`: `--header`, `--headers-from`, `--body-file`, `--content-type`
-# and `--insecure`. Anything else is handed to the tool. A call that fails is
+# `http/opts.sh`: `--header`, `--headers-from`, `--body-file`, `--content-type`,
+# `--body-to`, `--compressed` and `--insecure`. Anything else is handed to the tool. A call that fails is
 # tried again where the failure may pass, as `http/retry.sh` says.
 
 #[pub]
@@ -165,6 +171,7 @@ _http_with_body() {
 # Usage: http_get "https://example.com/api" --header "Authorization: Bearer token"
 # Usage: http_get "https://example.com/api" --headers-from - <<< "Authorization: Bearer $token"
 # Usage: http_get "https://localhost:8443/" --insecure -> test-only, TLS is not verified
+# Usage: http_get "https://example.com/a.png" --body-to a.png --compressed -> the bytes in the file, whatever the status
 # Returns: 0 on success, 1 on failure, 2 for an option refused. Response in http_body, http_status, http_headers
 http_get() {
     local url="${1:-}"
@@ -382,6 +389,7 @@ http_download() {
         _http_opts_fail "--body-file is for a request that sends a body, and a download does not"
         return 2
     fi
+    [[ -z "$_HTTP_O_BODY_TO" ]] || { _http_opts_fail "--body-to is for a request, and a download has its file"; return 2; }
     _HTTP_TRY_METHOD="GET"
     use super::http::download || return 1
     _http_download_to "$url" "$output"
@@ -405,6 +413,7 @@ http_upload() {
 
     _http_prepare "" "$@" || return $?
     _http_no_rest http_upload || return 2
+    [[ -z "$_HTTP_O_BODY_TO" ]] || { _http_opts_fail "--body-to is not for an upload"; return 2; }
     if [[ "$_HTTP_CALL_IMPL" == "curl" ]]; then
         _http_curl_answer -X POST \
             -F "${field}=@${file}" \

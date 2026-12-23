@@ -52,6 +52,7 @@ _http_download_once() {
 # though the one beside it could take its place. A signal that ends the shell in the
 # middle of a download leaves the one beside it.
 # Usage: _http_download_draft <file> -> returns 1 where it cannot be written
+#[pub(super)]
 _http_download_draft() {
     _fsd="" _fsl="" _fsw=""
     if [[ -f "$1" ]]; then
@@ -62,6 +63,21 @@ _http_download_draft() {
         _fsd="${_fsl}.$$.${RANDOM}"
         ( set -C; : > "$_fsd" ) 2>/dev/null
     fi
+}
+
+# A request whose body goes to a file, `--body-to`: written beside it, and put there
+# where there was an answer, whatever its status.
+# Usage: _http_to_file <file> <command...> -> the command's status, or 1 where the file cannot be written
+#[pub(super)]
+_http_to_file() {
+    local _fsd _fsl _fsw _fso to="$1" rc=0; shift
+    _http_download_draft "$to" || { _HTTP_LAST_BODY="Cannot write: $to"; return 1; }
+    _HTTP_BODY_AT="${_fsd:-$to}"
+    "$@" || rc=$?
+    _HTTP_BODY_AT=""
+    [[ -n "$_fsd" ]] || return "$rc"
+    [[ "$rc" -eq 0 ]] || { rm -f "$_fsd"; return "$rc"; }
+    fs_draft_put || { _HTTP_LAST_BODY="Cannot write: $to"; return 1; }
 }
 
 # A url to a file, tried again as `http/retry.sh` says. The options are taken and

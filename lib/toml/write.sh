@@ -122,6 +122,7 @@ _tw_walk() {
 
 # _tw_key <segment> -> `_twk_out`, the segment as TOML spells a key, bare where it
 # may be; rc 2 and why where the reader could not read it back
+#[pub(lib)]
 _tw_key() {
     local LC_ALL=C
     case "$1" in
@@ -157,6 +158,7 @@ _tw_deny() {
 
 # _tw_read <file> -> `_tw_lines`, and `_tw_end`, the line end the last line has
 # in the file, empty where it has none
+#[pub(lib)]
 _tw_read() {
     local c=""
     mapfile -t _tw_lines < "$1"

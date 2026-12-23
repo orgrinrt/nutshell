@@ -46,7 +46,8 @@ _http_curl_answer() {
     # -s with -S: no progress, and the errors all the same. The status code is what
     # is left for the output, after the body where a `-o -` handed on sends it there.
     # The file for the body comes last, so a `-o` handed on is the one curl takes.
-    output=$(_http_curl_run -sS -w '\n%{http_code}' -D "$apart/headers" "$@" -o "$apart/body" 2>"$apart/said") || rc=$?
+    _http_body_begin
+    output=$(_http_curl_run -sS -w '\n%{http_code}' -D "$apart/headers" "$@" -o "${_HTTP_BODY_AT:-$apart/body}" 2>"$apart/said") || rc=$?
     _http_text_of "$apart/body"; body="$_http_text"
     _http_text_of "$apart/headers"; heads="$_http_text"
     said="$(cat "$apart/said")"

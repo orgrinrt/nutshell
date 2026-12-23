@@ -115,7 +115,8 @@ _http_request_wget() {
         return 1
     }
     # What an `-O -` handed on sends to the output is the body as well.
-    LANGUAGE=C "$_HTTP_CALL_BIN" -O "$apart/body" "${wget_args[@]}" >"$apart/out" 2>"$apart/said" || exit_code=$?
+    _http_body_begin
+    LANGUAGE=C "$_HTTP_CALL_BIN" -O "${_HTTP_BODY_AT:-$apart/body}" "${wget_args[@]}" >"$apart/out" 2>"$apart/said" || exit_code=$?
     _HTTP_TRY_RC=$exit_code
     _http_text_of "$apart/out"; body="$_http_text"
     _http_text_of "$apart/body"; body+="$_http_text"

@@ -363,8 +363,8 @@ nothing; the stubs cost about 2ms a start, measured in `benches/start-cost`.
 Before the script runs, the interpreter reads its text once, cut at each `(`
 and at each `function `, for two things the rules below use: the functions of
 the table it defines (`name()`, `name ()`, `function name`), and those a `$(` of
-it calls, as the first word of any command there. That is about 0.2ms for a
-short script and 2.5ms for a 13KB one. Text in a file the script sources is not
+it calls, as the first word of any command there. That is about 1ms for a 3KB
+script and 4ms for a 17KB one. Text in a file the script sources is not
 read, only that there is one.
 
 Three rules keep a script working as it did when both modules loaded first:

@@ -76,6 +76,15 @@ _http_header_ok() {
     return 1
 }
 
+# Usage: _http_text_of <file> -> `_http_text`, what the file holds, the line ends it ends with too
+#[pub(super)]
+_http_text_of() {
+    _http_text=""
+    [[ -e "$1" ]] || return 0
+    _http_text="$(cat "$1"; printf .)"
+    _http_text="${_http_text%.}"
+}
+
 # Whether the caller was tracing, for `_http_xtrace_restore`.
 _HTTP_XTRACE=0
 

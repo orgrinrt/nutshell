@@ -165,3 +165,51 @@ it_downloads_over_a_link_and_a_pipe_as_they_are() {
     assert_contains "$(http_body)" "Cannot write: $dir/no/such/file"
     rm -rf "$dir"
 }
+
+_hf_text_whole() {
+    local dir port; dir="$(mktemp -d)"; port="$(srv_port)"
+    srv_start "$port" "$dir" $'raw:HTTP/1.1 200 OK\\r\\nContent-Length: 7\\r\\nConnection: close\\r\\n\\r\\nline\\n\\n\\n' \
+        404:gone
+    http_get "http://127.0.0.1:$port/x"
+    assert_eq "$_HTTP_LAST_BODY" $'line\n\n\n' "$1, the line ends it ends with"
+    # A body the tool is told to put on its output is the body all the same.
+    local -a out=(-o -); [[ "$1" == curl ]] || out=(-O -)
+    http_get "http://127.0.0.1:$port/x" "${out[@]}"
+    assert_eq "$(http_status) $_HTTP_LAST_BODY" "404 gone" "$1, on its output"
+    srv_stop; rm -rf "$dir"
+}
+
+#[test]
+it_gives_a_body_to_its_last_line_end() { _hf_each _hf_text_whole; }
+
+_hf_not_newer() {
+    local dir port; dir="$(mktemp -d)"; port="$(srv_port)"
+    local none='raw:HTTP/1.1 304 Not Modified\r\nETag: "a"\r\nConnection: close\r\n\r\n'
+    srv_start "$port" "$dir" "$none" "$none"
+    printf 'old' > "$dir/out"
+    assert_ok http_download "http://127.0.0.1:$port/x" "$dir/out" --header 'If-None-Match: "a"'
+    assert_eq "$(http_status) $(cat "$dir/out")" "304 old" "$1"
+    assert_ok http_download "http://127.0.0.1:$port/x" "$dir/new" --header 'If-None-Match: "a"'
+    assert_eq "$(ls "$dir" | grep -c '^new')" "0" "$1, and no file is made of it"
+    srv_stop; rm -rf "$dir"
+}
+
+#[test]
+it_leaves_the_file_where_the_answer_is_that_it_is_not_newer() { _hf_each _hf_not_newer; }
+
+#[test]
+it_reads_wgets_messages_in_the_language_they_are_looked_for_in() {
+    # Whether a request was sent at all, and whether a redirect was one too many,
+    # is only in what wget says, which it says in the language of whoever runs it.
+    deps_has wget || { skip "no wget on this machine"; return 0; }
+    local d; d="$(mktemp -d)"
+    printf '#!/bin/sh\nif [ "$LANGUAGE" = C ]; then echo "failed: Connection refused." >&2\nelse echo "fehlgeschlagen: Verbindungsaufbau abgelehnt." >&2; fi\nexit 4\n' > "$d/wget"
+    chmod +x "$d/wget"
+    PATH="$d:$PATH"; _hide_tools curl; http_detect
+    LANGUAGE=de NUT_HTTP_RETRIES=0 http_post "http://127.0.0.1:1/" data
+    assert_contains "$(http_body)" "Connection refused"
+    assert_eq "$_HTTP_TRY_NOSEND" "1" "a request that was never sent may be sent again"
+    LANGUAGE=de NUT_HTTP_RETRIES=0 http_download "http://127.0.0.1:1/" "$d/out"
+    assert_eq "$_HTTP_TRY_NOSEND" "1" "nor a download"
+    rm -rf "$d"
+}

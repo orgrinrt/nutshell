@@ -7,11 +7,10 @@
 #
 # This file provides the sed-based implementation of text_replace.
 # When sourced, it REPLACES the stub in text.sh with the real function.
-# Can also be executed directly for standalone use/testing.
 # =============================================================================
 
-# Declared: the file operand is spelt by `fs_operand`.
-use fs
+# Declared: `fs_follow` spells the file and goes where a link leads.
+use deps fs
 
 # Implementation function (internal)
 _text_replace_sed_impl() {
@@ -21,17 +20,9 @@ _text_replace_sed_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
-    local _fso; fs_operand "$file"; file="$_fso"
+    local _fsl; fs_follow "$file" || return 1; file="$_fsl"
     
-    local sed_path="${_TOOL_PATH_sed:-sed}"
-    local variant="${_TOOL_VARIANT_sed:-unknown}"
-    
-    if [ "$variant" = "gnu" ]; then
-        "$sed_path" -i "s/${pattern}/${replacement}/g" "$file"
-    else
-        # BSD sed requires '' after -i for no backup
-        "$sed_path" -i '' "s/${pattern}/${replacement}/g" "$file"
-    fi
+    deps_sed_inplace "s/${pattern}/${replacement}/g" "$file"
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it
@@ -39,6 +30,7 @@ _text_replace_sed_impl() {
 # whether that was so, which is a question with one answer and a bad
 # substitution under a POSIX shell, where there is no `BASH_SOURCE` to
 # subscript.
-text_replace() {
+#[pub(super)]
+_text_replace() {
     _text_replace_sed_impl "$@"
 }

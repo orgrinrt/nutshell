@@ -22,6 +22,7 @@ use super::toml
 # about later may still not be read by.
 # Usage: toml_reader ["file.toml"] -> prints "taplo /usr/bin/taplo" or "bash"; returns 1 when there is no such file, 2 when it is not TOML
 toml_reader() {
+    _toml_follow
     if [[ -n "${1:-}" ]]; then
         _toml_open_values "$1" || return $?
         [[ "$_TOML_FROM" == json ]] || { printf 'bash\n'; return 0; }

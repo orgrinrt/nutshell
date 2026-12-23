@@ -108,10 +108,14 @@ _toml_path_push() {
 }
 
 # _toml_lookup -> `_tl_node`, the node `_tp_pseg` names; rc 1 when there is none
+# A node is its keys joined by the unit separator, and no key this reads holds one
+# or the record separator, so a segment that does names nothing; joined as it is it
+# would name a key further down.
 #[pub(lib)]
 _toml_lookup() {
     local node=R seg t n
     for seg in "${_tp_pseg[@]}"; do
+        [[ "$seg" != *["$_TOML_US$_TOML_RS"]* ]] || return 1
         t="${_TOML_T[$node]-}"
         case "$t" in
             table)

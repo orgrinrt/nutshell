@@ -59,6 +59,8 @@ printf '#!/usr/bin/env nutshell\nuse toml\nprintf ok\n' > "$_SC_TMP/unit/toml.sh
 printf '#!/usr/bin/env nutshell\nuse json\nIFS= read -r -d "" p || true\njson_get "$p" tool_name >/dev/null || exit 1\nprintf ok\n' > "$_SC_TMP/bare/json_get.sh"
 # The first tool question of a process, with nothing else asked for.
 printf '#!/usr/bin/env nutshell\ndeps_has jq || exit 1\nprintf ok\n' > "$_SC_TMP/bare/deps_jq.sh"
+# The first capability question of a process, one that turns on a single tool.
+printf '#!/usr/bin/env nutshell\ndeps_can toml_json_taplo || true\nprintf ok\n' > "$_SC_TMP/bare/deps_can.sh"
 # Twenty captures of a stub, the shape a loop over paths takes: each `$(...)`
 # is a subshell, and a module loaded in one is lost with it.
 printf '#!/usr/bin/env nutshell\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do x="$(fs_basename /a/b)"; done\nprintf ok\n' > "$_SC_TMP/bare/captures.sh"
@@ -159,6 +161,8 @@ arm_json_get()      { _sc_run_in "$_SC_TMP/payload.json" "$ROOT/bin/nutshell" "$
 arm_deps_jq()       { _sc_run "$ROOT/bin/nutshell" "$_SC_TMP/bare/deps_jq.sh"; }
 # The bare script with HOME unset, the way some hook runners start a child.
 arm_no_home()       { _sc_run_nohome "$ROOT/bin/nutshell" "$_SC_TMP/bare/none.sh"; }
+# The first `deps_can` of a capability one tool decides, no manifest above.
+arm_deps_can()      { _sc_run "$ROOT/bin/nutshell" "$_SC_TMP/bare/deps_can.sh"; }
 # No `use` beside the manifest, with no tree kept for it.
 arm_bare_cold()     { _sc_run_cold "$ROOT/bin/nutshell" "$_SC_TMP/unit/none.sh"; }
 
@@ -188,6 +192,7 @@ else
     arm_no_home() { printf SKIP; }
     bench_arm "script, no use, HOME unset"     arm_no_home 1 "the start fails with HOME unset"
 fi
+bench_arm "script, no use, first deps_can of one tool" arm_deps_can
 
 bench_target arm_bare          $(( 50 * ITERS ))
 bench_target arm_bare_manifest $(( 50 * ITERS ))
@@ -197,6 +202,8 @@ bench_target arm_json          $(( 80 * ITERS ))
 # which is about 9ms.
 bench_target arm_json_get      $(( 25 * ITERS ))
 bench_target arm_deps_jq       $(( 14 * ITERS ))
+# A capability one tool decides costs that tool and not a look at the others.
+bench_target arm_deps_can      $(( 60 * ITERS ))
 
 bench_run; _sc_rc=$?
 
@@ -227,5 +234,6 @@ if (( _sc_rc == 0 || ${#_BENCH_VERDICT[@]} > 0 )); then
     printf '  %-44s %7s ms\n' "use json and one plain json_get"     "$(_sc_diff 10 4)"
     printf '  %-44s %7s ms\n' "the first deps_has jq"               "$(_sc_diff 11 4)"
     printf '  %-44s %7s ms\n' "HOME unset, against HOME set"        "$(_sc_diff 12 4)"
+    printf '  %-44s %7s ms\n' "the first deps_can of one tool"       "$(_sc_diff 13 4)"
 fi
 exit "$_sc_rc"

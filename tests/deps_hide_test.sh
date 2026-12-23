@@ -125,7 +125,7 @@ it_loads_neither_os_nor_the_probes_for_a_presence_question() {
         use deps
         deps_has env >/dev/null
         nutshell_loaded os && printf "os "
-        declare -F _deps_detect_capabilities >/dev/null && printf "probe "
+        declare -F _deps_caps_of >/dev/null && printf "probe "
         declare -F _deps_detect_sed_variant >/dev/null && printf "variants "
         printf done
     ' _ "$NUTSHELL_ROOT" 2>&1)"

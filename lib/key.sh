@@ -31,8 +31,7 @@ _NUTSHELL_KEY_SH=1
 # Any string, as the tail of a variable name. One-to-one.
 #
 # A name that is already `[A-Za-z0-9_]` and does not begin `enc_` is used as
-# itself, so `${_TOOL_PATH_jq}` and `${_TOOL_PATH_grep_pcre}` stay plain
-# expansions and the sixteen modules reading them literally pay nothing.
+# itself, so the variable of `jq` is `_TOOL_PATH_jq` and reads as what it is.
 #
 # Anything else is hex-encoded whole, behind `enc_`. A name that is safe but
 # begins `enc_` takes the encoded path too, which is what makes the mapping

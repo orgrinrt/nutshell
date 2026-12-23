@@ -35,6 +35,8 @@
 [ -n "${_NUTSHELL_JSON_IMPL_PERL_SH:-}" ] && return 0
 _NUTSHELL_JSON_IMPL_PERL_SH=1
 
+use deps
+
 # _json_pl <operation> <document> <arguments...>
 #
 # The document goes in on stdin: as an argument the kernel caps it at about
@@ -42,7 +44,7 @@ _NUTSHELL_JSON_IMPL_PERL_SH=1
 _json_pl() {
     local op="$1" doc="$2" rc=0
     shift 2
-    printf '%s' "$doc" | "${_TOOL_PATH_perl}" -MJSON::PP -e '
+    printf '%s' "$doc" | deps_run perl -MJSON::PP -e '
         use strict;
         use warnings;
         use B;

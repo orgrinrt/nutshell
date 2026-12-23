@@ -53,6 +53,7 @@ modgraph                 lib/modgraph.sh
 nutshell                 nutshell.sh
 os                       lib/os.sh
 priv                     lib/priv.sh
+proc                     lib/proc.sh
 # Reads single keypresses, with sub-second timeouts, to tell escape from the
 # start of an escape sequence and to drive a cursor through a menu. That needs
 # `read -rsn1`, `read -rsn2 -t 0.1` and `read -t`, and POSIX `read` has none of

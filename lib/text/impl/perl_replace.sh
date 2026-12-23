@@ -7,14 +7,13 @@
 #
 # This file provides the perl-based implementation of text_replace.
 # When sourced, it REPLACES the stub in text.sh with the real function.
-# Can also be executed directly for standalone use/testing.
 #
 # Perl is often preferred for complex regex patterns since it has
 # consistent behavior across platforms (unlike BSD vs GNU sed).
 # =============================================================================
 
-# Declared: the file operand is spelt by `fs_operand`.
-use fs
+# Declared: `fs_follow` spells the file and goes where a link leads.
+use deps fs
 
 # Implementation function (internal)
 _text_replace_perl_impl() {
@@ -24,13 +23,18 @@ _text_replace_perl_impl() {
     
     [ -z "$pattern" ] && return 1
     [ ! -f "$file" ] && return 1
-    local _fso; fs_operand "$file"; file="$_fso"
+    local _fsl; fs_follow "$file" || return 1; file="$_fsl"
     
-    local perl_path="${_TOOL_PATH_perl:-perl}"
-    
-    # perl -i does in-place editing consistently across platforms
-    # -p reads input line by line and prints after each line
-    "$perl_path" -i -pe "s/${pattern}/${replacement}/g" "$file"
+    # -p reads input line by line and prints after each line. Into a draft and not
+    # with -i, which answers 0 where it could not write.
+    local _fsd _fsw
+    fs_draft "$file" || return 1
+    if deps_run perl -pe "s/${pattern}/${replacement}/g" "$file" >| "$_fsd"; then
+        fs_draft_put
+    else
+        rm -f "$_fsd"
+        return 1
+    fi
 }
 
 # Sourced, always: the resolver is the only thing that opens this file, and it
@@ -38,6 +42,7 @@ _text_replace_perl_impl() {
 # whether that was so, which is a question with one answer and a bad
 # substitution under a POSIX shell, where there is no `BASH_SOURCE` to
 # subscript.
-text_replace() {
+#[pub(super)]
+_text_replace() {
     _text_replace_perl_impl "$@"
 }

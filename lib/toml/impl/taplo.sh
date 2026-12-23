@@ -10,8 +10,8 @@
 # the tree of that. The path is `_TOML_TOOL`, which `lib/toml.sh` asked
 # `deps` for when it picked this backend.
 
-[ -n "${_NUTSHELL_TOML_IMPL_TAPLO_SH:-}" ] && return 0
-_NUTSHELL_TOML_IMPL_TAPLO_SH=1
+# No guard against a second load: `lib/toml.sh` loads this again to bind the
+# functions below once a reset has put its stubs back.
 
 # The types whose text this tool gives other than `lib/toml.sh` names it:
 # a float, `1e3` as `1000.0` and `1.50` as `1.5`, and a date-time, `+00:00`

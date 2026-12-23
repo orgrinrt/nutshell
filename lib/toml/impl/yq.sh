@@ -16,8 +16,8 @@
 # of the file can be: `from_json.sh` refuses a key holding one. A date-time
 # comes back as the file wrote it; one yq would rewrite it refuses instead.
 
-[ -n "${_NUTSHELL_TOML_IMPL_YQ_SH:-}" ] && return 0
-_NUTSHELL_TOML_IMPL_YQ_SH=1
+# No guard against a second load: `lib/toml.sh` loads this again to bind the
+# functions below once a reset has put its stubs back.
 
 # The types whose text this tool gives other than `lib/toml.sh` names it: none.
 _TOML_TOOL_REWRITES=""

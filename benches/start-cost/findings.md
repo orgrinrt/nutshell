@@ -193,3 +193,21 @@ it, as a `$(json_query ...)` loads `json::query` and `deps` in it.
 
 **holds for:** this host only, bash 5.2.21, jq 1.7, `XDG_CACHE_HOME` writable,
 warm in every arm but the cold one, tools as this container has them.
+
+## A capability of one tool, 23 December 2026
+
+`deps_can` and `deps_cap` looked for all eighteen tools of the whole table, and
+probed each, before they answered for one. A capability is learned from its own
+tool now, and only `deps_caps` and `deps_available` look at the rest. The same
+arm on the commit before and after, 5 starts, best of 7:
+
+| arm | before | after |
+|---|---|---|
+| script, no use, first `deps_can` of one tool | 122.8 | 33.2 |
+| the same, over the bare start | 113.2 | 22.4 |
+
+What is left is two runs of `taplo`, one for what it says it is and one on a
+line of TOML.
+
+**holds for:** this host only, bash 5.2.21, taplo 0.10, tools as this container
+has them.

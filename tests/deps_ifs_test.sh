@@ -152,7 +152,8 @@ it_reads_the_manifest_again_when_the_script_moves_under_any_ifs() {
     local t; t="$(mktemp -d)"
     mkdir "$t/pinned"
     printf '[deps.paths]\nsh = "/nonexistent/sh"\n' > "$t/pinned/nut.toml"
-    _di_each 'before=yes after=no;' "
+    # The hooks run as well, since the picks were made under the old manifest.
+    _di_each 'h1;h2;before=yes after=no;' "
         deps_has sh; deps_has cat
         b=yes a=yes
         deps_has sh || b=no

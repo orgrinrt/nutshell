@@ -24,10 +24,9 @@ _TOOLS_AVAILABLE=""
 # `_TOOL_CAN_sed_inplace` whether that capability is present, and
 # `_TOOL_MISSING_jq` marks a tool looked for and not found.
 #
-# Every read of these outside this module names the tool literally:
-# `${_TOOL_PATH_jq}`, `${_TOOL_PATH_curl}`. A literal name is a plain
-# expansion, so the fifteen modules reading them pay nothing at all for the
-# change, and four files' worth of array syntax leaves the floor.
+# Nothing outside `deps` reads them. A module that did had the path of a tool
+# since forgotten, hidden or pinned elsewhere, so each runs its tool through
+# `deps_run` and asks `deps_path` and `deps_variant` for the rest.
 #
 # Writing needs an `eval`, once per tool at resolution and never on a read.
 # Names go through `_deps_name_ok` first, because `deps_has` takes whatever a
@@ -48,8 +47,7 @@ _deps_key() { nut_key "$1" || return 1; _dk="$_nk"; return 0; }
 # _deps_get <destvar> <table> <name>
 #
 # Reads one entry into a variable rather than printing it, so a read costs no
-# subshell. Callers outside this module skip it entirely where the name is a
-# literal and expand `${_TOOL_PATH_jq}` directly.
+# subshell.
 # Usage: _deps_get <destvar> <table> <name> -> the entry, in destvar
 #[pub(lib)]
 _deps_get() {
@@ -68,6 +66,9 @@ _deps_set() {
         case " $_DEPS_SEEN " in *" $_dk "*) : ;; *) _DEPS_SEEN="${_DEPS_SEEN} ${_dk}" ;; esac ;;
     esac
 }
+
+# The path of the tool `deps_has` last said yes to.
+_DEPS_AT=""
 
 # Encoded keys of every tool that has an entry, space separated.
 _DEPS_SEEN=""
@@ -140,8 +141,7 @@ _deps_drop_caps() {
 # this one is incomplete by construction.
 #
 # The associative arrays beside it were never readonly either, since bash
-# cannot always make one so. They are written by this module and read by
-# everyone; treat them as read-only from outside.
+# cannot always make one so.
 
 # What a walk of one of the lists here splits on: space, tab and newline, as
 # IFS is unless a caller has changed it. Each function that walks a list sets

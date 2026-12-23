@@ -51,34 +51,55 @@ use key super::deps::state super::deps::config
 # the working directory's answer. So the answer is kept with what it was derived
 # from, and looked for again when any of that changes.
 #
-# When the manifest turns out to be a different file, a tool already resolved
-# under the old one that the new one pins is resolved again, and misses are
-# forgotten, so an entry in the script's own `[deps.paths]` takes effect
-# whatever got to the tool first.
+# When the manifest turns out to be a different file, a tool either of the two
+# pins is looked for again and misses are forgotten, so an entry in the script's
+# own `[deps.paths]` takes effect whatever got to the tool first, and one of the
+# unit left behind goes with it. The modules that picked a tool pick again then,
+# since the pick was made from what the old manifest gave.
 _deps_sync_config() {
     local IFS="$_DEPS_WS"
-    local old="$_DEPS_CONFIG" t _k _rc
+    local old="$_DEPS_CONFIG" asked="$_DEPS_CONFIG_KEY" was="" t _k _rc
     _DEPS_CONFIG_KEY="${_NUT_ASKING_FROM:-}|${NUTSHELL_SCRIPT_DIR:-}|${PWD}"
     _DEPS_CONFIG=""; _deps_find_config && _DEPS_CONFIG="$_DEPS_FOUND_CONFIG"
     [ "$_DEPS_CONFIG" != "$old" ] || return 0
+    # The old one first, while its text is still the one held.
+    [ -z "$old" ] || for t in $_TOOLS_AVAILABLE; do
+        _rc=0; _deps_pin "$old" "$t" >/dev/null 2>&1 || _rc=$?
+        [ "$_rc" -eq 1 ] || was="${was} ${t}"
+    done
     for _k in $_DEPS_SEEN; do eval "unset _TOOL_MISSING_${_k}"; done
     _DEPS_PIN_SAID="" _DEPS_TXT_OF=""
-    [ -n "$_DEPS_CONFIG" ] || return 0
-    local list="$_TOOLS_AVAILABLE"
-    for t in $list; do
-        _rc=0; _deps_pin "$_DEPS_CONFIG" "$t" >/dev/null 2>&1 || _rc=$?
-        [ "$_rc" -eq 1 ] && continue
+    for t in $_TOOLS_AVAILABLE; do
+        case " $was " in
+            *" $t "*) ;;
+            *)  [ -n "$_DEPS_CONFIG" ] || continue
+                _rc=0; _deps_pin "$_DEPS_CONFIG" "$t" >/dev/null 2>&1 || _rc=$?
+                [ "$_rc" -eq 1 ] && continue ;;
+        esac
         _deps_unlearn "$t"
         deps_has "$t" >/dev/null 2>&1 || true
-        _deps_drop_caps
     done
+    # Nothing was picked before the first question, nor since a forget.
+    [ -n "$asked" ] || return 0
+    _deps_drop_caps
+    _deps_reset_modules
 }
 
-# Capabilities that cost a run of an external program to learn. Unlike the ones
-# in `_deps_detect_capabilities` they are not part of the scan: the probe runs
-# the first time the capability is asked for, and the answer is kept. They show
-# in `deps_caps` once asked.
+#[pub(lib)]
+# What is known of the tools, brought to the manifest that applies now. Every
+# question here does it first; a module that keeps a pick and asks nothing more
+# calls it before it uses the pick, and its reset hook has run where another
+# manifest took over.
+# Usage: _deps_follow -> prints nothing
+_deps_follow() {
+    [ "${_NUT_ASKING_FROM:-}|${NUTSHELL_SCRIPT_DIR:-}|${PWD}" = "$_DEPS_CONFIG_KEY" ] || _deps_sync_config
+}
+
+# One capability, learned from its own tool the first time it is asked for and
+# kept: the name says whose it is. The two of TOML cost a run of the tool on a
+# document, so they are no part of the scan and show in `deps_caps` once asked.
 _deps_probe_cap() {
+    _deps_follow
     case " $_TOOL_CAN_NAMES " in *" $1 "*) return 0 ;; esac
     use super::deps::probe || return 0
     case "$1" in
@@ -86,17 +107,20 @@ _deps_probe_cap() {
                           _deps_probe_toml "toml_read" yq "-p toml -o json ." mikefarah ;;
         toml_json_taplo)  deps_has taplo >/dev/null 2>&1 || true
                           _deps_probe_toml "toml_json_taplo" taplo "get -o json" "" ;;
+        sed_* | grep_* | awk_* | stat_* | perl_* | find_*)
+            deps_has "${1%%_*}" >/dev/null 2>&1 && _deps_caps_of "${1%%_*}" ;;
     esac
     return 0
 }
 
 # Every tool, resolved, for the two whole-table questions: what is available,
-# and which capabilities are present. Resolving all eighteen at load cost 125ms
+# and every capability there is. Resolving all eighteen at load cost 125ms
 # of a 148ms module load, so it is asked for instead. Inside a substitution it
 # scans in the subshell and the parent keeps none of it, so
 # `x="$(deps_available)"` scans every time; neither question is asked in a loop,
 # and the hot path, `deps_has` called directly, keeps what it learns.
 _deps_scan_all() {
+    _deps_follow
     [ "${_DEPS_SCANNED:-0}" = "1" ] && return 0
     _DEPS_SCANNED=1
     use super::deps::probe || return 1
@@ -105,9 +129,8 @@ _deps_scan_all() {
         head tail dirname basename uname cut tee xargs"
     local tool
     for tool in $tools; do
-        deps_has "$tool" >/dev/null 2>&1 || true
+        deps_has "$tool" >/dev/null 2>&1 && _deps_caps_of "$tool"
     done
-    _deps_detect_capabilities
     return 0
 }
 
@@ -118,13 +141,15 @@ _deps_scan_all() {
 #[pub]
 # Check if a tool is available
 # Usage: deps_has "sed" -> returns 0 (true) or 1 (false)
+#
+# `_DEPS_AT` is its path then, for the functions here that go on to use it.
 deps_has() {
     local tool="${1:-}"
     [ -z "$tool" ] && return 1
     case " ${NUT_DEPS_HIDE:-} " in *" $tool "*) return 1 ;; esac
-    [ "${_NUT_ASKING_FROM:-}|${NUTSHELL_SCRIPT_DIR:-}|${PWD}" = "$_DEPS_CONFIG_KEY" ] || _deps_sync_config
+    _deps_follow
+    _deps_get _DEPS_AT PATH "$tool" && [ -n "$_DEPS_AT" ] && return 0
     local _hit
-    _deps_get _hit PATH "$tool"    && [ -n "$_hit" ] && return 0
     _deps_get _hit MISSING "$tool" && [ -n "$_hit" ] && return 1
 
     # Anything not known is looked for now, once, and remembered. Answering no
@@ -141,6 +166,7 @@ deps_has() {
             *)  _deps_set VARIANT "$tool" standard ;;
         esac
         _TOOLS_AVAILABLE="${_TOOLS_AVAILABLE} ${tool}"
+        _DEPS_AT="$path"
         return 0
     fi
     # Remembered like any miss, so a bad manifest entry is said once and not on
@@ -169,8 +195,9 @@ deps_hide() {
 }
 
 #[pub]
-# Have a function run after every `deps_hide` and `deps_forget`, for a module that
-# keeps the pick of a tool and has to drop it. Said once is enough.
+# Have a function run after every `deps_hide` and `deps_forget`, and where another
+# manifest took over, for a module that keeps the pick of a tool and has to drop
+# it. Said once is enough.
 # Usage: deps_on_reset _json_reset
 deps_on_reset() {
     case " $_DEPS_RESET_HOOKS " in
@@ -257,8 +284,7 @@ deps_path() {
     # asking where it was did not, because only the first had been taught to
     # look.
     deps_has "$tool" || return 1
-    local _p; _deps_get _p PATH "$tool"
-    printf '%s\n' "$_p"
+    printf '%s\n' "$_DEPS_AT"
 }
 
 #[pub]
@@ -302,9 +328,6 @@ deps_is_bsd() {
 # Check if a capability is available
 # Usage: deps_can "grep_pcre" -> returns 0 or 1
 deps_can() {
-    # Capabilities are probed against the tools that were found, so the scan
-    # has to have happened. It is once per process.
-    _deps_scan_all
     local cap="${1:-}"
     _deps_probe_cap "$cap"
     local _c; _deps_get _c CAN "$cap"
@@ -315,11 +338,6 @@ deps_can() {
 # Get capability value (1 or 0)
 # Usage: deps_cap "grep_pcre" -> "1" or "0"
 deps_cap() {
-    # The scan, for the same reason `deps_can` needs it: capabilities are
-    # probed against the tools that were found. One letter apart from
-    # `deps_can` and it was the one that did not, which is exactly where this
-    # went wrong.
-    _deps_scan_all
     local cap="${1:-}"
     _deps_probe_cap "$cap"
     local _c; _deps_get _c CAN "$cap"
@@ -395,6 +413,7 @@ deps_require_cap() {
 # Usage: deps_info -> prints formatted tool info
 deps_info() {
     use os || return 1
+    local IFS="$_DEPS_WS"
     echo "nutshell dependency information"
     echo "================================"
     echo ""
@@ -405,6 +424,7 @@ deps_info() {
     
     local tool path variant
     for tool in sed awk grep perl stat mktemp find sort wc tr head tail cut tee xargs; do
+        deps_has "$tool" >/dev/null 2>&1 || true
         _deps_get path PATH "$tool"
         _deps_get variant VARIANT "$tool"
         
@@ -419,8 +439,8 @@ deps_info() {
     
     echo ""
     echo "Capabilities:"
-    local cap val
-    for cap in $(deps_caps | sort); do
+    local cap
+    for cap in $(deps_caps); do
         echo "  $cap"
     done
 }
@@ -451,14 +471,15 @@ deps_check() {
 # -----------------------------------------------------------------------------
 
 #[pub]
-# Run a tool using its detected path
+# Run a tool using its detected path. Asked in this shell, so the answer is kept
+# for the next run, and it is how a module runs a tool: the path is `deps`' to
+# know, and may have changed since the module last asked.
 # Usage: deps_run "sed" -i 's/a/b/' file.txt
 deps_run() {
     local tool="${1:-}"
-    shift
+    [ "$#" -eq 0 ] || shift
 
-    local path
-    if ! path="$(deps_path "$tool")"; then
+    if ! deps_has "$tool"; then
         case " ${NUT_DEPS_HIDE:-} " in
             *" $tool "*) echo "[ERROR] Tool '$tool' is hidden (NUT_DEPS_HIDE)" >&2; return 1 ;;
         esac
@@ -466,12 +487,11 @@ deps_run() {
         return 1
     fi
 
-    "$path" "$@"
+    "$_DEPS_AT" "$@"
 }
 
 # -----------------------------------------------------------------------------
 # Portable wrappers for common operations with BSD/GNU differences
-# These are convenience functions; modules can also access _TOOL_PATH directly
 # -----------------------------------------------------------------------------
 
 #[pub]
@@ -480,13 +500,12 @@ deps_run() {
 deps_sed_inplace() {
     local pattern="$1"
     local file="$2"
-    local sed_path="${_TOOL_PATH_sed:-sed}"
-    
+
     if deps_is_gnu "sed"; then
-        "$sed_path" -i "$pattern" "$file"
+        deps_run sed -i "$pattern" "$file"
     else
         # BSD sed requires argument after -i (backup extension; '' means no backup)
-        "$sed_path" -i '' "$pattern" "$file"
+        deps_run sed -i '' "$pattern" "$file"
     fi
 }
 
@@ -495,12 +514,11 @@ deps_sed_inplace() {
 # Usage: deps_stat_size "file" -> "12345"
 deps_stat_size() {
     local file="$1"
-    local stat_path="${_TOOL_PATH_stat:-stat}"
-    
+
     if deps_is_gnu "stat"; then
-        "$stat_path" -c%s "$file"
+        deps_run stat -c%s "$file"
     else
-        "$stat_path" -f%z "$file"
+        deps_run stat -f%z "$file"
     fi
 }
 
@@ -509,11 +527,10 @@ deps_stat_size() {
 # Usage: deps_stat_mtime "file" -> "1234567890"
 deps_stat_mtime() {
     local file="$1"
-    local stat_path="${_TOOL_PATH_stat:-stat}"
-    
+
     if deps_is_gnu "stat"; then
-        "$stat_path" -c%Y "$file"
+        deps_run stat -c%Y "$file"
     else
-        "$stat_path" -f%m "$file"
+        deps_run stat -f%m "$file"
     fi
 }

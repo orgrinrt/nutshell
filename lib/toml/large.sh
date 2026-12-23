@@ -53,6 +53,7 @@ _tj_large() {
     local f="$1" c="" by="" kept=0
     local LC_ALL=C
     [[ -f "$f" && -r "$f" ]] || return 3
+    _toml_follow
     ! IFS= read -r -d '' c < "$f" || return 3
     (( ${#c} >= _TOML_JSON_LARGE )) || return 3
     _toml_jcache_load "$f" "$c" || kept=$?

@@ -40,127 +40,60 @@ _deps_probe_toml() {
     _deps_can_set "$_cap" 0
 }
 
-# Usage: _deps_detect_capabilities -> sets the capabilities of the tools found
-#[pub(super)]
-_deps_detect_capabilities() {
-    # sed capabilities
-    if [ -n "${_TOOL_PATH_sed:-}" ]; then
-        local sed_cmd="${_TOOL_PATH_sed}"
-        local variant="${_TOOL_VARIANT_sed:-unknown}"
-        
-        # In-place editing
-        # GNU: sed -i 'cmd' file
-        # BSD: sed -i '' 'cmd' file
-        _deps_can_set sed_inplace 1
-        
-        # Extended regex (-E)
-        # Both GNU and BSD support -E now
-        if "$sed_cmd" -E 's/a/b/' /dev/null 2>/dev/null; then
-            _deps_can_set sed_extended 1
-        else
-            _deps_can_set sed_extended 0
-        fi
-        
-        # GNU-specific -r (same as -E but older)
-        if [ "$variant" = "gnu" ]; then
-            _deps_can_set sed_regex_r 1
-        else
-            _deps_can_set sed_regex_r 0
-        fi
-    fi
-    
-    # grep capabilities
-    if [ -n "${_TOOL_PATH_grep:-}" ]; then
-        local grep_cmd="${_TOOL_PATH_grep}"
-        
-        # Extended regex (-E)
-        _deps_can_set grep_extended 1
-        
-        # PCRE (-P) - mainly GNU grep
-        if echo "test" | "$grep_cmd" -P "t.st" >/dev/null 2>&1; then
-            _deps_can_set grep_pcre 1
-        else
-            _deps_can_set grep_pcre 0
-        fi
-        
-        # --include/--exclude for recursive searches
-        if "$grep_cmd" --help 2>&1 | grep -q -- '--include'; then
-            _deps_can_set grep_include 1
-        else
-            _deps_can_set grep_include 0
-        fi
-        
-        # -o (only matching)
-        if echo "test" | "$grep_cmd" -o "es" >/dev/null 2>&1; then
-            _deps_can_set grep_only_matching 1
-        else
-            _deps_can_set grep_only_matching 0
-        fi
-    fi
-    
-    # awk capabilities
-    if [ -n "${_TOOL_PATH_awk:-}" ]; then
-        local awk_cmd="${_TOOL_PATH_awk}"
-        local variant="${_TOOL_VARIANT_awk:-unknown}"
-        
-        # Regex matching (all awks have this)
-        _deps_can_set awk_regex 1
-        
-        # gawk-specific features
-        if [ "$variant" = "gawk" ]; then
-            _deps_can_set awk_nextfile 1
-            _deps_can_set awk_strftime 1
-            _deps_can_set awk_gensub 1
-        else
-            _deps_can_set awk_nextfile 0
-            _deps_can_set awk_strftime 0
-            _deps_can_set awk_gensub 0
-        fi
-    fi
-    
-    # stat capabilities
-    if [ -n "${_TOOL_PATH_stat:-}" ]; then
-        local stat_cmd="${_TOOL_PATH_stat}"
-        local variant="${_TOOL_VARIANT_stat:-unknown}"
-        
-        # Format strings
-        if [ "$variant" = "gnu" ] || [ "$variant" = "bsd" ]; then
-            _deps_can_set stat_format 1
-        else
-            _deps_can_set stat_format 0
-        fi
-    fi
-    
-    # perl capabilities
-    if [ -n "${_TOOL_PATH_perl:-}" ]; then
-        local perl_cmd="${_TOOL_PATH_perl}"
-        
-        # Basic perl is always capable
-        _deps_can_set perl_regex 1
-        _deps_can_set perl_inplace 1
-        
-        # Check for common modules (optional)
-        if "$perl_cmd" -MJSON -e '1' 2>/dev/null; then
-            _deps_can_set perl_json 1
-        else
-            _deps_can_set perl_json 0
-        fi
-    fi
-    
-    # find capabilities
-    if [ -n "${_TOOL_PATH_find:-}" ]; then
-        local find_cmd="${_TOOL_PATH_find}"
-        local variant="${_TOOL_VARIANT_find:-unknown}"
-        
-        # -maxdepth (both have it now)
-        _deps_can_set find_maxdepth 1
-        
-        # -printf (GNU only)
-        if [ "$variant" = "gnu" ]; then
-            _deps_can_set find_printf 1
-        else
-            _deps_can_set find_printf 0
-        fi
-    fi
+# _deps_cap_if <capability> <command...> -> 1 where the command succeeds, else 0
+_deps_cap_if() {
+    local _cap="$1"; shift
+    if "$@" >/dev/null 2>&1; then _deps_can_set "$_cap" 1; else _deps_can_set "$_cap" 0; fi
 }
 
+# _deps_cap_of_variant <variant it is> <variant wanted> <capability...> -> 1 where
+# the two are the same, else 0
+_deps_cap_of_variant() {
+    local _is=0 _cap
+    [ "$1" != "$2" ] || _is=1
+    shift 2
+    for _cap in "$@"; do _deps_can_set "$_cap" "$_is"; done
+}
+
+# The capabilities of one tool `deps` has found, and of no other. A probe reads
+# nothing of the caller's: its input is a file of ours or empty.
+# Usage: _deps_caps_of <tool> -> sets the tool's capabilities; a tool with none sets nothing
+#[pub(super)]
+_deps_caps_of() {
+    local _p _v
+    _deps_get _p PATH "$1"
+    _deps_get _v VARIANT "$1"
+    [ -n "$_p" ] || return 0
+    case "$1" in
+        sed)
+            # In place is `-i 'cmd' file` for GNU and `-i '' 'cmd' file` for BSD.
+            # Both take -E now, and -r is the older GNU spelling of it.
+            _deps_can_set sed_inplace 1
+            _deps_cap_if sed_extended "$_p" -E 's/a/b/' /dev/null
+            _deps_cap_of_variant "$_v" gnu sed_regex_r ;;
+        grep)
+            _deps_can_set grep_extended 1
+            # -P is mainly GNU's.
+            echo "test" | "$_p" -P "t.st" >/dev/null 2>&1 \
+                && _deps_can_set grep_pcre 1 || _deps_can_set grep_pcre 0
+            case "$("$_p" --help </dev/null 2>&1)" in
+                *--include*) _deps_can_set grep_include 1 ;;
+                *)           _deps_can_set grep_include 0 ;;
+            esac
+            echo "test" | "$_p" -o "es" >/dev/null 2>&1 \
+                && _deps_can_set grep_only_matching 1 || _deps_can_set grep_only_matching 0 ;;
+        awk)
+            _deps_can_set awk_regex 1
+            _deps_cap_of_variant "$_v" gawk awk_nextfile awk_strftime awk_gensub ;;
+        stat)
+            case "$_v" in gnu|bsd) _deps_can_set stat_format 1 ;; *) _deps_can_set stat_format 0 ;; esac ;;
+        perl)
+            _deps_can_set perl_regex 1
+            _deps_can_set perl_inplace 1
+            _deps_cap_if perl_json "$_p" -MJSON -e 1 ;;
+        find)
+            # Both take -maxdepth now, and -printf is GNU's.
+            _deps_can_set find_maxdepth 1
+            _deps_cap_of_variant "$_v" gnu find_printf ;;
+    esac
+}

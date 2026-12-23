@@ -155,9 +155,11 @@ _toml_tool_pick() {
     local _NUT_LAZY__toml_tool_json=1
     use deps || return 1
     deps_on_reset _toml_reset
-    # FIXME(63ac7b74f97a): the variant stands in for `deps_can toml_json_taplo`
-    # and `deps_can toml_read`, which scan every tool first, 200 ms on the first
-    # read; a tool that then fails on a file sends it to the floor all the same.
+    # By what the tool says it is and not by `deps_can toml_json_taplo` and
+    # `deps_can toml_read`, which try it on a line of TOML: a taplo that answers
+    # nothing would be passed over in silence there, and picked it is named on
+    # stderr at the first file it leaves something out of. It is also one run of
+    # the tool less in every process that reads.
     # `deps_has` first, in this shell, so deps reads its manifest here and not
     # in the subshell, where a fault in it would be said again.
     if deps_has taplo >/dev/null && [[ "$(deps_variant taplo)" == taplo ]]; then
@@ -193,6 +195,11 @@ _toml_taplo_compact() {
     [[ "$_TOML_BACKEND" == taplo ]] && _toml_tool_compact "$1"
 }
 
+# _toml_follow -> the pick dropped where `deps` reads another manifest than the
+# one it was made under, whose pins are other tools. Asked before a pick is used,
+# since once it is made nothing here asks `deps` again.
+_toml_follow() { [[ -z "$_TOML_BACKEND" || -n "${_TOML_FLOOR_ONLY:-}" ]] || _deps_follow; }
+
 # _toml_reset -> the backend dropped, picked again at the next read through one
 _toml_reset() {
     _toml_tool_json() { _toml_tool_pick "$@"; }
@@ -214,6 +221,9 @@ _toml_reset() {
 _toml_open_values() {
     local f="$1" c=""
     [[ -f "$f" && -r "$f" ]] || return 1
+    # Before anything of the read is set, since `deps` may read its pins through
+    # the floor here.
+    _toml_follow
     _TOML_FROM=bash
     [[ -z "${_TOML_FLOOR_ONLY:-}" ]] || { _toml_open "$f"; return; }
     IFS= read -r -d '' c < "$f" && { _toml_open "$f"; return; }

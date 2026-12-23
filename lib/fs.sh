@@ -225,7 +225,8 @@ fs_follow() {
 }
 
 #[pub]
-# Get absolute path (resolves symlinks)
+# Get absolute path, every link among its directories resolved. A file that is a
+# link itself keeps its name; `fs_follow` goes to the file it leads to.
 # Usage: fs_realpath "relative/path" -> "/absolute/path"
 fs_realpath() {
     local path="${1:-}"

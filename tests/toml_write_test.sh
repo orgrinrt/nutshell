@@ -798,10 +798,14 @@ it_refuses_a_key_the_reader_could_not_read_back() {
         assert_contains "$_TW_ERR" "separator"
         assert_eq "$_TW_SAME" "1"
     done
-    # There is none to take out.
-    _tw_refuse 'a = 1\n' toml_unset $'"b\x1fc"'
-    assert_eq "$_TW_RC" "0"
-    assert_eq "$_TW_SAME" "1"
+    # There is none to take out, and the key of the path that spelling runs into
+    # is not the one asked for.
+    local key
+    for key in $'"a\x1fb"' $'a\x1fb' $'"a\x1eb"' $'a."b\x1fc"'; do
+        _tw_refuse '[a]\nb = 1\n[a.d]\nc = 2\n' toml_unset "$key"
+        assert_eq "$_TW_RC" "0"
+        assert_eq "$_TW_SAME" "1"
+    done
 }
 
 # --- line ends, and the mark at the head -------------------------------------
@@ -831,6 +835,18 @@ it_ends_every_line_it_adds_as_the_files_lines_end() {
     # And no return where the file has none.
     _tw_after 'a = 1\nb = 2\n' toml_set a $'[\r\n1,\n2]'
     assert_eq "$_tw_b" $'a = [\n1,\n2]\nb = 2\n'
+}
+
+#[test]
+it_leaves_the_line_ends_inside_a_string_of_an_array_as_they_were_given() {
+    # They are the string's own, and a reader may give them as they stand.
+    local v
+    for v in $'["""x\ny"""]' $'["""x\r\ny"""]' $'[\n\'\'\'x\ny\'\'\']'; do
+        _tw_after 'a = 1\r\nb = 2\r\n' toml_set a "$v"
+        assert_eq "$_tw_b" "a = $v"$'\r\nb = 2\r\n'
+        _tw_after 'a = 1\nb = 2\n' toml_set a "$v"
+        assert_eq "$_tw_b" "a = $v"$'\nb = 2\n'
+    done
 }
 
 #[test]

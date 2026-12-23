@@ -227,7 +227,8 @@ _toml_open_values() {
     _TOML_ID=""
     local body="$c"; _toml_bom_cut body
     # A NUL escape is one the floor refuses and the parser of the tool's JSON
-    # cannot hold, so a JSON with one in it is the floor's to answer.
+    # cannot hold, so a JSON with one in it is the floor's to answer, and so, only
+    # slower, is one with a backslash and those letters in a string.
     if _toml_tool_json "$body" && [[ "$_tt_json" != *'\u0000'* ]] && use super::toml::impl::from_json super::toml::impl::left_out \
         && _toml_json_tree "$f" "$_tt_json" && { [[ -n "${_TOML_K[R]}" ]] || ! _toml_left_all "$f" "$body"; }; then
         # Set again: the pick may have had deps read its pins through the floor.

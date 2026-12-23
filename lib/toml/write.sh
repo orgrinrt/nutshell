@@ -61,12 +61,16 @@ _tw_place() {
 #   a key a dotted key made, or one in a table a dotted key made, which is not
 #     on a line of its own and whose table a header would define twice;
 #   a key whose path runs into a value or an array;
-#   a key holding the unit or record separator, which the reader does not read.
+#   a key to set that holds the unit or record separator, which the reader does
+#     not read.
 #[pub(lib)]
 _tw_walk() {
     local node=R seg t i last shown="" whole="" via=0
     _toml_path_split "$1" || return 1
     last=$(( ${#_tp_pseg[@]} - 1 ))
+    # No file holds such a key, so there is nothing to unset, and the walk would
+    # take it for the node of another path.
+    if [[ "$verb" == unset && "${_tp_pseg[*]}" == *["$_TOML_US$_TOML_RS"]* ]]; then _tw_node=""; return 0; fi
     for (( i = 0; i < last; i++ )); do
         _tw_key "${_tp_pseg[i]}" || return 2
         whole+="${whole:+.}${_twk_out}"
@@ -121,10 +125,7 @@ _tw_walk() {
 _tw_key() {
     local LC_ALL=C
     case "$1" in
-        *"$_TOML_US"*|*"$_TOML_RS"*)
-            # No file holds one, so there is nothing to unset.
-            _twk_out=""
-            [[ "$verb" == unset ]] || { _tw_deny "a key holding a unit or record separator is not read"; return 2; } ;;
+        *"$_TOML_US"*|*"$_TOML_RS"*) _tw_deny "a key holding a unit or record separator is not read"; return 2 ;;
         ''|*[!A-Za-z0-9_-]*) _tw_string "$1"; _twk_out="$_tws_out" ;;
         *) _twk_out="$1" ;;
     esac
@@ -197,6 +198,8 @@ _tw_out() {
 # where none is before, and the file's BOM stays at the head of the file, alone
 # where nothing else is left. A text put after a last line with no end gives that
 # one an end, spelled as on the line above it.
+# A text with a string over several lines in it keeps its inner line ends, which
+# are the string's own.
 _tw_edit() {
     local a="$1" b="$2" new=("${@:3}") bom=$'\xef\xbb\xbf' n=${#_tw_lines[@]} cr="" end="" text
     if (( ${#new[@]} )); then
@@ -207,7 +210,7 @@ _tw_edit() {
             (( a <= b )) || _tw_lines[b]+=$'\r'
         fi
         text="${new[0]}"
-        [[ -z "$cr" || "$text" != *"$_TW_NL"* ]] || str_replace "$text" "$_TW_NL" $'\r\n' text
+        [[ -z "$cr" || "$text" != *"$_TW_NL"* ]] || _tw_holds_ml "$text" || str_replace "$text" "$_TW_NL" $'\r\n' text
         new[0]="$text$end"
     fi
     if (( a == 0 )) && [[ "${_tw_lines[0]-}" == "$bom"* ]]; then
@@ -239,7 +242,7 @@ _tw_append() { _tw_edit "${#_tw_lines[@]}" "$(( ${#_tw_lines[@]} - 1 ))" "$1"; }
 # a table with no part of its own gets a header at the end.
 #
 # A number, `true`, `false` and an array are written as they are where the text
-# is one TOML has. Any other text is a string and reads back as given: `01`, a
+# is one TOML has, the lines of an array ended as the file's are. Any other text is a string and reads back as given: `01`, a
 # number past 64 bits, `[x] done, see [y]`. So is an array with a control
 # character raw in it.
 #
@@ -276,13 +279,21 @@ _tw_put() {
     fi
 }
 
+# _tw_holds_ml <text> -> whether a string over several lines may stand in it
+_tw_holds_ml() { [[ "$1" == *'"""'* || "$1" == *"'''"* ]]; }
+
 # _toml_write_value <text> -> prints it as TOML writes it: bare where it is a
 # number, a bool or an array, a basic string otherwise. The tree in place is lost.
 _toml_write_value() {
-    local v="$1"
-    if [[ "$v" == '['*']' ]]; then str_replace "$v" $'\r\n' "$_TW_NL" v; fi
-    if _tw_bare "$v"; then printf '%s' "$v"; return 0; fi
-    _tw_string "$1"
+    local v="$1" lf="$1"
+    # The reader drops the `\r` of a line's end, so it is asked without them.
+    if [[ "$v" == '['*']' ]]; then str_replace "$v" $'\r\n' "$_TW_NL" lf; fi
+    if _tw_bare "$lf"; then
+        _tw_holds_ml "$v" || v="$lf"
+        printf '%s' "$v"
+        return 0
+    fi
+    _tw_string "$v"
     printf '%s' "$_tws_out"
 }
 

@@ -122,12 +122,14 @@ def doc:
         | if ($all | length) != 1 then nope else $all[0] end
         | if ($sure | not) and ($raw | contains("\ufffd")) then "" | halt_error(8) else . end
     end;
+# Whether a text is one JSON value.
+def parses: strict and (blank | not) and (try (fromjson | true) catch false);
 # A value given to a write: the JSON it is, and a string where it is none. Of a
 # marked document it is what follows on stdin, so it is asked for after `doc`, and
 # is not there where it was none, which ends the run before with 9 and not 7.
 def value: . as $t
     | if $m != "" then (if $json then input else $t end)
-      elif strict and (blank | not) then (try fromjson catch $t)
+      elif parses then fromjson
       else $t end;
 # The text of a marked value, `$ind` a level of its indentation, or none.
 def text($pad; $ind):
@@ -141,7 +143,7 @@ def text($pad; $ind):
       else tojson end;
 # What a run prints of a value, or 7 where jq would respell a number of it, 9 where
 # the value it was given is no JSON besides.
-def put($ind): if odd then "" | halt_error(if ($v | value | type) == "string" then 9 else 7 end) elif $m == "" then . else text(""; $ind) end;
+def put($ind): if odd then "" | halt_error(if $v | parses then 7 else 9 end) elif $m == "" then . else text(""; $ind) end;
 def put: put("");
 def segs: $segs | split("\u001f") | map(select(. != ""));
 # The document without what the path leads to, and as it was where it leads

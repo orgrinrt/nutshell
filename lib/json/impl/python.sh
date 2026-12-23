@@ -48,10 +48,10 @@ _json_python_cmd() { deps_path python3 || deps_path python; }
 # an argument is capped at about 128 KB by the kernel, and a document past it
 # came back as nothing. The arguments after it are the path and the value.
 _json_py() {
-    local python_cmd op="$1" doc="$2"
+    local python_cmd op="$1" doc="$2" rc=0
     python_cmd="$(_json_python_cmd)"
     shift 2
-    "$python_cmd" - "$op" "$@" <<'PYTHON' 3<<NUTSHELL_JSON_DOCUMENT 2>/dev/null
+    "$python_cmd" - "$op" "$@" <<'PYTHON' 3<<NUTSHELL_JSON_DOCUMENT 2>/dev/null || rc=$?
 import json
 import os
 import sys
@@ -279,6 +279,8 @@ except (KeyError, IndexError, TypeError, ValueError):
 PYTHON
 ${doc}
 NUTSHELL_JSON_DOCUMENT
+    # Not what a shell gives for a python that could not be started either.
+    [ "$rc" -eq 0 ] || return 1
 }
 
 _json_get_python()     { _json_py get "$1" "${2:-}"; }
